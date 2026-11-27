@@ -1,0 +1,17 @@
+# PR 标题必须符合 Conventional Commits（例如 "feat: 匿名页生成地址"），release-please 靠它生成版本号和更新日志。
+name: PR title
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
