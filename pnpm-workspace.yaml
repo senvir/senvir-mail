@@ -1,0 +1,9 @@
+# 单应用仓库（不是 monorepo），这个文件只用来声明 pnpm 设置。
+# poc/ 是第一步的临时实测代码，单独安装，不属于本项目。
+packages:
+  - "."
+
+# 允许这两个包在安装时运行脚本：workerd 下载平台二进制，esbuild 下载原生绑定。
+onlyBuiltDependencies:
+  - esbuild
+  - workerd

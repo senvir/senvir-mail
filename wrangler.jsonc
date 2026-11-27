@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "senvir-mail",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2026-11-20",
+  "observability": { "enabled": true },
+  "upload_source_maps": true,
+  "assets": {
+    "directory": "./dist/client",
+    // 页面是单页应用：没匹配到静态文件的路径都回到 index.html，作为静态资源下发（不计 Worker 请求）
+    "not_found_handling": "single-page-application",
+    // 这些路径先交给 Worker 处理，不被 SPA 回退吞掉
+    "run_worker_first": ["/api/*", "/realtime/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "senvir-mail",
+      "database_id": "6e962961-f116-4c43-bbac-18b5ea966928",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  // 实时推送（第四步实现）
+  "durable_objects": {
+    "bindings": [{ "name": "REALTIME", "class_name": "RealtimeHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RealtimeHub"] }]
+}

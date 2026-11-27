@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Wrangler / 本地开发
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+
+# 系统与编辑器
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# 本地数据备份（可能含真实邮件内容）
+backups/
+
+# 第一步实测：日志和合成样本不进仓库（含真实邮件内容 / 体积大）
+poc/logs/
+poc/samples/
