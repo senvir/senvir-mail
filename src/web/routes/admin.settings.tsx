@@ -1,26 +1,35 @@
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DomainSettings } from "@/components/domain-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
-import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useHealth, useLogout, useServerSettings, useUpdateSettings } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/settings")({
   component: SettingsPage,
 });
 
-/** 设置：现在只有真能用的"界面"分区，最下面是服务状态（部署后用来看接口和数据库通没通）。 */
+function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-4 [&+&]:mt-10">
+      <h2 className="border-b pb-2 font-medium text-base">{title}</h2>
+      {hint ? <p className="mt-3 text-muted-foreground text-sm">{hint}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+/** 设置：域名、阅读、账号跟着账号走（存在服务器上）；界面只存在这台设备的浏览器里；最下面是服务状态。 */
 function SettingsPage() {
   const { t } = useTranslation();
-  const health = useQuery({
-    queryKey: ["health"],
-    queryFn: async () => {
-      const res = await api.health.$get();
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    },
-  });
+  const settings = useServerSettings();
+  const updateSettings = useUpdateSettings();
+  const logout = useLogout();
+  const health = useHealth();
 
   const schema = health.data?.migrations.join(", ") || t("settings.serviceNone");
 
@@ -28,8 +37,40 @@ function SettingsPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("settings.title")} description={t("settings.description")} />
       <div className="mx-auto w-full max-w-2xl px-4 py-6 md:px-6">
-        <section>
-          <h2 className="border-b pb-2 font-medium text-base">{t("settings.ui")}</h2>
+        <Section id="domains" title={t("settings.domains")} hint={t("settings.domainsHint")}>
+          <DomainSettings />
+        </Section>
+
+        <Section id="reading" title={t("settings.reading")}>
+          <div className="mt-4 flex items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-sm">{t("settings.blockImages")}</p>
+              <p className="mt-1 text-muted-foreground text-xs">{t("settings.blockImagesHint")}</p>
+            </div>
+            <Switch
+              label={t("settings.blockImages")}
+              checked={settings.data?.blockRemoteImages ?? true}
+              disabled={!settings.data}
+              onCheckedChange={(blockRemoteImages) => updateSettings.mutate({ blockRemoteImages })}
+              className="mt-0.5"
+            />
+          </div>
+        </Section>
+
+        <Section id="account" title={t("settings.account")} hint={t("settings.accountHint")}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={logout.isPending}
+            onClick={() => logout.mutate()}
+            className="mt-3"
+          >
+            {t("auth.logout")}
+          </Button>
+        </Section>
+
+        <Section id="interface" title={t("settings.ui")}>
           <div className="mt-4 grid gap-5 sm:grid-cols-2">
             <div className="grid content-start gap-1.5">
               <span className="font-medium text-sm">{t("prefs.language")}</span>
@@ -42,10 +83,9 @@ function SettingsPage() {
               <p className="text-muted-foreground text-xs">{t("settings.appearanceHint")}</p>
             </div>
           </div>
-        </section>
+        </Section>
 
-        <section className="mt-10">
-          <h2 className="border-b pb-2 font-medium text-base">{t("settings.service")}</h2>
+        <Section id="service" title={t("settings.service")}>
           <p className="meta-text mt-3 break-all text-muted-foreground text-xs">
             {health.isPending
               ? t("settings.servicePending")
@@ -53,7 +93,7 @@ function SettingsPage() {
                 ? t("settings.serviceError", { message: health.error.message })
                 : t("settings.serviceOk", { schema })}
           </p>
-        </section>
+        </Section>
       </div>
     </div>
   );

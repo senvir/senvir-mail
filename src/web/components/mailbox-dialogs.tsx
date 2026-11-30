@@ -1,0 +1,311 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type FormEvent, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { ErrorText, selectClass } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { errorCode, fallbackErrorKey } from "@/lib/api";
+import {
+  fetchMailboxStats,
+  type Mailbox,
+  useCreateMailbox,
+  useDeleteMailbox,
+  useDomains,
+  useUpdateMailbox,
+} from "@/lib/queries";
+import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
+
+/** 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。 */
+export function NewMailboxDialog({
+  open,
+  onOpenChange,
+  onLeave,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 建好了、或者点了"去设置"，页面要跳走的时候（手机上用来顺手收起抽屉） */
+  onLeave?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("mailbox.newTitle")}</DialogTitle>
+        </DialogHeader>
+        {/* 表单放在里面一层：每次打开都是一张新的空表 */}
+        <NewMailboxForm
+          onClose={() => onOpenChange(false)}
+          onDone={() => {
+            onOpenChange(false);
+            onLeave?.();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const domains = useDomains();
+  const create = useCreateMailbox();
+  const usable = (domains.data ?? []).filter((domain) => domain.purpose !== "anon");
+  const [localPart, setLocalPart] = useState("");
+  const [domainId, setDomainId] = useState<number | null>(null);
+  const [memo, setMemo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const prefixId = useId();
+  const memoId = useId();
+  const chosen = usable.find((domain) => domain.id === domainId) ?? usable[0];
+
+  if (domains.isPending) return <p className="text-muted-foreground text-sm">{t("common.loading")}</p>;
+  if (!chosen) {
+    return (
+      <>
+        <DialogDescription>{t("nav.newMailboxNeedsDomain")}</DialogDescription>
+        <DialogFooter>
+          <Button asChild>
+            <Link to="/admin/settings" hash="domains" onClick={onDone}>
+              {t("inbox.goSettings")}
+            </Link>
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const prefix = localPart.trim().toLowerCase();
+    if (!LOCAL_PART.test(prefix)) {
+      setError(t("mailbox.invalidLocalPart"));
+      return;
+    }
+    setError(null);
+    create.mutate(
+      { localPart: prefix, domainId: chosen.id, memo: memo.trim() },
+      {
+        onSuccess: (mailbox) => {
+          onDone();
+          void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mailbox.id) } });
+        },
+        onError: (cause) => {
+          const code = errorCode(cause);
+          setError(
+            code === "address_taken"
+              ? t("mailbox.taken")
+              : code === "invalid_input"
+                ? t("mailbox.invalidLocalPart")
+                : t(fallbackErrorKey(cause)),
+          );
+        },
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <div className="grid gap-1.5">
+        <label htmlFor={prefixId} className="font-medium text-sm">
+          {t("mailbox.address")}
+        </label>
+        <div className="flex items-center gap-1.5">
+          <Input
+            id={prefixId}
+            value={localPart}
+            onChange={(event) => setLocalPart(event.target.value)}
+            placeholder="hello"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={error ? true : undefined}
+            className="meta-text min-w-0 flex-1 bg-card"
+          />
+          <span aria-hidden="true" className="meta-text text-muted-foreground">
+            @
+          </span>
+          <select
+            aria-label={t("mailbox.domain")}
+            value={chosen.id}
+            onChange={(event) => setDomainId(Number(event.target.value))}
+            className={`${selectClass} meta-text flex-1`}
+          >
+            {usable.map((domain) => (
+              <option key={domain.id} value={domain.id}>
+                {domain.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="text-muted-foreground text-xs">{t("mailbox.domainHint")}</p>
+      </div>
+      <div className="grid gap-1.5">
+        <label htmlFor={memoId} className="font-medium text-sm">
+          {t("mailbox.memoOptional")}
+        </label>
+        <Input
+          id={memoId}
+          value={memo}
+          maxLength={MEMO_MAX}
+          onChange={(event) => setMemo(event.target.value)}
+          className="bg-card"
+        />
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" disabled={create.isPending}>
+          {t("mailbox.create")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** 邮箱设置：备注、暂停收信；最下面是删除（要再确认一次，并告诉用户会删掉多少封邮件）。 */
+export function MailboxSettingsDialog({
+  mailbox,
+  open,
+  onOpenChange,
+}: {
+  mailbox: Mailbox;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <MailboxSettingsForm mailbox={mailbox} onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const update = useUpdateMailbox();
+  const remove = useDeleteMailbox();
+  const [memo, setMemo] = useState(mailbox.memo);
+  const [paused, setPaused] = useState(mailbox.paused);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const memoId = useId();
+  const stats = useQuery({
+    queryKey: ["mailboxes", mailbox.id, "stats"],
+    queryFn: () => fetchMailboxStats(mailbox.id),
+    enabled: deleting,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const fail = (cause: unknown) => setError(t(fallbackErrorKey(cause)));
+
+  if (deleting) {
+    const count = stats.data?.messages;
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle className="break-all">{t("mailbox.deleteTitle", { address: mailbox.address })}</DialogTitle>
+          <DialogDescription>
+            {count === undefined
+              ? stats.isError
+                ? t("common.failed")
+                : t("mailbox.deleteCounting")
+              : count > 0
+                ? t("mailbox.deleteBody", { count })
+                : t("mailbox.deleteBodyEmpty")}
+          </DialogDescription>
+        </DialogHeader>
+        <ErrorText>{error}</ErrorText>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setDeleting(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            disabled={count === undefined || remove.isPending}
+            onClick={() =>
+              remove.mutate(mailbox.id, {
+                onSuccess: () => {
+                  onDone();
+                  void navigate({ to: "/admin" });
+                },
+                onError: fail,
+              })
+            }
+          >
+            {count ? t("mailbox.deleteAction", { count }) : t("mailbox.deleteActionEmpty")}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    update.mutate({ id: mailbox.id, memo: memo.trim(), paused }, { onSuccess: onDone, onError: fail });
+  };
+
+  return (
+    <form onSubmit={submit} className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>{t("mailbox.settingsTitle")}</DialogTitle>
+        <DialogDescription className="meta-text break-all text-[13px]">{mailbox.address}</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-1.5">
+        <label htmlFor={memoId} className="font-medium text-sm">
+          {t("mailbox.memo")}
+        </label>
+        <Input
+          id={memoId}
+          value={memo}
+          maxLength={MEMO_MAX}
+          onChange={(event) => setMemo(event.target.value)}
+          className="bg-card"
+        />
+      </div>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-sm">{t("mailbox.paused")}</p>
+          <p className="mt-0.5 text-muted-foreground text-xs">{t("mailbox.pausedHint")}</p>
+        </div>
+        <Switch checked={paused} onCheckedChange={setPaused} label={t("mailbox.paused")} className="mt-0.5" />
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <DialogFooter className="sm:items-center">
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setDeleting(true);
+          }}
+          className="rounded-sm py-2 text-destructive text-sm underline decoration-destructive/30 underline-offset-4 outline-none hover:decoration-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:mr-auto sm:py-0"
+        >
+          {t("mailbox.deleteMailbox")}
+        </button>
+        <Button type="button" variant="outline" onClick={onDone}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" disabled={update.isPending}>
+          {t("common.save")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

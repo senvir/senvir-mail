@@ -1,5 +1,32 @@
-import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { createExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { MAX_LOGIN_FAILS } from "./auth";
+import { handleEmail } from "./email";
+import { adminClient, clearData, client, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
+
+interface ListItem {
+  id: number;
+  subject: string;
+  toAddr: string;
+  isRead: boolean;
+  isStarred: boolean;
+  inTrash: boolean;
+  code: string | null;
+}
+interface ListBody {
+  items: ListItem[];
+  nextBefore: string | null;
+}
+
+const deliver = async (to: string, raw: string) => {
+  const mail = fakeEmail(to, raw);
+  await handleEmail(mail.message, env, createExecutionContext());
+  if (mail.rejectedWith()) throw new Error(`rejected: ${mail.rejectedWith()}`);
+};
+
+beforeEach(clearData);
 
 describe("GET /api/health", () => {
   it("returns ok and the applied migrations", async () => {
@@ -8,5 +35,220 @@ describe("GET /api/health", () => {
     const body = await res.json<{ ok: boolean; migrations: string[] }>();
     expect(body.ok).toBe(true);
     expect(body.migrations.length).toBeGreaterThan(0);
+  });
+});
+
+describe("登录", () => {
+  it("第一次设置密码后直接登录；之后不能再设", async () => {
+    const c = client();
+    expect(await (await c.get("/auth/state")).json()).toEqual({ setupDone: false, authed: false });
+    expect((await c.send("POST", "/auth/setup", { password: "short" })).status).toBe(400);
+
+    const res = await c.send("POST", "/auth/setup", { password: PASSWORD });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toMatch(/sm_session=.+HttpOnly.*Secure.*SameSite=Lax/i);
+    expect(await (await c.get("/auth/state")).json()).toEqual({ setupDone: true, authed: true });
+
+    expect((await client().send("POST", "/auth/setup", { password: "another password" })).status).toBe(409);
+  });
+
+  it("没登录时后台接口一律 401", async () => {
+    await adminClient();
+    const guest = client();
+    for (const path of ["/domains", "/mailboxes", "/messages", "/messages/1", "/settings"]) {
+      expect((await guest.get(path)).status, path).toBe(401);
+    }
+    expect((await guest.send("POST", "/messages/empty-trash")).status).toBe(401);
+  });
+
+  it("密码不对会提示还能试几次，连续输错后暂时不让登录", async () => {
+    await adminClient();
+    const c = client("198.51.100.7");
+
+    for (let i = 1; i < MAX_LOGIN_FAILS; i++) {
+      const res = await c.send("POST", "/auth/login", { password: "wrong password" });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "wrong_password", remaining: MAX_LOGIN_FAILS - i });
+    }
+    const last = await c.send("POST", "/auth/login", { password: "wrong password" });
+    expect(last.status).toBe(429);
+    expect(await last.json()).toMatchObject({ error: "locked" });
+
+    // 被限制期间，密码对了也不行
+    const blocked = await c.send("POST", "/auth/login", { password: PASSWORD });
+    expect(blocked.status).toBe(429);
+
+    // 限制是按来源算的，别处照常能登录
+    const other = client("198.51.100.8");
+    expect((await other.send("POST", "/auth/login", { password: PASSWORD })).status).toBe(200);
+  });
+
+  it("输对密码会清掉之前的错误次数；退出后要重新登录", async () => {
+    await adminClient();
+    const c = client("198.51.100.9");
+    await c.send("POST", "/auth/login", { password: "wrong password" });
+    expect((await c.send("POST", "/auth/login", { password: PASSWORD })).status).toBe(200);
+    expect((await c.get("/domains")).status).toBe(200);
+
+    await c.send("POST", "/auth/logout");
+    expect((await c.get("/domains")).status).toBe(401);
+    const again = await c.send("POST", "/auth/login", { password: "wrong password" });
+    expect(await again.json()).toEqual({ error: "wrong_password", remaining: MAX_LOGIN_FAILS - 1 });
+  });
+});
+
+describe("域名和长期邮箱", () => {
+  it("添加域名、改用途；有邮箱时不能移除", async () => {
+    const c = await adminClient();
+    expect((await c.send("POST", "/domains", { name: "not a domain", purpose: "long" })).status).toBe(400);
+
+    const { domainId, mailboxId } = await seedMailbox(c, "hello", "Example.COM");
+    expect((await c.send("POST", "/domains", { name: "example.com", purpose: "both" })).status).toBe(409);
+
+    expect((await c.send("PATCH", `/domains/${domainId}`, { purpose: "both" })).status).toBe(200);
+    expect(await (await c.get("/domains")).json()).toEqual({
+      domains: [{ id: domainId, name: "example.com", purpose: "both" }],
+    });
+
+    const blocked = await c.send("DELETE", `/domains/${domainId}`);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: "domain_in_use", addresses: 1 });
+
+    await c.send("DELETE", `/mailboxes/${mailboxId}`);
+    expect((await c.send("DELETE", `/domains/${domainId}`)).status).toBe(200);
+  });
+
+  it("建邮箱：地址要合规、不能重复、域名要能用于长期邮箱", async () => {
+    const c = await adminClient();
+    const { domainId } = await seedMailbox(c);
+
+    for (const localPart of ["", ".dot", "dot.", "a..b", "has space", "中文"]) {
+      const res = await c.send("POST", "/mailboxes", { localPart, domainId });
+      expect(res.status, localPart).toBe(400);
+    }
+    expect((await c.send("POST", "/mailboxes", { localPart: "HELLO", domainId })).status).toBe(409);
+
+    const anon = await c.send("POST", "/domains", { name: "tmp.example", purpose: "anon" });
+    const { domain } = await anon.json<{ domain: { id: number } }>();
+    const res = await c.send("POST", "/mailboxes", { localPart: "x", domainId: domain.id });
+    expect(await res.json()).toEqual({ error: "domain_not_long" });
+  });
+
+  it("列表带未读数；删除邮箱时邮件一起删掉", async () => {
+    const c = await adminClient();
+    const { mailboxId, domainId } = await seedMailbox(c);
+    await c.send("POST", "/mailboxes", { localPart: "news", domainId, memo: "订阅" });
+
+    await deliver("hello@example.com", rawMail({ subject: "one", text: "1" }));
+    await deliver("hello@example.com", rawMail({ subject: "two", text: "2" }));
+
+    const { mailboxes } = await (await c.get("/mailboxes")).json<{ mailboxes: object[] }>();
+    expect(mailboxes).toEqual([
+      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2 },
+      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0 },
+    ]);
+
+    expect(await (await c.get(`/mailboxes/${mailboxId}/stats`)).json()).toEqual({ messages: 2 });
+    expect((await c.send("DELETE", `/mailboxes/${mailboxId}`)).status).toBe(200);
+    const left = await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+});
+
+describe("邮件", () => {
+  it("列表、阅读、已读未读、星标、回收站", async () => {
+    const c = await adminClient();
+    const { mailboxId } = await seedMailbox(c);
+    await deliver("hello@example.com", rawMail({ subject: "first", text: "验证码 123456" }));
+    await deliver("hello@example.com", rawMail({ subject: "second", html: "<p>hello <b>world</b></p>" }));
+
+    const list = await (await c.get("/messages")).json<ListBody>();
+    expect(list.items.map((m) => m.subject)).toEqual(["second", "first"]);
+    expect(list.nextBefore).toBeNull();
+    const [second, first] = list.items as [ListItem, ListItem];
+    expect(first).toMatchObject({ code: "123456", isRead: false, isStarred: false, inTrash: false });
+
+    // 打开邮件只是读，不会自己变成已读
+    const detail = await (await c.get(`/messages/${second.id}`)).json<{ message: Record<string, unknown> }>();
+    expect(detail.message).toMatchObject({ htmlBody: "<p>hello <b>world</b></p>", textBody: "hello world" });
+    expect(detail.message.isRead).toBe(false);
+
+    const act = (action: string, ids: number[]) => c.send("POST", "/messages/batch", { ids, action });
+    await act("read", [first.id, second.id]);
+    await act("star", [first.id]);
+    await act("unread", [second.id]);
+    const byScope = async (query: string) => (await (await c.get(`/messages?${query}`)).json<ListBody>()).items;
+    expect((await byScope("filter=unread")).map((m) => m.subject)).toEqual(["second"]);
+    expect((await byScope("filter=starred")).map((m) => m.subject)).toEqual(["first"]);
+    expect((await byScope(`scope=${mailboxId}`)).length).toBe(2);
+
+    // 没进回收站的邮件不能直接彻底删除
+    await act("delete", [first.id]);
+    expect((await byScope("scope=all")).length).toBe(2);
+
+    await act("trash", [first.id]);
+    expect((await byScope("scope=all")).map((m) => m.subject)).toEqual(["second"]);
+    expect((await byScope("scope=trash")).map((m) => m.subject)).toEqual(["first"]);
+
+    await act("restore", [first.id]);
+    expect((await byScope("scope=trash")).length).toBe(0);
+
+    await act("trash", [first.id, second.id]);
+    await act("delete", [first.id]);
+    expect((await byScope("scope=trash")).map((m) => m.subject)).toEqual(["second"]);
+    await c.send("POST", "/messages/empty-trash");
+    expect((await byScope("scope=trash")).length).toBe(0);
+  });
+
+  it("搜索：主题、发件人、正文都能搜，中文两个字也行", async () => {
+    const c = await adminClient();
+    await seedMailbox(c);
+    await deliver(
+      "hello@example.com",
+      rawMail({ subject: "11 月电子发票", text: "请查收附件。", from: "Billing <billing@shop.test>" }),
+    );
+    await deliver("hello@example.com", rawMail({ subject: "Weekly digest", text: "本周精选：把旧手机改造成服务器" }));
+
+    const search = async (q: string) =>
+      (await (await c.get(`/messages?q=${encodeURIComponent(q)}`)).json<ListBody>()).items.map((m) => m.subject);
+    expect(await search("发票")).toEqual(["11 月电子发票"]);
+    expect(await search("手机")).toEqual(["Weekly digest"]);
+    expect(await search("BILLING")).toEqual(["11 月电子发票"]);
+    expect(await search("digest")).toEqual(["Weekly digest"]);
+    expect(await search("把旧手机改造成服务器，这句话比五十个字节长")).toEqual([]);
+    expect(await search("%")).toEqual([]);
+  });
+
+  it("一页 50 封，用上一页最后一封接着翻", async () => {
+    const c = await adminClient();
+    const { mailboxId } = await seedMailbox(c);
+    const insert = env.DB.prepare(
+      "INSERT INTO messages (address_id, to_addr, from_addr, subject, raw_size, received_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    // 故意让好几封的时间一样，翻页不能漏也不能重
+    await env.DB.batch(
+      Array.from({ length: 120 }, (_, i) =>
+        insert.bind(mailboxId, "hello@example.com", "a@remote.test", `mail ${i}`, 100, 1_800_000_000_000 + (i >> 2)),
+      ),
+    );
+
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page: ListBody = await (await c.get(`/messages${before ? `?before=${before}` : ""}`)).json();
+      seen.push(...page.items.map((m) => m.subject));
+      before = page.nextBefore;
+    } while (before);
+    expect(seen).toHaveLength(120);
+    expect(new Set(seen).size).toBe(120);
+    expect(seen[0]).toBe("mail 119");
+    expect(seen.at(-1)).toBe("mail 0");
+  });
+
+  it("阅读设置：默认屏蔽远程图片，可以关掉", async () => {
+    const c = await adminClient();
+    expect(await (await c.get("/settings")).json()).toEqual({ blockRemoteImages: true });
+    await c.send("PATCH", "/settings", { blockRemoteImages: false });
+    expect(await (await c.get("/settings")).json()).toEqual({ blockRemoteImages: false });
   });
 });

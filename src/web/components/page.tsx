@@ -24,8 +24,18 @@ export function PageHeader({
   );
 }
 
-/** 空状态：一个图标、一句结论、一句接下来会怎样。 */
-export function EmptyState({ icon: Icon, title, body }: { icon: LucideIcon; title: string; body: string }) {
+/** 空状态：一个图标、一句结论、一句接下来会怎样；下面可以放一个"下一步"的按钮。 */
+export function EmptyState({
+  icon: Icon,
+  title,
+  body,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  body: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center gap-1.5 text-center">
       <div className="mb-2 flex size-10 items-center justify-center rounded-md border bg-card text-muted-foreground">
@@ -33,6 +43,7 @@ export function EmptyState({ icon: Icon, title, body }: { icon: LucideIcon; titl
       </div>
       <p className="font-medium text-sm">{title}</p>
       <p className="text-balance text-muted-foreground text-sm">{body}</p>
+      {children ? <div className="mt-3">{children}</div> : null}
     </div>
   );
 }

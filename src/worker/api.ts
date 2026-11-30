@@ -1,12 +1,34 @@
 import { Hono } from "hono";
+import { csrf } from "hono/csrf";
 
-export const app = new Hono<{ Bindings: Env }>().basePath("/api");
+import { authRoutes } from "./routes/auth";
+import { type AppEnv, withDb } from "./routes/common";
+import { domainRoutes } from "./routes/domains";
+import { mailboxRoutes } from "./routes/mailboxes";
+import { messageRoutes } from "./routes/messages";
+import { settingsRoutes } from "./routes/settings";
 
-const routes = app.get("/health", async (c) => {
-  // 读 wrangler 的迁移记录表，确认部署时数据库结构已自动更新
-  const { results } = await c.env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id").all<{ name: string }>();
-  return c.json({ ok: true, migrations: results.map((r) => r.name) });
+export const app = new Hono<AppEnv>().basePath("/api");
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "internal" as const }, 500);
 });
+
+const routes = app
+  // 别的网站用表单偷偷往这里提交时挡掉（接口本身只收 JSON，这是第二道保险）
+  .use(csrf())
+  .use(withDb)
+  .get("/health", async (c) => {
+    // 读 wrangler 的迁移记录表，确认部署时数据库结构已自动更新
+    const { results } = await c.env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id").all<{ name: string }>();
+    return c.json({ ok: true, migrations: results.map((r) => r.name) });
+  })
+  .route("/auth", authRoutes)
+  .route("/domains", domainRoutes)
+  .route("/mailboxes", mailboxRoutes)
+  .route("/messages", messageRoutes)
+  .route("/settings", settingsRoutes);
 
 /** 前端用 hono/client 拿到的接口类型 */
 export type AppType = typeof routes;

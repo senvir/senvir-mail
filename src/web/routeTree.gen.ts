@@ -17,6 +17,7 @@ import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStorageRouteImport } from './routes/admin.storage'
 import { Route as AdminTrashRouteImport } from './routes/admin.trash'
 import { Route as AdminUnclaimedRouteImport } from './routes/admin.unclaimed'
+import { Route as AdminMailboxMailboxIdRouteImport } from './routes/admin.mailbox.$mailboxId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +59,11 @@ const AdminUnclaimedRoute = AdminUnclaimedRouteImport.update({
   path: '/unclaimed',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminMailboxMailboxIdRoute = AdminMailboxMailboxIdRouteImport.update({
+  id: '/mailbox/$mailboxId',
+  path: '/mailbox/$mailboxId',
+  getParentRoute: () => AdminRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -68,6 +74,7 @@ export interface FileRoutesByFullPath {
   '/admin/trash': typeof AdminTrashRoute
   '/admin/unclaimed': typeof AdminUnclaimedRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -77,6 +84,7 @@ export interface FileRoutesByTo {
   '/admin/trash': typeof AdminTrashRoute
   '/admin/unclaimed': typeof AdminUnclaimedRoute
   '/admin': typeof AdminIndexRoute
+  '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -88,6 +96,7 @@ export interface FileRoutesById {
   '/admin/trash': typeof AdminTrashRoute
   '/admin/unclaimed': typeof AdminUnclaimedRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -100,6 +109,7 @@ export interface FileRouteTypes {
     | '/admin/trash'
     | '/admin/unclaimed'
     | '/admin/'
+    | '/admin/mailbox/$mailboxId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/admin/trash'
     | '/admin/unclaimed'
     | '/admin'
+    | '/admin/mailbox/$mailboxId'
   id:
     | '__root__'
     | '/'
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/admin/trash'
     | '/admin/unclaimed'
     | '/admin/'
+    | '/admin/mailbox/$mailboxId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -184,6 +196,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUnclaimedRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/mailbox/$mailboxId': {
+      id: '/admin/mailbox/$mailboxId'
+      path: '/mailbox/$mailboxId'
+      fullPath: '/admin/mailbox/$mailboxId'
+      preLoaderRoute: typeof AdminMailboxMailboxIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
   }
 }
 
@@ -194,6 +213,7 @@ interface AdminRouteChildren {
   AdminTrashRoute: typeof AdminTrashRoute
   AdminUnclaimedRoute: typeof AdminUnclaimedRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminMailboxMailboxIdRoute: typeof AdminMailboxMailboxIdRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
@@ -203,6 +223,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTrashRoute: AdminTrashRoute,
   AdminUnclaimedRoute: AdminUnclaimedRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminMailboxMailboxIdRoute: AdminMailboxMailboxIdRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)

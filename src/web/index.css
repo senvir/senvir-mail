@@ -46,6 +46,10 @@
   --keycap-bg: linear-gradient(#ffffff, #f3f3f4);
   --keycap-border: rgb(0 0 0 / 0.12);
   --keycap-shadow: inset 0 1px 0 #ffffff, 0 1px 0 rgb(23 23 23 / 0.16);
+  /* 验证码那排大键帽：比 logo 上的厚一点 */
+  --keycap-shadow-lg: inset 0 1px 0 #ffffff, 0 2px 0 #d4d4d8, 0 6px 12px rgb(0 0 0 / 0.06);
+  /* 文字的中间一档：比正文浅、比说明文字深，用在已读邮件的发件人和主题上 */
+  --foreground-2: #525252;
 }
 
 .dark {
@@ -80,11 +84,14 @@
   --keycap-bg: linear-gradient(#2b2b2e, #1f1f21);
   --keycap-border: rgb(255 255 255 / 0.06);
   --keycap-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 0 #09090a;
+  --keycap-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 #09090a, 0 6px 12px rgb(0 0 0 / 0.35);
+  --foreground-2: #a1a1a6;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-foreground-2: var(--foreground-2);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -151,5 +158,24 @@
     font-family: var(--font-code);
     font-weight: 500;
     line-height: 1;
+  }
+  .keycap-lg {
+    box-shadow: var(--keycap-shadow-lg);
+  }
+
+  /* 安静的滚动区（侧边栏里很多邮箱时用）：平时看不出是个滚动框，鼠标移上去或键盘走进去才显出滚动条。
+     滚动条一直占着位置、只是透明，所以显出来时内容不会跳。 */
+  .quiet-scroll {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .quiet-scroll:hover,
+  .quiet-scroll:focus-within {
+    scrollbar-color: var(--input) transparent;
+  }
+  /* 下面还有内容时，底部渐隐 */
+  .fade-bottom {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
   }
 }

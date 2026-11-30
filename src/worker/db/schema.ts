@@ -1,13 +1,130 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-/**
- * 全局设置（键值对，值是 JSON 字符串）。第一步只放这一张表，用来打通"部署时自动迁移"；
- * 正式的邮箱 / 邮件表在第三步设计。
- */
+/** 全局设置（键值对，值是 JSON 字符串）：管理员密码的哈希、阅读设置等。 */
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp" })
     .notNull()
     .$defaultFn(() => new Date()),
+});
+
+/** 域名的用途：只给长期邮箱用 / 只给匿名邮箱用 / 两者都用。 */
+export const DOMAIN_PURPOSES = ["long", "anon", "both"] as const;
+export type DomainPurpose = (typeof DOMAIN_PURPOSES)[number];
+
+/** 没建过的地址来信时怎么办：拒收，或者收进"未认领"（第四步开放）。 */
+export const UNKNOWN_POLICIES = ["reject", "unclaimed"] as const;
+export type UnknownPolicy = (typeof UNKNOWN_POLICIES)[number];
+
+export const domains = sqliteTable("domains", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 小写的域名，比如 example.com */
+  name: text("name").notNull().unique(),
+  purpose: text("purpose", { enum: DOMAIN_PURPOSES }).notNull(),
+  unknownPolicy: text("unknown_policy", { enum: UNKNOWN_POLICIES }).notNull().default("reject"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** 地址的类型：长期邮箱 / 匿名地址 / 未认领（没建过、但域名设成了"收进未认领"）。 */
+export const ADDRESS_KINDS = ["long", "anon", "unclaimed"] as const;
+export type AddressKind = (typeof ADDRESS_KINDS)[number];
+
+/** 能收信的地址。长期邮箱、匿名地址、未认领地址都在这一张表里，靠 kind 区分，转正和认领只改 kind。 */
+export const addresses = sqliteTable(
+  "addresses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** 小写的完整地址，比如 hello@example.com */
+    address: text("address").notNull().unique(),
+    domainId: integer("domain_id")
+      .notNull()
+      .references(() => domains.id),
+    kind: text("kind", { enum: ADDRESS_KINDS }).notNull(),
+    memo: text("memo").notNull().default(""),
+    /** 暂停收信：来信直接拒收，发件人会收到退信 */
+    paused: integer("paused", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [index("addresses_kind_idx").on(t.kind), index("addresses_domain_idx").on(t.domainId)],
+);
+
+/** 用过的匿名地址名单：删掉的匿名地址记在这里，永不再分配，来信一律拒收（第四步开始写入）。 */
+export const usedAddresses = sqliteTable("used_addresses", {
+  address: text("address").primaryKey(),
+  usedAt: integer("used_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** 附件的说明。没开附件存储时只存这些，不存内容。 */
+export interface AttachmentMeta {
+  filename: string;
+  mimeType: string;
+  size: number;
+  /** 嵌在正文里的图片（cid:）不算"附件"，列表里不显示回形针 */
+  inline: boolean;
+}
+
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    addressId: integer("address_id")
+      .notNull()
+      .references(() => addresses.id, { onDelete: "cascade" }),
+    /** 收件地址（小写）。地址被删后邮件也没了，这里留一份是为了列表不用每次连表 */
+    toAddr: text("to_addr").notNull(),
+    fromAddr: text("from_addr").notNull(),
+    fromName: text("from_name").notNull().default(""),
+    subject: text("subject").notNull().default(""),
+    /** 列表里主题后面那一小段摘要 */
+    preview: text("preview").notNull().default(""),
+    /** 提取到的验证码，没有就是 null */
+    code: text("code"),
+    /** 纯文本正文；邮件只有 HTML 时是从 HTML 里取出的文字。可能被截断 */
+    textBody: text("text_body").notNull().default(""),
+    /** HTML 正文，没有就是 null。可能被截断 */
+    htmlBody: text("html_body"),
+    attachments: text("attachments", { mode: "json" }).$type<AttachmentMeta[]>().notNull().default([]),
+    /** 原始邮件的大小（字节） */
+    rawSize: integer("raw_size").notNull(),
+    /** 原始邮件在 R2 里的位置；没开 R2 时是 null（第六步写入） */
+    r2Key: text("r2_key"),
+    /** 正文太大、超过数据库单行上限，只存了前一部分 */
+    truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
+    isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    isStarred: integer("is_starred", { mode: "boolean" }).notNull().default(false),
+    receivedAt: integer("received_at", { mode: "timestamp_ms" }).notNull(),
+    /** 进回收站的时间；不在回收站时是 null */
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    // 单个邮箱的列表：按邮箱取、分"在不在回收站"、按时间倒序
+    index("messages_address_idx").on(t.addressId, t.deletedAt, t.receivedAt),
+    // 全部邮箱和回收站的列表
+    index("messages_time_idx").on(t.deletedAt, t.receivedAt),
+    // 未读数：只给"未读、不在回收站"的邮件建索引，数的时候不用扫全表
+    index("messages_unread_idx").on(t.addressId).where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL`),
+  ],
+);
+
+/** 管理员的登录会话。库里只存令牌的 SHA-256，拿到数据库也冒充不了。 */
+export const sessions = sqliteTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/** 登录失败的计数（按 IP），用来限制连续输错密码。 */
+export const loginThrottle = sqliteTable("login_throttle", {
+  ip: text("ip").primaryKey(),
+  fails: integer("fails").notNull().default(0),
+  windowStart: integer("window_start", { mode: "timestamp_ms" }).notNull(),
+  lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
 });

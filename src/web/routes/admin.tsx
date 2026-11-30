@@ -1,29 +1,61 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AdminSidebar } from "@/components/admin-sidebar";
+import { AuthNotice, LoginScreen, SetupScreen } from "@/components/auth-screens";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { DialogOverlay } from "@/components/ui/dialog";
+import { DESKTOP_QUERY } from "@/lib/hooks";
+import type { MailSearch } from "@/lib/mail-search";
+import { useAuthState } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({
-  component: AdminLayout,
+  component: AdminGate,
 });
+
+/**
+ * 后台的门：没设过密码 → 设密码；没登录 → 登录；登录了才看得到后台。
+ * 真正的把关在后端（每个接口都验登录），这里只决定显示哪个页面。
+ */
+function AdminGate() {
+  const { t } = useTranslation();
+  const auth = useAuthState();
+  const state = auth.data;
+  if (!state) {
+    if (auth.isError) return <AuthNotice text={t("auth.checkFailed")} onRetry={() => void auth.refetch()} />;
+    // 问登录状态通常只要一眨眼：先留白，不闪一行字
+    return (
+      <div role="status" className="min-h-dvh bg-background">
+        <span className="sr-only">{t("auth.checking")}</span>
+      </div>
+    );
+  }
+  if (!state.setupDone) return <SetupScreen />;
+  if (!state.authed) return <LoginScreen />;
+  return <AdminLayout />;
+}
 
 /** 后台骨架：电脑上左侧固定侧边栏，手机上是抽屉（顶部菜单按钮打开）。 */
 function AdminLayout() {
   const { t } = useTranslation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 手机上正在读信时，读信区自己有"返回"那一排，顶上这条就让出来
+  const reading = useRouterState({ select: (state) => (state.location.search as MailSearch).mail != null });
 
+  // 抽屉开着的时候把窗口拉宽到电脑的宽度：抽屉自己收起来，不然页面会被它锁住
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawerOpen(false);
+    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const onChange = () => {
+      if (desktop.matches) setDrawerOpen(false);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
+    desktop.addEventListener("change", onChange);
+    return () => desktop.removeEventListener("change", onChange);
+  }, []);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
@@ -31,27 +63,37 @@ function AdminLayout() {
         <AdminSidebar />
       </aside>
 
-      {drawerOpen ? (
-        <div className="fixed inset-0 z-40 flex md:hidden">
-          <button
-            type="button"
-            aria-label={t("nav.closeMenu")}
-            className="absolute inset-0 cursor-default bg-black/40"
-            onClick={() => setDrawerOpen(false)}
-          />
-          <div className="relative w-64 border-sidebar-border border-r bg-sidebar text-sidebar-foreground">
-            <AdminSidebar onNavigate={() => setDrawerOpen(false)} />
-          </div>
-        </div>
-      ) : null}
-
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-1 border-b bg-sidebar px-2 md:hidden">
-          <Button variant="ghost" size="icon" aria-label={t("nav.openMenu")} onClick={() => setDrawerOpen(true)}>
-            <Menu />
-          </Button>
-          <Brand />
-        </header>
+        <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <header
+            className={cn(
+              "flex h-12 shrink-0 items-center gap-1 border-b bg-sidebar px-2 md:hidden",
+              reading && "hidden",
+            )}
+          >
+            <DialogPrimitive.Trigger asChild>
+              <Button variant="ghost" size="icon" aria-label={t("nav.openMenu")}>
+                <Menu />
+              </Button>
+            </DialogPrimitive.Trigger>
+            <Brand />
+          </header>
+          <DialogPrimitive.Portal>
+            <DialogOverlay className="z-40 md:hidden" />
+            <DialogPrimitive.Content
+              aria-describedby={undefined}
+              // 打开时焦点落在抽屉本身，而不是里面第一个按钮（否则一打开就弹出"新建邮箱"的提示）
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+              }}
+              className="data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left fixed inset-y-0 left-0 z-40 w-64 max-w-[85vw] border-sidebar-border border-r bg-sidebar text-sidebar-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in md:hidden"
+            >
+              <DialogPrimitive.Title className="sr-only">{t("nav.label")}</DialogPrimitive.Title>
+              <AdminSidebar onNavigate={() => setDrawerOpen(false)} />
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
         <main className="flex min-h-0 flex-1 flex-col">
           <Outlet />
         </main>
