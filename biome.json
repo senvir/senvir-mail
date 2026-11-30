@@ -9,6 +9,7 @@
       "!src/web/routeTree.gen.ts",
       "!drizzle/meta",
       "!poc",
+      "!docs",
       "!**/*.md"
     ]
   },
