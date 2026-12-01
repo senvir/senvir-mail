@@ -1,9 +1,19 @@
+import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CheckRow, ErrorText, Field, linkClass, textareaClass } from "@/components/form";
+import { SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { CREATE_TOKEN_URL } from "@/lib/cloudflare";
@@ -210,55 +220,90 @@ export function KeyFields({ field }: { field: KeyField }) {
   );
 }
 
-/** 设置里的"Cloudflare 密钥"一栏：看有没有保存（只显示结尾 4 位），能添加、换、删。 */
+/**
+ * 设置里的"Cloudflare 密钥"一块：看有没有保存（只显示结尾 4 位），能存、换、删。
+ * 存和换都在弹窗里填；没保存时这里是一块空状态加一个按钮。
+ */
 export function CloudflareKeySettings() {
   const { t, i18n } = useTranslation();
   const key = useCfKey();
   const remove = useDeleteCfKey();
+  const [saving, setSaving] = useState(false);
+  /** 弹窗是"存一把"还是"换一把"：打开那一刻定下来，存成功后状态变了、弹窗还在淡出时标题也不跟着跳 */
   const [replacing, setReplacing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!key.data) {
-    return key.isError ? (
-      <div className="mt-4">
-        <ErrorText>{t(fallbackErrorKey(key.error))}</ErrorText>
-      </div>
-    ) : (
-      <p className="mt-4 text-muted-foreground text-sm">{t("common.loading")}</p>
-    );
-  }
+  const saved = key.data?.saved ?? null;
+  const openSave = () => {
+    setError(null);
+    setReplacing(saved !== null);
+    setSaving(true);
+  };
 
-  const saved = key.data.saved;
-  if (!saved || replacing) {
-    return <SaveKeyForm replacing={saved !== null} onDone={() => setReplacing(false)} />;
-  }
   return (
-    <div className="mt-4 grid gap-3 text-sm">
-      <p>
-        {t("cfkey.savedLine", { last4: saved.last4, date: formatDay(saved.savedAt, i18n.language) })}
-        {saved.invalid ? null : t("common.gap") + t("cfkey.savedUse")}
-      </p>
-      {saved.invalid ? <p className="text-destructive">{t("cfkey.savedInvalid")}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>
-          {t("cfkey.replace")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setError(null);
-            setConfirming(true);
-          }}
-          className="text-destructive hover:text-destructive"
-        >
-          {t("cfkey.delete")}
-        </Button>
-      </div>
-      <ErrorText>{error}</ErrorText>
-      <p className="text-muted-foreground text-xs">{t("cfkey.savedNote")}</p>
+    <SettingsBlock
+      id="cloudflare"
+      title={t("cfkey.title")}
+      action={
+        key.data ? (
+          <Button type="button" size="sm" variant="outline" onClick={openSave}>
+            {saved ? null : <Plus />}
+            {saved ? t("cfkey.replace") : t("cfkey.add")}
+          </Button>
+        ) : null
+      }
+    >
+      {!key.data ? (
+        key.isError ? (
+          <ErrorText>{t(fallbackErrorKey(key.error))}</ErrorText>
+        ) : (
+          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+        )
+      ) : saved ? (
+        <div className="grid gap-3 text-sm">
+          <p>
+            {t("cfkey.savedLine", { last4: saved.last4, date: formatDay(saved.savedAt, i18n.language) })}
+            {saved.invalid ? null : t("common.gap") + t("cfkey.savedUse")}
+          </p>
+          {saved.invalid ? <p className="text-destructive">{t("cfkey.savedInvalid")}</p> : null}
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setError(null);
+                setConfirming(true);
+              }}
+              className="text-destructive hover:text-destructive"
+            >
+              {t("cfkey.delete")}
+            </Button>
+          </div>
+          <ErrorText>{error}</ErrorText>
+          <p className="text-muted-foreground text-xs">{t("cfkey.savedNote")}</p>
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          <p className="rounded-md border bg-card px-3 py-6 text-center text-muted-foreground text-sm">
+            {t("cfkey.noneIntro")}
+          </p>
+          <p className="text-muted-foreground text-xs">{t("cfkey.noneNote")}</p>
+        </div>
+      )}
+
+      <Dialog open={saving} onOpenChange={setSaving}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{replacing ? t("cfkey.replaceTitle") : t("cfkey.saveTitle")}</DialogTitle>
+            <DialogDescription>{replacing ? t("cfkey.replaceIntro") : t("cfkey.saveIntro")}</DialogDescription>
+          </DialogHeader>
+          {/* 表单放在里面一层：每次打开都是一张新的空表 */}
+          <SaveKeyForm onClose={() => setSaving(false)} />
+        </DialogContent>
+      </Dialog>
+
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -276,35 +321,31 @@ export function CloudflareKeySettings() {
           })
         }
       />
-    </div>
+    </SettingsBlock>
   );
 }
 
 /** 存一把密钥（或者把保存的那把换掉）：粘贴密钥 + 管理员密码，检查通过才保存 */
-function SaveKeyForm({ replacing, onDone }: { replacing: boolean; onDone: () => void }) {
+function SaveKeyForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const field = useKeyField({ replace: true, alwaysRemember: true });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await field.ensure()) onDone();
+    if (await field.ensure()) onClose();
   };
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-4 grid gap-3">
-      <p className="text-sm">{replacing ? t("cfkey.replaceIntro") : t("cfkey.noneIntro")}</p>
+    <form onSubmit={(event) => void submit(event)} className="grid gap-4">
       <KeyFields field={field} />
-      <div className="flex flex-wrap gap-2">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
         <Button type="submit" disabled={field.pending || !field.token.trim()}>
           {t("cfkey.save")}
         </Button>
-        {replacing ? (
-          <Button type="button" variant="outline" onClick={onDone}>
-            {t("common.cancel")}
-          </Button>
-        ) : null}
-      </div>
-      {replacing ? null : <p className="text-muted-foreground text-xs">{t("cfkey.noneNote")}</p>}
+      </DialogFooter>
     </form>
   );
 }

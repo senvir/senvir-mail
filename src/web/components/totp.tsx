@@ -4,7 +4,16 @@ import { useTranslation } from "react-i18next";
 import { encode } from "uqr";
 
 import { Disclosure, ErrorText, Field } from "@/components/form";
+import { SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { passwordErrorText } from "@/lib/errors";
@@ -132,45 +141,64 @@ export function ResetSteps() {
   );
 }
 
-/** 设置里的"账号与安全"分区：两步验证的开关、重置办法、退出登录 */
+/** 设置里的"账号与安全"：两步验证（开和关都在弹窗里）、重置办法、退出登录 */
 export function SecuritySettings() {
   const { t } = useTranslation();
   const auth = useAuthState();
   const logout = useLogout();
   const [editing, setEditing] = useState(false);
+  /** 弹窗是在开还是在关：打开那一刻定下来，做成之后状态变了、弹窗还在淡出时内容也不跟着跳 */
+  const [wasOn, setWasOn] = useState(false);
   const on = auth.data?.totp ?? false;
 
   return (
-    <div className="mt-4 grid gap-4">
-      <div className="flex items-start gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm">
-            {t("security.totp")}
-            <span className={cn("ml-2 font-normal", on ? "text-foreground-2" : "text-muted-foreground")}>
-              {on ? t("security.on") : t("security.off")}
-            </span>
-          </p>
-          <p className="mt-1 text-muted-foreground text-xs">{t("security.totpHint")}</p>
-        </div>
-        {editing ? null : (
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>
+    <>
+      <SettingsBlock
+        title={t("security.totp")}
+        hint={t("security.totpHint")}
+        action={
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!auth.data}
+            onClick={() => {
+              setWasOn(on);
+              setEditing(true);
+            }}
+          >
             {on ? t("security.turnOff") : t("security.turnOn")}
           </Button>
-        )}
-      </div>
-      {editing ? <TotpForm on={on} onDone={() => setEditing(false)} /> : null}
+        }
+      >
+        <div className="grid gap-4">
+          <p className={cn("text-sm", on ? "text-foreground" : "text-muted-foreground")}>
+            {on ? t("security.on") : t("security.off")}
+          </p>
+          <Disclosure title={t("security.resetTitle")}>
+            <ResetSteps />
+          </Disclosure>
+        </div>
+      </SettingsBlock>
 
-      <Disclosure title={t("security.resetTitle")}>
-        <ResetSteps />
-      </Disclosure>
-
-      <div>
+      <SettingsBlock title={t("settings.session")} hint={t("settings.accountHint")}>
         <Button type="button" variant="outline" size="sm" disabled={logout.isPending} onClick={() => logout.mutate()}>
           {t("auth.logout")}
         </Button>
-        <p className="mt-2 text-muted-foreground text-xs">{t("settings.accountHint")}</p>
-      </div>
-    </div>
+      </SettingsBlock>
+
+      <Dialog open={editing} onOpenChange={setEditing}>
+        {/* 开启时二维码旁边还要放一串手动输入的字符，窗口宽一点才不挤 */}
+        <DialogContent className={wasOn ? undefined : "max-w-lg"}>
+          <DialogHeader>
+            <DialogTitle>{wasOn ? t("security.confirmOff") : t("security.confirmOn")}</DialogTitle>
+            {wasOn ? <DialogDescription>{t("security.offBody")}</DialogDescription> : null}
+          </DialogHeader>
+          {/* 表单放在里面一层：每次打开都换一串新的密钥、一张新的空表 */}
+          <TotpForm on={wasOn} onDone={() => setEditing(false)} />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -202,13 +230,9 @@ function TotpForm({ on, onDone }: { on: boolean; onDone: () => void }) {
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-4 rounded-md border bg-card p-4">
-      {on ? (
-        <p className="text-foreground-2 text-sm">{t("security.offBody")}</p>
-      ) : (
-        <TotpEnrollFields secret={secret} code={code} onCode={setCode} />
-      )}
-      <Field label={t("auth.password")} hint={t("security.passwordHint")} className="sm:max-w-sm">
+    <form onSubmit={submit} className="grid gap-4">
+      {on ? null : <TotpEnrollFields secret={secret} code={code} onCode={setCode} />}
+      <Field label={t("auth.password")} hint={t("security.passwordHint")}>
         {(id) => (
           <Input
             id={id}
@@ -220,14 +244,14 @@ function TotpForm({ on, onDone }: { on: boolean; onDone: () => void }) {
         )}
       </Field>
       <ErrorText>{error}</ErrorText>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || !password || (!on && (!secret.data || code.length < 6))}>
-          {on ? t("security.confirmOff") : t("security.confirmOn")}
-        </Button>
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>
           {t("common.cancel")}
         </Button>
-      </div>
+        <Button type="submit" disabled={pending || !password || (!on && (!secret.data || code.length < 6))}>
+          {on ? t("security.confirmOff") : t("security.confirmOn")}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }

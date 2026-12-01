@@ -13,6 +13,17 @@ const PERMISSIONS = [
   { key: "e4589eb09e63436686cd64252a3aebeb", type: "edit" },
 ];
 
+/*
+ * 直接打开 Cloudflare 后台某一页的链接。`?to=/:account/…` 是 Cloudflare 自己文档里用的写法：
+ * 登录后（账号不止一个时先让选一个）就落在那一页，不用在左边的菜单里找。
+ */
+
+/** 人机验证（Turnstile）的页面：在这里"添加小组件"拿到两个密钥 */
+export const TURNSTILE_URL = "https://dash.cloudflare.com/?to=/:account/turnstile";
+
+/** R2 对象存储的页面：没开通过的账号在这里开通 */
+export const R2_URL = "https://dash.cloudflare.com/?to=/:account/r2/overview";
+
 /** 打开 Cloudflare 的"创建令牌"页面，上面四项权限和名字已经填好；用户只要选域名、点创建 */
 export const CREATE_TOKEN_URL = `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${encodeURIComponent(
   JSON.stringify(PERMISSIONS),

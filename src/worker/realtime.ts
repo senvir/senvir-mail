@@ -1,11 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
+import type { Email } from "postal-mime";
 
 import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
-import { parseMail } from "./mail/parse";
+import { attachmentContent, fullBody, parseMail, parseRaw } from "./mail/parse";
 import { hashPassword, type PasswordRecord, verifyPassword } from "./password";
 import { lockSecret, type SecretBox, unlockSecret } from "./secretbox";
+import { bucketOf, newRawKey } from "./storage";
 
 interface IngestMeta {
   addressId: number;
@@ -14,6 +16,8 @@ interface IngestMeta {
   /** 信封上的发件人，邮件头里没有发件人时用它 */
   from: string;
   rawSize: number;
+  /** 要不要把原文存进附件存储（接上了才存） */
+  keepRaw: boolean;
   /** 访客生成的匿名地址：归属的那把设备钥匙的摘要。有的话，新邮件也通知那台设备 */
   ownerKeyHash: string | null;
 }
@@ -26,6 +30,11 @@ export const ADMIN_TAG = "admin";
 export const anonTag = (keyHash: string) => `anon:${keyHash}`;
 /** 访客的连接另外按来源 IP 归一组，只用来数数（见下面的上限），不往里发消息 */
 export const ipTag = (ip: string) => `ip:${ip}`;
+/**
+ * 完整正文最多补到这么大（字符数）。再大的（正文里塞了几十兆内嵌图片的那种）就不补了，读信时显示截断的那一份，
+ * 要看全可以下载 .eml：这个服务的内存有限，原文、解析结果、拼好的 JSON 要同时放得下。
+ */
+const FULL_BODY_MAX = 6_000_000;
 /** 同一个频道（同一把钥匙、同一个来源 IP、后台）最多同时连这么多条，防止有人开一大堆连接 */
 const MAX_SOCKETS_PER_TAG = 50;
 /**
@@ -93,24 +102,76 @@ export class RealtimeHub extends DurableObject<Env> {
    * 出错就往外抛：收信入口跟着失败，Cloudflare 会回"临时失败"，发件方过一阵自动重试。
    */
   async ingest(meta: IngestMeta, raw: ReadableStream<Uint8Array>): Promise<{ id: number }> {
-    const parsed = await parseMail(raw, meta.from);
-    const row = await getDb(this.env)
-      .insert(messages)
-      .values({
-        ...parsed,
-        addressId: meta.addressId,
-        toAddr: meta.to,
-        rawSize: meta.rawSize,
-        receivedAt: new Date(),
-      })
-      .returning({ id: messages.id })
-      .get();
+    const bucket = meta.keepRaw ? bucketOf(this.env) : null;
+    // 要存原文就先把整封读进来：R2 要预先知道有多长，解析反正也要整封在手
+    const bytes = bucket ? await new Response(raw).arrayBuffer() : null;
+    // 先解析、再存原文：解析不了的邮件会往外抛、发件方会一遍遍重发，
+    // 要是先存了，每重发一次就在附件存储里多留一份没有邮件指着、也没人去删的文件
+    const parsed = await parseMail(bytes ?? raw, meta.from);
+    const r2Key = bucket && bytes ? await saveRaw(bucket, bytes) : null;
+    let row: { id: number };
+    try {
+      row = await getDb(this.env)
+        .insert(messages)
+        .values({
+          ...parsed,
+          addressId: meta.addressId,
+          toAddr: meta.to,
+          rawSize: meta.rawSize,
+          r2Key,
+          receivedAt: new Date(),
+        })
+        .returning({ id: messages.id })
+        .get();
+    } catch (cause) {
+      // 没入成库：这次投递算失败，发件方会重发。刚存的那份原文没有邮件指着它了，顺手删掉
+      if (bucket && r2Key) await bucket.delete(r2Key).catch(() => {});
+      throw cause;
+    }
     this.broadcast([ADMIN_TAG, ...(meta.ownerKeyHash ? [anonTag(meta.ownerKeyHash)] : [])], {
       type: "mail",
       addressId: meta.addressId,
       id: row.id,
     });
     return row;
+  }
+
+  /**
+   * 从附件存储里把一封邮件的原文取出来解析。只有"取附件""取完整正文"用得到，由专门的那个实例来做（见 rawReader）。
+   * 一封信常常连着要好几样东西（正文里的几张图），所以最近解析的那一封留在内存里，不用每次重新解析。
+   */
+  private lastRaw: { key: string; email: Email } | null = null;
+
+  private async openRaw(key: string): Promise<Email | null> {
+    if (this.lastRaw?.key === key) return this.lastRaw.email;
+    const object = await bucketOf(this.env)?.get(key);
+    if (!object) return null;
+    const email = await parseRaw(await object.arrayBuffer());
+    this.lastRaw = { key, email };
+    return email;
+  }
+
+  /**
+   * 原文里第 index 个附件的内容；原文不在了或者没有这个附件是 null。
+   * 给的是一条流而不是整块数据：接口那边原样转给浏览器，十几兆的附件也不用在那边过一遍手（那边每次只有 10 ms CPU）。
+   */
+  async rawAttachment(key: string, index: number): Promise<ReadableStream<Uint8Array> | null> {
+    const email = await this.openRaw(key);
+    const content = email ? attachmentContent(email, index) : null;
+    return content ? new Blob([content]).stream() : null;
+  }
+
+  /**
+   * 读信接口要返回的那份数据（detail，不含正文），配上原文里没被截断的正文，直接拼成整份 JSON 给出去。
+   * 在这里拼而不是交回接口去拼，理由同上：几兆的正文转成 JSON 是重活。
+   * 原文不在了，或者正文大得离谱（见 FULL_BODY_MAX），返回 null，读信时就还是显示截断的那一份。
+   */
+  async rawDetail(key: string, detail: Record<string, unknown>): Promise<ReadableStream<Uint8Array> | null> {
+    const email = await this.openRaw(key);
+    if (!email) return null;
+    const body = fullBody(email);
+    if (body.textBody.length + (body.htmlBody?.length ?? 0) > FULL_BODY_MAX) return null;
+    return new Response(JSON.stringify({ message: { ...detail, ...body, truncated: false } })).body;
   }
 
   hashPassword(password: string): Promise<PasswordRecord> {
@@ -131,7 +192,27 @@ export class RealtimeHub extends DurableObject<Env> {
   }
 }
 
+/** 把原文存进附件存储，返回存放位置。存不进去（R2 一时出错）不拦着收信：这封信照常入库，只是没有原文，返回 null */
+async function saveRaw(bucket: R2Bucket, bytes: ArrayBuffer): Promise<string | null> {
+  const key = newRawKey();
+  try {
+    await bucket.put(key, bytes);
+    return key;
+  } catch (cause) {
+    console.error("could not save the raw message, keeping the mail without it", cause);
+    return null;
+  }
+}
+
 /** 取那个唯一的实例 */
 export function hub(env: Env) {
   return env.REALTIME.get(env.REALTIME.idFromName("hub"));
+}
+
+/**
+ * 专门从原文里取附件、取完整正文的那个实例。和上面那个是同一种服务、不同的实例：
+ * 重新解析一封十几兆的邮件要占不少内存和时间，放在另一个实例里，收信和实时推送不会被它拖住。
+ */
+export function rawReader(env: Env) {
+  return env.REALTIME.get(env.REALTIME.idFromName("reader"));
 }

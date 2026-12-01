@@ -2,10 +2,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, PASSPHRASE_MAX } from "../../shared/rules";
+import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, FILES_LIMIT_GB, PASSPHRASE_MAX, TRASH_DAYS } from "../../shared/rules";
 import { type AnonConfig, getAnonConfig, saveAnonConfig, turnstileActive } from "../anon";
+import { getCleanup, getTrashDays, saveCleanup, saveTrashDays } from "../cleanup";
 import { type Db, getSetting, setSetting } from "../db";
 import { domains } from "../db/schema";
+import { getFilesLimitGb, saveFilesLimitGb } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
@@ -38,10 +40,27 @@ function anonView(config: AnonConfig) {
 }
 
 async function readSettings(db: Db) {
-  const [blockRemoteImages, anon] = await Promise.all([getSetting(db, BLOCK_REMOTE_IMAGES, true), getAnonConfig(db)]);
-  /** blockRemoteImages：屏蔽邮件里的远程图片，默认开 */
-  return { blockRemoteImages, anon: anonView(anon) };
+  const [blockRemoteImages, anon, cleanup, trashDays, filesLimitGb] = await Promise.all([
+    getSetting(db, BLOCK_REMOTE_IMAGES, true),
+    getAnonConfig(db),
+    getCleanup(db),
+    getTrashDays(db),
+    getFilesLimitGb(db),
+  ]);
+  /**
+   * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理的四条规则各自开没开；
+   * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）
+   */
+  return { blockRemoteImages, anon: anonView(anon), cleanup, trashDays, filesLimitGb };
 }
+
+/** 自动清理的开关：只改传过来的那几条 */
+const cleanupPatch = z.object({
+  trash: z.boolean().optional(),
+  anon: z.boolean().optional(),
+  unclaimed: z.boolean().optional(),
+  longRead: z.boolean().optional(),
+});
 
 /** 跟着账号走的设置（存在服务端）。语言和深浅色是每台设备自己的，存在浏览器里，不在这儿 */
 export const settingsRoutes = new Hono<AppEnv>()
@@ -52,10 +71,18 @@ export const settingsRoutes = new Hono<AppEnv>()
   /** 只改传过来的那几项，返回改完后的全部设置 */
   .patch(
     "/",
-    jsonBody(z.object({ blockRemoteImages: z.boolean().optional(), anon: anonPatch.optional() })),
+    jsonBody(
+      z.object({
+        blockRemoteImages: z.boolean().optional(),
+        anon: anonPatch.optional(),
+        cleanup: cleanupPatch.optional(),
+        trashDays: z.number().int().min(TRASH_DAYS.min).max(TRASH_DAYS.max).optional(),
+        filesLimitGb: z.number().int().min(FILES_LIMIT_GB.min).max(FILES_LIMIT_GB.max).optional(),
+      }),
+    ),
     async (c) => {
       const db = c.var.db;
-      const { blockRemoteImages, anon } = c.req.valid("json");
+      const { blockRemoteImages, anon, cleanup, trashDays, filesLimitGb } = c.req.valid("json");
 
       if (anon) {
         const next = { ...(await getAnonConfig(db)), ...anon };
@@ -74,6 +101,9 @@ export const settingsRoutes = new Hono<AppEnv>()
         await saveAnonConfig(db, anon);
       }
       if (blockRemoteImages !== undefined) await setSetting(db, BLOCK_REMOTE_IMAGES, blockRemoteImages);
+      if (cleanup) await saveCleanup(db, cleanup);
+      if (trashDays !== undefined) await saveTrashDays(db, trashDays);
+      if (filesLimitGb !== undefined) await saveFilesLimitGb(db, filesLimitGb);
 
       return c.json(await readSettings(db));
     },

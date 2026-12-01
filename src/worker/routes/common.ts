@@ -17,6 +17,7 @@ import { type ActiveKey, CF_COOKIE, markSavedKeyInvalid, openActiveKey, sealActi
 import { CloudflareError } from "../cloudflare";
 import { type Db, getDb } from "../db";
 import { hub } from "../realtime";
+import { sweepRawOrphans } from "../storage";
 
 export type AppEnv = { Bindings: Env; Variables: { db: Db } };
 
@@ -154,6 +155,16 @@ export const queryParams = <T extends ZodType>(schema: T) =>
   zValidator("query", schema, (result, c) => {
     if (!result.success) return invalid(c);
   });
+
+/**
+ * 删过邮件（或者连带删掉了邮件）之后调一下：把它们留在附件存储里的原文也删掉。
+ * 不让这次请求等它；这里没删完、没删成的，定时任务会接着删（名单在 raw_orphans 表里，丢不了）。
+ */
+export function sweepAfterDelete(c: Context, db: Db) {
+  c.executionCtx.waitUntil(
+    sweepRawOrphans(c.env as Env, db).catch((cause) => console.error("could not sweep raw messages", cause)),
+  );
+}
 
 /** 网址里的数字 id；不是正整数时返回 null */
 export function idParam(value: string | undefined): number | null {

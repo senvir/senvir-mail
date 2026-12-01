@@ -366,7 +366,7 @@ describe("后台：匿名池", () => {
       address: { memo: "给朋友注册用", owner: "visitor" },
     });
 
-    expect(await (await admin.get("/mailboxes/counts")).json()).toEqual({ pool: 2, unclaimed: 0 });
+    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 2, unclaimed: 0 });
     expect((await client("198.51.100.51").get("/pool")).status).toBe(401);
   });
 
@@ -438,7 +438,7 @@ describe("后台：未认领", () => {
       { address: "sales@example.com", messages: 4, latest: [{ subject: "s4" }, { subject: "s3" }, { subject: "s2" }] },
     ]);
     expect((await unclaimed("?q=SALE")).groups.map((g) => g.address)).toEqual(["sales@example.com"]);
-    expect(await (await admin.get("/mailboxes/counts")).json()).toEqual({ pool: 0, unclaimed: 5 });
+    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 0, unclaimed: 5 });
 
     // 未认领的邮件不混进"全部邮箱"
     expect((await (await admin.get("/messages")).json<{ items: object[] }>()).items).toHaveLength(0);

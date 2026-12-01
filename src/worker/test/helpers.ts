@@ -1,4 +1,7 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+
+import { app } from "../api";
 
 /** 每个测试开始前清空业务数据（不动迁移记录），测试之间互不影响 */
 export async function clearData(): Promise<void> {
@@ -13,9 +16,22 @@ export async function clearData(): Promise<void> {
       "sessions",
       "login_throttle",
       "settings",
+      // 放在 messages 后面：删邮件时触发器会往这张表里记东西
+      "raw_orphans",
     ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
 }
+
+/**
+ * 换掉几项环境的 env：没接附件存储（MAIL_BUCKET: undefined）、把数据库上限调得很小之类。
+ * 没换的那些（数据库、常驻服务）还是原来的。
+ */
+export const envWith = (overrides: Partial<Env>): Env =>
+  // 用"定义属性"而不是赋值：赋值会顺着原型落到真的 env 上，把别的测试也改了
+  Object.create(
+    env,
+    Object.fromEntries(Object.entries(overrides).map(([name, value]) => [name, { value, enumerable: true }])),
+  );
 
 export interface Client {
   get(path: string): Promise<Response>;
@@ -26,15 +42,21 @@ export interface Client {
 
 export const ORIGIN = "https://mail.test";
 
-/** 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头（比如匿名页的设备钥匙） */
-export function client(ip = "203.0.113.1", headers: Record<string, string> = {}): Client {
+/**
+ * 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头（比如匿名页的设备钥匙）。
+ * customEnv 给了的话，接口就在这份环境里跑（用 envWith 造），用来测"没接附件存储"这类情况。
+ */
+export function client(ip = "203.0.113.1", headers: Record<string, string> = {}, customEnv?: Env): Client {
   const jar = new Map<string, string>();
   const call = async (path: string, init: RequestInit = {}) => {
     const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
-    const res = await exports.default.fetch(`${ORIGIN}/api${path}`, {
+    const request = new Request(`${ORIGIN}/api${path}`, {
       ...init,
       headers: { ...headers, ...init.headers, "cf-connecting-ip": ip, ...(cookie ? { cookie } : {}) },
     });
+    const res = customEnv
+      ? await app.fetch(request, customEnv, createExecutionContext())
+      : await exports.default.fetch(request);
     for (const set of res.headers.getSetCookie()) {
       const [pair = "", ...attrs] = set.split(";");
       const at = pair.indexOf("=");
@@ -65,6 +87,14 @@ export async function adminClient(): Promise<Client> {
   const c = client();
   const res = await c.send("POST", "/auth/setup", { password: PASSWORD });
   if (res.status !== 200) throw new Error(`setup failed: ${res.status}`);
+  return c;
+}
+
+/** 密码已经设过之后，在另一份环境（用 envWith 造）里登录的管理员 */
+export async function adminOn(customEnv: Env): Promise<Client> {
+  const c = client(undefined, undefined, customEnv);
+  const res = await c.send("POST", "/auth/login", { password: PASSWORD });
+  if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
   return c;
 }
 

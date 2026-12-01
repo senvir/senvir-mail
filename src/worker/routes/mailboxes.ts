@@ -5,7 +5,8 @@ import { z } from "zod";
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses } from "../anon";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
+import { dbUsage } from "../storage";
+import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 import { mailOfKind } from "./messages";
 
 const memo = z.string().trim().max(MEMO_MAX);
@@ -49,7 +50,7 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ mailboxes: rows });
   })
 
-  /** 侧栏上两个入口旁边的数字：匿名池里有几个地址、"未认领"里有几封邮件 */
+  /** 侧栏上几个入口旁边的提示：匿名池里有几个地址、"未认领"里有几封邮件、存储快满了没有 */
   .get("/counts", async (c) => {
     const db = c.var.db;
     const [pool, unclaimed] = await db.batch([
@@ -59,7 +60,13 @@ export const mailboxRoutes = new Hono<AppEnv>()
         .from(messages)
         .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
     ]);
-    return c.json({ pool: pool[0]?.n ?? 0, unclaimed: unclaimed[0]?.n ?? 0 });
+    const usage = await dbUsage(c.env);
+    return c.json({
+      pool: pool[0]?.n ?? 0,
+      unclaimed: unclaimed[0]?.n ?? 0,
+      /** 数据库用了百分之几、快满了没有：侧栏"存储"旁边的提示和写满时的横幅用 */
+      storage: { level: usage.level, percent: Math.min(100, Math.round((usage.used / usage.limit) * 100)) },
+    });
   })
 
   .post(
@@ -151,5 +158,6 @@ export const mailboxRoutes = new Hono<AppEnv>()
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     if ((await retireAddresses(c.var.db, isLongMailbox(id))) === 0) return c.json({ error: "not_found" as const }, 404);
+    sweepAfterDelete(c, c.var.db);
     return c.json({ ok: true });
   });

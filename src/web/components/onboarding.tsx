@@ -7,6 +7,7 @@ import { CreateKeyLink, KeyPasswordInput, TokenInput, useKeyField } from "@/comp
 import { CopyButton } from "@/components/copy";
 import { ManualDomainForm, ManualRoutingSteps } from "@/components/domain-parts";
 import { CheckRow, Disclosure, ErrorText, Field, linkClass, selectClass } from "@/components/form";
+import { StorageGuide } from "@/components/storage-settings";
 import { TotpEnrollFields, useTotpSecret } from "@/components/totp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ import {
   useServerSettings,
   useSetupPassword,
   useSetupState,
+  useStorage,
   useUpdateSettings,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -607,24 +609,33 @@ function TestMailStep({
   );
 }
 
-/** 第 7 步：附件存储。这一版只说明开不开的区别，真正的开通在以后的设置里；点完成就进后台 */
+/** 第 7 步：附件存储。已经接上就说一声；没接上就说明开不开的区别和怎么开启（以后在设置里也能看到）。点完成就进后台 */
 function StorageStep({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation();
   const finish = useFinishSetup();
+  // 账号里开通了 R2 的话，部署时就已经接上了，这一步只用告诉人一声
+  const ready = useStorage().data?.files.enabled ?? false;
   const [error, setError] = useState<string | null>(null);
   return (
     <StepCard title={t("onboarding.storageTitle")} intro={t("onboarding.storageIntro")}>
-      <dl className="divide-y rounded-md border bg-card text-sm">
-        <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[5rem_1fr] sm:gap-3">
-          <dt className="font-medium">{t("onboarding.storageOff")}</dt>
-          <dd className="text-foreground-2">{t("onboarding.storageOffBody")}</dd>
-        </div>
-        <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[5rem_1fr] sm:gap-3">
-          <dt className="font-medium">{t("onboarding.storageOn")}</dt>
-          <dd className="text-foreground-2">{t("onboarding.storageOnBody")}</dd>
-        </div>
-      </dl>
-      <p className="text-foreground-2 text-sm">{t("onboarding.storageLater")}</p>
+      {ready ? (
+        <p className="rounded-md border bg-card px-3 py-2.5 text-sm">{t("onboarding.storageReady")}</p>
+      ) : (
+        <>
+          <dl className="divide-y rounded-md border bg-card text-sm">
+            <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[5rem_1fr] sm:gap-3">
+              <dt className="font-medium">{t("onboarding.storageOff")}</dt>
+              <dd className="text-foreground-2">{t("onboarding.storageOffBody")}</dd>
+            </div>
+            <div className="grid gap-1 px-3 py-2.5 sm:grid-cols-[5rem_1fr] sm:gap-3">
+              <dt className="font-medium">{t("onboarding.storageOn")}</dt>
+              <dd className="text-foreground-2">{t("onboarding.storageOnBody")}</dd>
+            </div>
+          </dl>
+          <p className="text-foreground-2 text-sm">{t("onboarding.storageLater")}</p>
+          <StorageGuide />
+        </>
+      )}
       <ErrorText>{error}</ErrorText>
       <StepActions onBack={onBack}>
         <Button

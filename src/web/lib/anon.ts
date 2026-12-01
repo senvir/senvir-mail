@@ -2,6 +2,7 @@ import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryCli
 import { useSyncExternalStore } from "react";
 
 import { api, call } from "@/lib/api";
+import { fetchFile, type MailFiles } from "@/lib/mail-files";
 import { usePollInterval } from "@/lib/realtime";
 import { randomToken } from "../../shared/random";
 import { cleanAnonKeys } from "../../shared/rules";
@@ -143,6 +144,21 @@ const fetchMessages = (addressId: number, before: string | null) =>
   );
 const fetchMessage = async (id: number) =>
   (await call(api.anon.messages[":id"].$get({ param: { id: String(id) } }, withKeys()))).message;
+
+/** 匿名页取原文和附件：和别的匿名接口一样带着钥匙 */
+export const anonFiles: MailFiles = {
+  raw: (id, view) =>
+    fetchFile(
+      api.anon.messages[":id"].raw.$get({ param: { id: String(id) }, query: view ? { view: "1" } : {} }, withKeys()),
+    ),
+  attachment: (id, index) =>
+    fetchFile(
+      api.anon.messages[":id"].attachments[":index"].$get(
+        { param: { id: String(id), index: String(index) } },
+        withKeys(),
+      ),
+    ),
+};
 
 export type AnonState = Awaited<ReturnType<typeof fetchState>>;
 export type AnonAddress = Awaited<ReturnType<typeof fetchAddresses>>[number];

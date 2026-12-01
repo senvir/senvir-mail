@@ -10,7 +10,7 @@ import {
 import { anonKeys } from "@/lib/anon";
 import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
-import { POOL_DELETE_MAX } from "../../shared/rules";
+import { type CleanupSwitches, POOL_DELETE_MAX } from "../../shared/rules";
 
 /** 邮件列表看的是哪一处：全部长期邮箱、回收站，或者某一个邮箱 */
 export type MailScope = { kind: "all" } | { kind: "trash" } | { kind: "mailbox"; id: number };
@@ -30,6 +30,8 @@ export const keys = {
   /** 侧栏上"未认领""匿名池"旁边的数字 */
   counts: ["counts"] as const,
   settings: ["settings"] as const,
+  /** 存储页：用量、附件存储接没接上、占用最多的邮箱 */
+  storage: ["storage"] as const,
   lists: ["messages", "list"] as const,
   list: (scope: MailScope, filter: MailFilter, q: string) => ["messages", "list", scopeKey(scope), filter, q] as const,
   detail: (id: number) => ["messages", "detail", id] as const,
@@ -53,6 +55,7 @@ const fetchDomains = async () => (await call(api.domains.$get())).domains;
 const fetchMailboxes = async () => (await call(api.mailboxes.$get())).mailboxes;
 const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
+const fetchStorage = () => call(api.storage.$get());
 const fetchPool = (q: string, before: number | null) =>
   call(api.pool.$get({ query: { ...(q ? { q } : {}), ...(before ? { before: String(before) } : {}) } }));
 const fetchPoolAddress = async (id: number) =>
@@ -82,6 +85,7 @@ export type Mailbox = Awaited<ReturnType<typeof fetchMailboxes>>[number];
 export type UnknownPolicy = Domain["unknownPolicy"];
 export type ServerSettings = Awaited<ReturnType<typeof fetchSettings>>;
 export type AnonSettings = ServerSettings["anon"];
+export type StorageInfo = Awaited<ReturnType<typeof fetchStorage>>;
 export type MailPage = Awaited<ReturnType<typeof fetchList>>;
 export type MailItem = MailPage["items"][number];
 export type MailDetail = Awaited<ReturnType<typeof fetchDetail>>;
@@ -117,6 +121,22 @@ export function useCounts() {
 
 export function useServerSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: fetchSettings, staleTime: 5 * 60_000 });
+}
+
+export function useStorage() {
+  return useQuery({ queryKey: keys.storage, queryFn: fetchStorage });
+}
+
+/** 立即跑一轮自动清理（只在开发和验收时有这个入口）。删掉的邮件可能在任何列表里，所以跑完全部重新拉 */
+export function useRunCleanup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => (await call(api.storage.cleanup.$post())).removed,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.storage });
+      return refreshMailData(qc);
+    },
+  });
 }
 
 export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
@@ -365,19 +385,28 @@ export type AnonSettingsPatch = Partial<Omit<AnonSettings, "turnstileHasSecret">
 export function useUpdateSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (patch: { blockRemoteImages?: boolean; anon?: AnonSettingsPatch }) =>
-      call(api.settings.$patch({ json: patch })),
+    mutationFn: (patch: {
+      blockRemoteImages?: boolean;
+      anon?: AnonSettingsPatch;
+      cleanup?: Partial<CleanupSwitches>;
+      trashDays?: number;
+      filesLimitGb?: number;
+    }) => call(api.settings.$patch({ json: patch })),
     // 开关类的设置点了就该立刻变，先改页面上的，等服务器回来再对一遍
-    onMutate: ({ blockRemoteImages }) => {
-      if (blockRemoteImages === undefined) return;
+    onMutate: ({ anon: _anon, cleanup, ...rest }) => {
+      // 匿名页那一组要点"保存"、等服务器说行才算数，不在这里先改
+      const simple = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
+      if (Object.keys(simple).length === 0 && !cleanup) return;
       qc.setQueryData<ServerSettings>(keys.settings, (current) =>
-        current ? { ...current, blockRemoteImages } : current,
+        current ? { ...current, ...simple, cleanup: { ...current.cleanup, ...cleanup } } : current,
       );
     },
-    onSuccess: (saved) => {
+    onSuccess: (saved, patch) => {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
       // 匿名页的口令、域名、人机验证可能变了
       void qc.invalidateQueries({ queryKey: anonKeys.all });
+      // 附件存储的额度改了，用量那一栏要按新的数重算
+      if (patch.filesLimitGb !== undefined) void qc.invalidateQueries({ queryKey: keys.storage });
     },
     onError: () => qc.invalidateQueries({ queryKey: keys.settings }),
   });

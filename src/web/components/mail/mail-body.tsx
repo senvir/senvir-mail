@@ -12,6 +12,9 @@ import { useTranslation } from "react-i18next";
  * 3. 放进去之前把会自己跳转、会加载外部东西的标签拿掉，链接一律在新标签页打开。
  * 纯文本邮件不进框，直接按文字显示（React 会转义），里面的网址变成可以点的链接。
  *
+ * 随信附带的图片（正文里写成 cid:名字 的那种）：图片本身在附件里。外面把它们取回来变成本页面的临时地址（blob:），
+ * 这里等框加载完再把地址填到对应的 <img> 上。邮件自己写不出这种地址（它跑不了脚本，地址也猜不到），所以放行它不会开口子。
+ *
  * 框的大小跟着邮件走：高度等于内容高度；邮件比阅读栏宽时先加宽阅读栏，再不够就整体缩小，
  * 所以框里一般不会出现滚动条（只有宽得离谱的邮件会留一条横向的）。
  */
@@ -40,8 +43,20 @@ interface PreparedHtml {
   images: number;
   /** 除了 <img>，样式里还引用了远程图片（背景图之类），数不清几张 */
   otherRemote: boolean;
-  /** 随信附带的内嵌图片（cid:）有几张：图片本身存在附件里，没开附件存储时显示不了 */
+  /** 随信附带的内嵌图片（cid:）有几张：图片本身存在附件里，没有原文时显示不了 */
   embedded: number;
+}
+
+/** 正文里 cid:名字 的那个"名字"；不是这种写法就是 null */
+function cidOf(src: string | null): string | null {
+  const match = /^\s*cid:(.+)$/i.exec(src ?? "");
+  if (!match?.[1]) return null;
+  const raw = match[1].trim();
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function prepareHtml(html: string, allowRemote: boolean): PreparedHtml {
@@ -60,8 +75,15 @@ function prepareHtml(html: string, allowRemote: boolean): PreparedHtml {
   let images = 0;
   let embedded = 0;
   for (const img of doc.querySelectorAll("img")) {
-    if (isRemote(img.getAttribute("src")) || isRemote(img.getAttribute("srcset"))) images += 1;
-    else if (/^\s*cid:/i.test(img.getAttribute("src") ?? "")) embedded += 1;
+    if (isRemote(img.getAttribute("src")) || isRemote(img.getAttribute("srcset"))) {
+      images += 1;
+      continue;
+    }
+    const cid = cidOf(img.getAttribute("src"));
+    if (cid === null) continue;
+    embedded += 1;
+    // 记下它要的是哪张图：取到之后按这个记号把地址填上（见 HtmlBody 的 showEmbedded）
+    img.setAttribute("data-cid", cid);
   }
 
   const head = doc.head;
@@ -74,7 +96,7 @@ function prepareHtml(html: string, allowRemote: boolean): PreparedHtml {
   const csp = [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
-    `img-src data:${allowRemote ? " https: http:" : ""}`,
+    `img-src data: blob:${allowRemote ? " https: http:" : ""}`,
     "font-src data:",
     "form-action 'none'",
   ].join("; ");
@@ -103,12 +125,16 @@ function HtmlBody({
   settingsLink,
   title,
   column,
+  embedded,
+  embeddedMissing,
 }: {
   html: string;
   blockImages: boolean;
   settingsLink: boolean;
   title: string;
   column: RefObject<HTMLElement | null>;
+  embedded: EmbeddedImages | null;
+  embeddedMissing: (count: number) => string;
 }) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState(false);
@@ -116,6 +142,21 @@ function HtmlBody({
   const prepared = useMemo(() => prepareHtml(html, allowRemote), [html, allowRemote]);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
+
+  // 把已经取到的随信图片填到正文里对应的位置。框每次重新加载（比如点了"加载图片"）、每取到一张新的，都填一遍
+  const showEmbedded = useCallback(() => {
+    const doc = frame.current?.contentDocument;
+    if (!doc || !embedded) return;
+    for (const img of doc.querySelectorAll<HTMLImageElement>("img[data-cid]")) {
+      const url = embedded[img.dataset.cid ?? ""];
+      if (url && img.getAttribute("src") !== url) img.setAttribute("src", url);
+    }
+  }, [embedded]);
+  const showEmbeddedRef = useRef(showEmbedded);
+  useEffect(() => {
+    showEmbeddedRef.current = showEmbedded;
+    showEmbedded();
+  }, [showEmbedded]);
 
   // 框的高度跟着内容走，这样整页只有一条滚动条，不会出现"框里再套一个滚动条"
   const measure = useCallback(() => {
@@ -174,6 +215,7 @@ function HtmlBody({
       refitFrame = requestAnimationFrame(fitWidth);
     };
     const onLoad = () => {
+      showEmbeddedRef.current();
       fitWidth();
       const body = el.contentDocument?.body;
       if (!body) return;
@@ -225,6 +267,7 @@ function HtmlBody({
           {settingsLink ? (
             <Link
               to="/admin/settings"
+              search={{ tab: "general" }}
               hash="reading"
               className="ml-auto rounded-sm text-muted-foreground text-xs underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
@@ -233,11 +276,11 @@ function HtmlBody({
           ) : null}
         </div>
       ) : null}
-      {/* 随信附带的图片现在显示不了：说一声，免得图片悄悄不见了 */}
-      {prepared.embedded > 0 ? (
+      {/* 随信附带的图片显示不了（这封信没有原文）：说一声，免得图片悄悄不见了 */}
+      {prepared.embedded > 0 && !embedded ? (
         <p className="mb-4 flex items-start gap-3 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-2">
           <ImageOff className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span>{t("read.embeddedImages", { count: prepared.embedded })}</span>
+          <span>{embeddedMissing(prepared.embedded)}</span>
         </p>
       ) : null}
       {/* 边框画在外面这层上：框本身不带边框，量出来的内容高度才正好等于框的高度，不会多出一条滚动条 */}
@@ -283,18 +326,24 @@ function TextBody({ text }: { text: string }) {
   );
 }
 
+/** 随信图片的对照表：正文里写的名字（cid）→ 取回来的图片在本页面的临时地址 */
+export type EmbeddedImages = Record<string, string>;
+
 export function MailBody({
   html,
   text,
-  truncated,
+  truncatedNote,
   blockImages,
   settingsLink = true,
   title,
   column,
+  embedded,
+  embeddedMissing,
 }: {
   html: string | null;
   text: string | null;
-  truncated: boolean;
+  /** 正文被截断过时，正文上方的那句说明；没截断是 null */
+  truncatedNote: string | null;
   blockImages: boolean;
   /** 屏蔽图片的提示条上要不要带"去设置里关掉屏蔽"的链接。匿名页的访客进不了设置，不带 */
   settingsLink?: boolean;
@@ -302,15 +351,27 @@ export function MailBody({
   title: string;
   /** 读信区里装着主题、正文、附件的那一栏：HTML 邮件比它宽时，会把它加宽 */
   column: RefObject<HTMLElement | null>;
+  /** 取回来的随信图片；这封信没有原文、取不了的时候是 null */
+  embedded: EmbeddedImages | null;
+  /** 随信图片取不了时，正文上方的那句说明（count 是有几张） */
+  embeddedMissing: (count: number) => string;
 }) {
   const { t } = useTranslation();
   return (
     <div className="mt-6">
-      {truncated ? (
-        <p className="mb-4 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-2">{t("read.truncated")}</p>
+      {truncatedNote ? (
+        <p className="mb-4 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-2">{truncatedNote}</p>
       ) : null}
       {html ? (
-        <HtmlBody html={html} blockImages={blockImages} settingsLink={settingsLink} title={title} column={column} />
+        <HtmlBody
+          html={html}
+          blockImages={blockImages}
+          settingsLink={settingsLink}
+          title={title}
+          column={column}
+          embedded={embedded}
+          embeddedMissing={embeddedMissing}
+        />
       ) : text ? (
         <TextBody text={text} />
       ) : (

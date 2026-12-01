@@ -1,6 +1,11 @@
-/** 定时任务入口（第六步实现自动清理；届时在 wrangler.jsonc 里加 Cron 触发器） */
+import { runCleanup } from "./cleanup";
+
+/** 定时任务入口：每小时跑一轮自动清理（时间表在 wrangler.jsonc 的 triggers 里） */
 export async function handleScheduled(
   _controller: ScheduledController,
-  _env: Env,
+  env: Env,
   _ctx: ExecutionContext,
-): Promise<void> {}
+): Promise<void> {
+  const removed = await runCleanup(env);
+  console.log("cleanup", JSON.stringify(removed));
+}

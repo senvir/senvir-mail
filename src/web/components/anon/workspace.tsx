@@ -216,7 +216,7 @@ export function AnonWorkspace({
           <EmptyState icon={Globe} title={t("anon.noDomainTitle")} body={noDomain}>
             {isAdmin ? (
               <Button asChild variant="outline">
-                <Link to="/admin/settings" hash="domains">
+                <Link to="/admin/settings" search={{ tab: "domains" }}>
                   {t("unclaimed.goSettings")}
                 </Link>
               </Button>

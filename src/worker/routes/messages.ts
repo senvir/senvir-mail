@@ -1,11 +1,13 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { type AddressKind, addresses, messages } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth } from "./common";
+import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
+import { bucketOf } from "../storage";
+import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 
 /** 列表一页多少封 */
 export const PAGE_SIZE = 50;
@@ -67,7 +69,7 @@ export function toListItem(row: ListRow) {
 }
 
 /** 一封邮件的全部内容（读信时用） */
-export function toDetail(row: typeof messages.$inferSelect) {
+function toDetail(env: Env, row: typeof messages.$inferSelect) {
   return {
     ...toListItem(row),
     textBody: row.textBody,
@@ -75,10 +77,30 @@ export function toDetail(row: typeof messages.$inferSelect) {
     attachments: row.attachments,
     truncated: row.truncated,
     rawSize: row.rawSize,
-    /** 原始邮件有没有存下来（要开附件存储，第六步） */
-    hasRaw: row.r2Key !== null,
+    /** 原始邮件现在取不取得到（要接了附件存储，而且这封信是接上之后收的）。取得到才能下载附件、看原文 */
+    hasRaw: rawAvailable(env, row),
+    /** 附件存储现在接没接上。没有原文时，页面靠它说清是"还没开通"还是"这封信收到时没存" */
+    storageEnabled: bucketOf(env) !== null,
   };
 }
+
+/**
+ * 读信接口的回答（后台和匿名页共用）。
+ * 正文在数据库里被截断过、原文又还在的话，回答里的正文会换成完整的（见 fullDetailResponse）。
+ */
+export async function detailResponse<E extends AppEnv>(c: Context<E>, row: typeof messages.$inferSelect) {
+  const detail = toDetail(c.env, row);
+  const full = await fullDetailResponse(c.env, row, detail);
+  // 换上完整正文的那份和下面这份形状一样（只是 truncated 变成了 false），所以接口的类型只按下面这份算
+  if (full) return full as never;
+  return c.json({ message: detail });
+}
+
+/** 网址里的"第几个附件" */
+export const attachmentIndex = (raw: string): number | null => (/^\d{1,4}$/.test(raw) ? Number(raw) : null);
+
+/** "查看原始邮件"带 view=1（只要开头一段、当文字看）；下载 .eml 不带 */
+export const rawQuery = z.object({ view: z.literal("1").optional() });
 
 /** 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号" */
 export function beforeCursor(before: string): SQL | undefined {
@@ -165,7 +187,38 @@ export const messageRoutes = new Hono<AppEnv>()
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     const row = await c.var.db.select().from(messages).where(eq(messages.id, id)).get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
-    return c.json({ message: toDetail(row) });
+    return detailResponse(c, row);
+  })
+
+  /** 原始邮件：查看（开头一段文字）或下载整封 .eml。要接了附件存储才有 */
+  .get("/:id/raw", queryParams(rawQuery), async (c) => {
+    const id = idParam(c.req.param("id"));
+    const row =
+      id === null
+        ? undefined
+        : await c.var.db
+            .select({ r2Key: messages.r2Key, subject: messages.subject })
+            .from(messages)
+            .where(eq(messages.id, id))
+            .get();
+    const res = row ? await rawResponse(c.env, row, c.req.valid("query").view === "1") : null;
+    return res ?? c.json({ error: "not_found" as const }, 404);
+  })
+
+  /** 下载一个附件（正文里的内嵌图片也从这里取） */
+  .get("/:id/attachments/:index", async (c) => {
+    const id = idParam(c.req.param("id"));
+    const index = attachmentIndex(c.req.param("index"));
+    const row =
+      id === null || index === null
+        ? undefined
+        : await c.var.db
+            .select({ r2Key: messages.r2Key, attachments: messages.attachments })
+            .from(messages)
+            .where(eq(messages.id, id))
+            .get();
+    const res = row && index !== null ? await attachmentResponse(c.env, row, index) : null;
+    return res ?? c.json({ error: "not_found" as const }, 404);
   })
 
   /** 对一批邮件做同一个操作；单封操作也走这里 */
@@ -213,11 +266,13 @@ export const messageRoutes = new Hono<AppEnv>()
             break;
         }
       }
+      if (action === "delete") sweepAfterDelete(c, db);
       return c.json({ ok: true });
     },
   )
 
   .post("/empty-trash", async (c) => {
     await c.var.db.delete(messages).where(isNotNull(messages.deletedAt));
+    sweepAfterDelete(c, c.var.db);
     return c.json({ ok: true });
   });

@@ -1,0 +1,368 @@
+import { Link } from "@tanstack/react-router";
+import { TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Disclosure, linkClass, SwitchRow } from "@/components/form";
+import { LoadFailed } from "@/components/page";
+import { NumberSetting, SettingsBlock } from "@/components/settings-parts";
+import { Button } from "@/components/ui/button";
+import { R2_URL } from "@/lib/cloudflare";
+import { formatSize } from "@/lib/format";
+import { type StorageInfo, useRunCleanup, useServerSettings, useStorage, useUpdateSettings } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+import { CLEANUP_RULES, type CleanupRule, FILES_LIMIT_GB, TRASH_DAYS } from "../../shared/rules";
+
+/** 用到这个比例起，用量条变红 */
+const ALERT_PERCENT = 80;
+
+const percentOf = (used: number, limit: number) => Math.min(100, Math.round((used / limit) * 100));
+
+/** 用量条。只是个示意，具体数字写在它下面那行字里，所以读屏软件不用念它 */
+function Meter({ percent, alert = false }: { percent: number; alert?: boolean }) {
+  return (
+    <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-input">
+      <div
+        className={cn("h-full rounded-full", alert ? "bg-destructive" : "bg-primary")}
+        // 用了一点点也要看得见一小截
+        style={{ width: `${percent === 0 ? 0 : Math.max(percent, 1)}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * 设置里的"存储与清理"：数据库和附件存储各用了多少、哪些邮箱占得最多、自动清理开着哪几条。
+ * 数据库用到八成时最上面出现提醒，带两个最快能腾出空间的办法；写满时提醒变成红的（这时新邮件已经在被拒收）。
+ * 自动清理不依赖用量，用量没拉下来它也照样能改。
+ */
+export function StorageSettings() {
+  const { t } = useTranslation();
+  const storage = useStorage();
+  return (
+    <>
+      {storage.data ? (
+        <StorageUsage info={storage.data} />
+      ) : (
+        <SettingsBlock title={t("storage.db")}>
+          {storage.isError ? (
+            <LoadFailed text={t("storage.loadFailed")} onRetry={() => void storage.refetch()} />
+          ) : (
+            <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+          )}
+        </SettingsBlock>
+      )}
+      <SettingsBlock id="cleanup" title={t("settings.cleanup")}>
+        <CleanupSettings />
+        {storage.data?.devTools ? <RunCleanupNow /> : null}
+      </SettingsBlock>
+    </>
+  );
+}
+
+function StorageUsage({ info }: { info: StorageInfo }) {
+  const { t } = useTranslation();
+  const settings = useServerSettings();
+  const updateSettings = useUpdateSettings();
+  const cleanup = settings.data?.cleanup;
+  const { db } = info;
+  const dbPercent = percentOf(db.used, db.limit);
+
+  return (
+    <>
+      {db.level !== "ok" ? (
+        <div
+          role="alert"
+          className={cn(
+            "mb-8 rounded-lg border p-4",
+            db.level === "full" ? "border-destructive/60 bg-destructive/5" : "bg-muted",
+          )}
+        >
+          <p className="flex items-start gap-2 font-medium text-sm">
+            <TriangleAlert
+              className={cn("mt-0.5 size-4 shrink-0", db.level === "full" && "text-destructive")}
+              aria-hidden="true"
+            />
+            {db.level === "full" ? t("storage.bannerFull") : t("storage.bannerWarn", { percent: dbPercent })}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2 pl-6">
+            {cleanup && !cleanup.longRead ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={updateSettings.isPending}
+                onClick={() => updateSettings.mutate({ cleanup: { longRead: true } })}
+              >
+                {t("storage.enableLongRead")}
+              </Button>
+            ) : null}
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/trash">{t("storage.goTrash")}</Link>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <SettingsBlock title={t("storage.db")} hint={t("storage.dbHint", { limit: formatSize(db.limit) })}>
+        <Meter percent={dbPercent} alert={db.level !== "ok"} />
+        <p className="meta-text mt-2 text-foreground-2 text-xs">
+          {t("storage.usage", { used: formatSize(db.used), limit: formatSize(db.limit), percent: dbPercent })}
+        </p>
+      </SettingsBlock>
+
+      <FileStorage files={info.files} />
+
+      <SettingsBlock title={t("storage.top")} hint={t("storage.topHint")}>
+        <TopMailboxes rows={info.top} />
+      </SettingsBlock>
+    </>
+  );
+}
+
+/**
+ * 附件存储：接上了就显示用了多少、额度多少（额度自己定，超过只提醒）；
+ * 没接上就说明差别和怎么开启（它是部署时接的，页面上开不了）。
+ */
+function FileStorage({ files }: { files: StorageInfo["files"] }) {
+  const { t } = useTranslation();
+  const settings = useServerSettings();
+  const update = useUpdateSettings();
+
+  if (!files.enabled) {
+    return (
+      <SettingsBlock id="files" title={t("storage.files")}>
+        <div className="grid gap-3">
+          <p className={cn("text-sm", files.lost ? "text-destructive" : "text-foreground-2")}>
+            {files.lost ? t("settings.storageLost") : t("settings.storageOff")}
+          </p>
+          <StorageGuide defaultOpen={files.lost} />
+        </div>
+      </SettingsBlock>
+    );
+  }
+
+  const percent = percentOf(files.used, files.limit);
+  const over = files.used > files.limit;
+  return (
+    <SettingsBlock id="files" title={t("storage.files")} hint={t("settings.storageOn")}>
+      <Meter percent={percent} alert={percent >= ALERT_PERCENT} />
+      <p className="mt-2 text-foreground-2 text-sm">
+        {t("storage.filesUsage", { used: formatSize(files.used), limit: formatSize(files.limit), percent })}
+      </p>
+      {over ? <p className="mt-1 text-destructive text-sm">{t("storage.filesOver")}</p> : null}
+      <div className="mt-5">
+        <NumberSetting
+          label={t("storage.filesLimit")}
+          hint={t("storage.filesLimitHint")}
+          unit={t("storage.filesLimitUnit")}
+          value={settings.data?.filesLimitGb}
+          range={FILES_LIMIT_GB}
+          pending={update.isPending}
+          onSave={(filesLimitGb, done) => update.mutate({ filesLimitGb }, done)}
+        />
+      </div>
+    </SettingsBlock>
+  );
+}
+
+function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
+  const { t } = useTranslation();
+  if (rows.length === 0) return <p className="text-muted-foreground text-sm">{t("storage.topEmpty")}</p>;
+  return (
+    <div className="overflow-hidden rounded-md border bg-card">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="whitespace-nowrap border-b text-left text-muted-foreground text-xs">
+            <th scope="col" className="px-3 py-2 font-normal">
+              {t("storage.colMailbox")}
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">
+              {t("storage.colCount")}
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">
+              {t("storage.colSize")}
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">
+              <span className="sr-only">{t("storage.view")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((row) => {
+            const name =
+              row.kind === "long"
+                ? (row.address ?? "")
+                : row.kind === "anon"
+                  ? t("storage.allAnon")
+                  : t("storage.allUnclaimed");
+            const label = t("storage.viewOf", { name });
+            return (
+              <tr key={`${row.kind}-${row.id ?? "all"}`}>
+                {/* w-full 让这一列吃掉剩下的宽度，max-w-0 让太长的地址在列里截断而不是把表格撑宽 */}
+                <td
+                  title={name}
+                  className={cn("w-full max-w-0 truncate px-3 py-2.5", row.kind === "long" && "meta-text text-[13px]")}
+                >
+                  {name}
+                </td>
+                <td className="meta-text whitespace-nowrap px-3 py-2.5 text-right text-xs">{row.count}</td>
+                <td className="meta-text whitespace-nowrap px-3 py-2.5 text-right text-xs">{formatSize(row.bytes)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                  {row.kind === "long" && row.id !== null ? (
+                    <Link
+                      to="/admin/mailbox/$mailboxId"
+                      params={{ mailboxId: String(row.id) }}
+                      aria-label={label}
+                      className={linkClass}
+                    >
+                      {t("storage.view")}
+                    </Link>
+                  ) : (
+                    <Link
+                      to={row.kind === "anon" ? "/admin/pool" : "/admin/unclaimed"}
+                      aria-label={label}
+                      className={linkClass}
+                    >
+                      {t("storage.view")}
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const RULE_ROWS = [
+  { rule: "trash", label: "settings.cleanupTrash", hint: null },
+  { rule: "anon", label: "settings.cleanupAnon", hint: "settings.cleanupAnonHint" },
+  { rule: "unclaimed", label: "settings.cleanupUnclaimed", hint: "settings.cleanupUnclaimedHint" },
+  { rule: "longRead", label: "settings.cleanupLongRead", hint: "settings.cleanupLongReadHint" },
+] as const satisfies readonly { rule: CleanupRule; label: string; hint: string | null }[];
+
+/**
+ * 自动清理：一个总开关带四个子开关。
+ * 总开关不单独存：只要有一项开着它就显示"开"；打开它 = 四项全开，关掉它 = 四项全关。单独拨一项不影响其他三项。
+ * 回收站那一项的天数可以改，另外三项的天数是定死的。
+ */
+function CleanupSettings() {
+  const { t } = useTranslation();
+  const settings = useServerSettings();
+  const update = useUpdateSettings();
+  const cleanup = settings.data?.cleanup;
+  const trashDays = settings.data?.trashDays;
+  const anyOn = cleanup ? CLEANUP_RULES.some((rule) => cleanup[rule]) : false;
+
+  return (
+    <>
+      <SwitchRow
+        label={t("settings.cleanupMain")}
+        hint={t("settings.cleanupMainHint")}
+        checked={anyOn}
+        disabled={!cleanup}
+        onCheckedChange={(on) => update.mutate({ cleanup: { trash: on, anon: on, unclaimed: on, longRead: on } })}
+      />
+      <div className="mt-4 grid gap-4 border-l pl-4">
+        {RULE_ROWS.map(({ rule, label, hint }) => (
+          <div key={rule} className="grid gap-3">
+            <SwitchRow
+              sub
+              label={t(label, { days: trashDays ?? TRASH_DAYS.fallback })}
+              hint={hint ? t(hint) : undefined}
+              checked={cleanup?.[rule] ?? false}
+              disabled={!cleanup}
+              onCheckedChange={(on) => update.mutate({ cleanup: { [rule]: on } })}
+            />
+            {rule === "trash" ? (
+              <NumberSetting
+                sub
+                label={t("settings.trashDays")}
+                hint={t("settings.trashDaysHint")}
+                unit={t("settings.trashDaysUnit")}
+                value={trashDays}
+                range={TRASH_DAYS}
+                pending={update.isPending}
+                onSave={(days, done) => update.mutate({ trashDays: days }, done)}
+              />
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-muted-foreground text-xs">{t("settings.cleanupNote")}</p>
+    </>
+  );
+}
+
+/** "立即清理一次"：不等每小时一次的定时任务。只在开发和验收时出现（服务器上开了开发开关才有） */
+function RunCleanupNow() {
+  const { t } = useTranslation();
+  const run = useRunCleanup();
+  const removed = run.data ? Object.fromEntries(run.data.map(({ rule, count }) => [rule, count])) : null;
+  return (
+    <div className="mt-4 rounded-md border border-dashed p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" variant="outline" size="sm" disabled={run.isPending} onClick={() => run.mutate()}>
+          {t("storage.runNow")}
+        </Button>
+        <p className="min-w-0 flex-1 text-muted-foreground text-xs">{t("storage.runNowHint")}</p>
+      </div>
+      {removed ? (
+        <p role="status" className="mt-2 text-foreground-2 text-sm">
+          {t("storage.runResult", removed)}
+        </p>
+      ) : run.isError ? (
+        <p role="alert" className="mt-2 text-destructive text-sm">
+          {t("common.failed")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * "怎么开启附件存储"：三步，最后一步是回来点"重新检查"，所以按钮就放在步骤下面。设置页和首次引导都用它。
+ * 附件存储是部署时接上的，页面上开不了，这里只能教人去开通、重新部署，再帮着确认接上了没有。
+ */
+export function StorageGuide({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const { t } = useTranslation();
+  const storage = useStorage();
+  const [open, setOpen] = useState(defaultOpen);
+  const [result, setResult] = useState<"off" | "failed" | null>(null);
+
+  const recheck = async () => {
+    setResult(null);
+    const fresh = await storage.refetch();
+    if (fresh.isError) setResult("failed");
+    // 接上了的话这一块会整个换成"已开启"，不用在这里说
+    else if (!fresh.data?.files.enabled) setResult("off");
+  };
+
+  return (
+    <Disclosure title={t("settings.storageHow")} open={open} onToggle={setOpen}>
+      <ol className="grid list-decimal gap-1.5 pl-5 text-foreground-2">
+        <li>
+          <a href={R2_URL} target="_blank" rel="noreferrer" className={linkClass}>
+            {t("settings.storageHow1Link")}
+          </a>
+          {t("settings.storageHow1")}
+        </li>
+        <li>{t("settings.storageHow2")}</li>
+        <li>{t("settings.storageHow3")}</li>
+      </ol>
+      <p className="text-muted-foreground text-xs">{t("settings.storageHowNote")}</p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" variant="outline" size="sm" disabled={storage.isFetching} onClick={() => void recheck()}>
+          {storage.isFetching ? t("settings.storageChecking") : t("settings.storageRecheck")}
+        </Button>
+        {result ? (
+          <p role="status" className="min-w-0 flex-1 text-foreground-2 text-sm">
+            {result === "failed" ? t("settings.storageCheckFailed") : t("settings.storageStillOff")}
+          </p>
+        ) : null}
+      </div>
+    </Disclosure>
+  );
+}

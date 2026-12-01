@@ -2,11 +2,12 @@ import { ChevronDown, Globe, type LucideIcon, Moon, Sun, SunMoon } from "lucide-
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IconAction } from "@/components/icon-action";
 import { type LanguagePref, setLanguagePref, useLanguagePref } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { setThemeMode, type ThemeMode, useThemeMode } from "@/theme";
+import { setThemeMode, type ThemeMode, useIsDark, useThemeMode } from "@/theme";
 
-/** field：表单里带边框的选择框；ghost：侧边栏和顶栏里不带边框、前面有图标的紧凑样子。 */
+/** field：表单里带边框的选择框；ghost：顶栏里不带边框、前面有图标的紧凑样子。 */
 type PrefVariant = "field" | "ghost";
 
 const fieldClass =
@@ -76,7 +77,7 @@ function PrefSelect({
   );
 }
 
-/** 语言选择：跟随浏览器 / 中文 / English。`label` 同时用作读屏软件念出的名字。 */
+/** 语言选择：自动（跟随浏览器） / 中文 / English。`label` 同时用作读屏软件念出的名字。 */
 export function LanguageSelect({
   label,
   variant = "field",
@@ -100,7 +101,7 @@ export function LanguageSelect({
       className={className}
       onChange={(value) => setLanguagePref(value as LanguagePref)}
     >
-      <option value="system">{t("prefs.followBrowser")}</option>
+      <option value="system">{t("prefs.auto")}</option>
       <option value="zh">{t("prefs.zhLabel")}</option>
       <option value="en">{t("prefs.enLabel")}</option>
     </PrefSelect>
@@ -140,13 +141,20 @@ export function ThemeSelect({
   );
 }
 
-/** 侧边栏底部的紧凑版：两项上下排，各带一个图标。 */
-export function PrefsFields({ className }: { className?: string }) {
+/**
+ * 后台侧边栏顶上的那个图标：点一下在浅色和深色之间切换。
+ * 画的是现在的样子（浅色画太阳、深色画月亮），提示里写的是点了会变成哪边。
+ * 点过之后就不再跟随系统了；想改回跟随系统，去"设置 → 通用"。
+ */
+export function ThemeToggle({ className }: { className?: string }) {
   const { t } = useTranslation();
+  const dark = useIsDark();
   return (
-    <div className={cn("grid gap-0.5", className)}>
-      <LanguageSelect label={t("prefs.language")} variant="ghost" />
-      <ThemeSelect label={t("prefs.appearance")} variant="ghost" />
-    </div>
+    <IconAction
+      icon={dark ? Moon : Sun}
+      label={dark ? t("prefs.toLight") : t("prefs.toDark")}
+      onClick={() => setThemeMode(dark ? "light" : "dark")}
+      className={className}
+    />
   );
 }

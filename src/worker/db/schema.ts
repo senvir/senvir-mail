@@ -96,13 +96,15 @@ export const usedAddresses = sqliteTable("used_addresses", {
     .$defaultFn(() => new Date()),
 });
 
-/** 附件的说明。没开附件存储时只存这些，不存内容。 */
+/** 附件的说明。数据库里只存这些；内容在原始邮件里，开了附件存储才取得到。 */
 export interface AttachmentMeta {
   filename: string;
   mimeType: string;
   size: number;
   /** 嵌在正文里的图片（cid:）不算"附件"，列表里不显示回形针 */
   inline: boolean;
+  /** 正文里用 cid: 引用它时写的那个名字（不带尖括号）。第六步之前收的邮件没有这一项 */
+  cid?: string;
 }
 
 export const messages = sqliteTable(
@@ -128,7 +130,7 @@ export const messages = sqliteTable(
     attachments: text("attachments", { mode: "json" }).$type<AttachmentMeta[]>().notNull().default([]),
     /** 原始邮件的大小（字节） */
     rawSize: integer("raw_size").notNull(),
-    /** 原始邮件在 R2 里的位置；没开 R2 时是 null（第六步写入） */
+    /** 原始邮件在附件存储（R2）里的位置；收信时没开附件存储就是 null */
     r2Key: text("r2_key"),
     /** 正文太大、超过数据库单行上限，只存了前一部分 */
     truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
@@ -145,8 +147,19 @@ export const messages = sqliteTable(
     index("messages_time_idx").on(t.deletedAt, t.receivedAt),
     // 未读数：只给"未读、不在回收站"的邮件建索引，数的时候不用扫全表
     index("messages_unread_idx").on(t.addressId).where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL`),
+    // 存储页"每个邮箱占了多少"：只读这条索引就能算出来，不用把每封邮件的正文翻一遍
+    index("messages_size_idx").on(t.addressId, t.rawSize, t.r2Key),
   ],
 );
+
+/**
+ * 等着从附件存储（R2）里删掉的原始邮件。
+ * 邮件不管是怎么没的（彻底删除、清空回收站、删邮箱时连带删掉、自动清理），数据库里的触发器都会把它的原文位置记到这里
+ * （触发器写在迁移 0004 里，Drizzle 的表定义表达不了）；之后由 sweepRawOrphans 去 R2 删文件，删成了才从这里划掉。
+ */
+export const rawOrphans = sqliteTable("raw_orphans", {
+  key: text("key").primaryKey(),
+});
 
 /** 管理员的登录会话。库里只存令牌的 SHA-256，拿到数据库也冒充不了。 */
 export const sessions = sqliteTable("sessions", {

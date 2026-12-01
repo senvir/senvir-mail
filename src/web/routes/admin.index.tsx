@@ -34,7 +34,7 @@ function InboxPage() {
     domains.data?.length === 0 ? (
       <EmptyState icon={Globe} title={t("inbox.noDomainsTitle")} body={t("inbox.noDomainsBody")}>
         <Button asChild size="sm">
-          <Link to="/admin/settings" hash="domains">
+          <Link to="/admin/settings" search={{ tab: "domains" }}>
             {t("inbox.goSettings")}
           </Link>
         </Button>

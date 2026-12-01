@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MEMO_MAX, POOL_DELETE_MAX } from "../../shared/rules";
 import { deleteAnonAddresses } from "../anon";
 import { addresses } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth } from "./common";
+import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, searchNeedle } from "./messages";
 
@@ -131,6 +131,7 @@ export const poolRoutes = new Hono<AppEnv>()
     jsonBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(POOL_DELETE_MAX) })),
     async (c) => {
       const deleted = await deleteAnonAddresses(c.var.db, c.req.valid("json").ids);
+      sweepAfterDelete(c, c.var.db);
       return c.json({ deleted });
     },
   );

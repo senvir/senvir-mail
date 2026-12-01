@@ -1,105 +1,165 @@
+import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { KeyFields, useKeyField } from "@/components/cf-key";
 import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
-import { Disclosure, ErrorText, linkClass, selectClass } from "@/components/form";
+import { ErrorText, linkClass, selectClass } from "@/components/form";
+import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
 import { type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-/** 域名列表里"没建过的地址怎么处理"那一格的宽度 */
-const UNKNOWN_WIDTH = "min-w-0 flex-1 basis-52 md:w-52 md:flex-none";
-
-/** 设置里的"域名"分区：列出已有域名（改用途、移除），下面是添加域名（自动配置，或者改为手动）。 */
+/** 设置里的"域名"一块：一张表列出已有域名（改用途、改没建过的地址怎么处理、移除），右上角的按钮弹窗添加。 */
 export function DomainSettings() {
   const { t } = useTranslation();
   const domains = useDomains();
   const update = useUpdateDomain();
   const remove = useDeleteDomain();
+  const [adding, setAdding] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
   const generic = (cause: unknown) => t(fallbackErrorKey(cause));
 
   return (
-    <div className="mt-4 grid gap-4">
-      {domains.isPending ? (
-        <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-      ) : domains.isError ? (
-        <ErrorText>{generic(domains.error)}</ErrorText>
-      ) : domains.data.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{t("settings.noDomains")}</p>
-      ) : (
-        <ul className="divide-y rounded-md border bg-card">
-          {domains.data.map((domain) => (
-            <li key={domain.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-              <span className="meta-text min-w-0 flex-1 basis-32 truncate text-sm">{domain.name}</span>
-              <PurposeSelect
-                value={domain.purpose}
-                label={t("settings.purposeOf", { domain: domain.name })}
-                onChange={(next) => {
-                  setListError(null);
-                  update.mutate({ id: domain.id, purpose: next }, { onError: (cause) => setListError(generic(cause)) });
-                }}
-                className="h-8 w-32 shrink-0 md:text-[13px]"
-              />
-              {/* 手机上这一项单独占一行、能多宽就多宽（字号大，定宽会把选项的字截掉）；宽屏上定宽，各行对齐 */}
-              {domain.purpose === "anon" ? (
-                <span className={cn(UNKNOWN_WIDTH, "text-muted-foreground text-xs")}>
-                  {t("settings.unknownAnonOnly")}
-                </span>
-              ) : (
-                <select
-                  aria-label={t("settings.unknownOf", { domain: domain.name })}
-                  title={t("settings.unknownOf", { domain: domain.name })}
-                  value={domain.unknownPolicy}
-                  onChange={(event) => {
-                    setListError(null);
-                    update.mutate(
-                      { id: domain.id, unknownPolicy: event.target.value as UnknownPolicy },
-                      { onError: (cause) => setListError(generic(cause)) },
-                    );
-                  }}
-                  className={cn(selectClass, UNKNOWN_WIDTH, "h-8 md:text-[13px]")}
-                >
-                  <option value="reject">{t("settings.unknownReject")}</option>
-                  <option value="unclaimed">{t("settings.unknownCollect")}</option>
-                </select>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={t("settings.removeDomainLabel", { domain: domain.name })}
-                disabled={remove.isPending}
-                onClick={() => {
-                  setListError(null);
-                  remove.mutate(domain.id, {
-                    onError: (cause) =>
-                      setListError(
-                        cause instanceof ApiError && cause.code === "domain_in_use"
-                          ? t("settings.domainInUse", {
-                              domain: domain.name,
-                              count: Number(cause.data.addresses) || 0,
-                            })
-                          : generic(cause),
-                      ),
-                  });
-                }}
-                className="text-muted-foreground"
-              >
-                {t("settings.removeDomain")}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <ErrorText>{listError}</ErrorText>
+    <SettingsBlock
+      id="domains"
+      title={t("settings.domains")}
+      hint={t("settings.domainsHint")}
+      action={
+        <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>
+          <Plus />
+          {t("settings.addDomain")}
+        </Button>
+      }
+    >
+      <div className="grid gap-3">
+        {domains.isPending ? (
+          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+        ) : domains.isError ? (
+          <ErrorText>{generic(domains.error)}</ErrorText>
+        ) : (
+          <div className={settingsTable.wrap}>
+            <table className={settingsTable.table}>
+              <thead className={settingsTable.head}>
+                <tr className={settingsTable.headRow}>
+                  <th scope="col" className={settingsTable.th}>
+                    {t("settings.domainName")}
+                  </th>
+                  <th scope="col" className={settingsTable.th}>
+                    {t("settings.purpose")}
+                  </th>
+                  <th scope="col" className={settingsTable.th}>
+                    {t("settings.unknown")}
+                  </th>
+                  <th scope="col" className={settingsTable.th}>
+                    <span className="sr-only">{t("settings.colActions")}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className={settingsTable.body}>
+                {domains.data.length === 0 ? <EmptyRow columns={4}>{t("settings.noDomains")}</EmptyRow> : null}
+                {domains.data.map((domain) => (
+                  <tr key={domain.id} className={settingsTable.row}>
+                    {/* 表格里：这一列吃掉剩下的宽度，太长的域名在列里截断；窄排里：自己占一整行 */}
+                    <td
+                      title={domain.name}
+                      className={cn(
+                        settingsTable.td,
+                        "meta-text @max-lg:basis-full truncate text-sm @lg:w-full @lg:max-w-0",
+                      )}
+                    >
+                      {domain.name}
+                    </td>
+                    <td className={settingsTable.td}>
+                      <PurposeSelect
+                        value={domain.purpose}
+                        label={t("settings.purposeOf", { domain: domain.name })}
+                        onChange={(next) => {
+                          setListError(null);
+                          update.mutate(
+                            { id: domain.id, purpose: next },
+                            { onError: (cause) => setListError(generic(cause)) },
+                          );
+                        }}
+                        className="h-8 w-32 md:text-[13px]"
+                      />
+                    </td>
+                    <td className={cn(settingsTable.td, "@max-lg:flex @max-lg:min-w-0 @max-lg:items-center gap-2")}>
+                      <span className={cn(settingsTable.narrowOnly, "shrink-0 text-muted-foreground text-xs")}>
+                        {t("settings.unknown")}
+                      </span>
+                      {domain.purpose === "anon" ? (
+                        <span className="block text-muted-foreground text-xs @lg:w-36">
+                          {t("settings.unknownAnonOnly")}
+                        </span>
+                      ) : (
+                        <select
+                          aria-label={t("settings.unknownOf", { domain: domain.name })}
+                          title={t("settings.unknownOf", { domain: domain.name })}
+                          value={domain.unknownPolicy}
+                          onChange={(event) => {
+                            setListError(null);
+                            update.mutate(
+                              { id: domain.id, unknownPolicy: event.target.value as UnknownPolicy },
+                              { onError: (cause) => setListError(generic(cause)) },
+                            );
+                          }}
+                          className={cn(selectClass, "h-8 w-36 md:text-[13px]")}
+                        >
+                          <option value="reject">{t("settings.unknownReject")}</option>
+                          <option value="unclaimed">{t("settings.unknownCollect")}</option>
+                        </select>
+                      )}
+                    </td>
+                    <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t("settings.removeDomainLabel", { domain: domain.name })}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          setListError(null);
+                          remove.mutate(domain.id, {
+                            onError: (cause) =>
+                              setListError(
+                                cause instanceof ApiError && cause.code === "domain_in_use"
+                                  ? t("settings.domainInUse", {
+                                      domain: domain.name,
+                                      count: Number(cause.data.addresses) || 0,
+                                    })
+                                  : generic(cause),
+                              ),
+                          });
+                        }}
+                        className="text-muted-foreground"
+                      >
+                        {t("settings.removeDomain")}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <ErrorText>{listError}</ErrorText>
+      </div>
 
-      <AddDomain />
-    </div>
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t("settings.addDomain")}</DialogTitle>
+          </DialogHeader>
+          {/* 流程放在里面一层：每次打开都从头开始 */}
+          <AddDomainFlow onClose={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+    </SettingsBlock>
   );
 }
 
@@ -107,17 +167,18 @@ export function DomainSettings() {
  * 添加域名。默认和首次引导一样自动配置：确认密钥 → 选域名 → 一个一个配好。
  * 不想用密钥、或者要加的是子域名，可以改为手动添加（只登记域名，收信照步骤自己去 Cloudflare 配）。
  */
-function AddDomain() {
+function AddDomainFlow({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [manual, setManual] = useState(false);
+  /** 手动添加成功的那个域名（弹窗盖着后面的表格，得在这里说一声） */
+  const [added, setAdded] = useState<string | null>(null);
   const [jobs, setJobs] = useState<ZoneJob[] | null>(null);
   /** 密钥确认过、进到了"选域名" */
   const [picking, setPicking] = useState(false);
   const field = useKeyField();
   // 密钥中途失效（过期、被拒绝）就退回到确认密钥
   const ready = field.mode === "ready";
-  const picker = useZonePicker(open && !manual && picking && ready);
+  const picker = useZonePicker(!manual && picking && ready);
 
   const reset = () => {
     setJobs(null);
@@ -129,65 +190,91 @@ function AddDomain() {
     if (await field.ensure()) setPicking(true);
   };
 
-  return (
-    <Disclosure
-      title={t("settings.addDomain")}
-      open={open}
-      onToggle={(next) => {
-        setOpen(next);
-        if (!next) reset();
-      }}
-    >
-      {manual ? (
-        <>
-          <p className="text-foreground-2">{t("zones.manualIntro")}</p>
-          <ManualDomainForm />
-          <ManualRoutingSteps />
-          <button type="button" onClick={() => setManual(false)} className={cn(linkClass, "justify-self-start")}>
+  const toManual = (
+    <button type="button" onClick={() => setManual(true)} className={cn(linkClass, "sm:mr-auto")}>
+      {t("zones.toManual")}
+    </button>
+  );
+
+  if (manual) {
+    return (
+      <div className="grid gap-4 text-sm">
+        <p className="text-foreground-2">{t("zones.manualIntro")}</p>
+        <ManualDomainForm onAdded={setAdded} />
+        {added ? (
+          <p role="status" className="text-foreground-2">
+            {t("settings.domainAdded", { domain: added })}
+          </p>
+        ) : null}
+        <ManualRoutingSteps open={added !== null || undefined} />
+        <DialogFooter className="sm:items-center">
+          <button
+            type="button"
+            onClick={() => {
+              setManual(false);
+              setAdded(null);
+            }}
+            className={cn(linkClass, "sm:mr-auto")}
+          >
             {t("zones.backToAuto")}
           </button>
-        </>
-      ) : jobs && ready ? (
-        <ZoneRun
-          jobs={jobs}
-          onNeedKey={reset}
-          footer={(settled) => (
-            <div>
-              <Button type="button" disabled={!settled} onClick={() => reset()}>
-                {t("zones.finish")}
-              </Button>
-            </div>
-          )}
-        />
-      ) : picking && ready ? (
-        <>
-          <p className="text-foreground-2">{t("zones.pickIntro")}</p>
-          <ZoneTable picker={picker} />
-          <PurposeExplain />
-          <p className="text-muted-foreground text-xs">{t("zones.existingMailWarning")}</p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="button" disabled={picker.jobs.length === 0} onClick={() => setJobs(picker.jobs)}>
-              {t("zones.configure")}
+          <Button type="button" variant={added ? "default" : "outline"} onClick={onClose}>
+            {added ? t("zones.finish") : t("common.cancel")}
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
+
+  if (jobs && ready) {
+    return (
+      <ZoneRun
+        jobs={jobs}
+        onNeedKey={reset}
+        footer={(settled) => (
+          <DialogFooter>
+            <Button type="button" disabled={!settled} onClick={onClose}>
+              {t("zones.finish")}
             </Button>
-            <button type="button" onClick={() => setManual(true)} className={linkClass}>
-              {t("zones.toManual")}
-            </button>
-          </div>
-        </>
-      ) : (
-        <form onSubmit={(event) => void confirmKey(event)} className="grid gap-3">
-          <p className="text-foreground-2">{t("zones.autoIntro")}</p>
-          <KeyFields field={field} />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button type="submit" disabled={field.pending || field.mode === "loading"}>
-              {ready ? t("zones.choose") : t("zones.checkAndChoose")}
-            </Button>
-            <button type="button" onClick={() => setManual(true)} className={linkClass}>
-              {t("zones.toManual")}
-            </button>
-          </div>
-        </form>
-      )}
-    </Disclosure>
+          </DialogFooter>
+        )}
+      />
+    );
+  }
+
+  if (picking && ready) {
+    return (
+      <div className="grid gap-4 text-sm">
+        <p className="text-foreground-2">{t("zones.pickIntro")}</p>
+        <ZoneTable picker={picker} />
+        <PurposeExplain />
+        <p className="text-muted-foreground text-xs">{t("zones.existingMailWarning")}</p>
+        <DialogFooter className="sm:items-center">
+          {toManual}
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="button" disabled={picker.jobs.length === 0} onClick={() => setJobs(picker.jobs)}>
+            {t("zones.configure")}
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={(event) => void confirmKey(event)} className="grid gap-4 text-sm">
+      <p className="text-foreground-2">{t("zones.autoIntro")}</p>
+      <KeyFields field={field} />
+      <DialogFooter className="sm:items-center">
+        {toManual}
+        <Button type="button" variant="outline" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" disabled={field.pending || field.mode === "loading"}>
+          {ready ? t("zones.choose") : t("zones.checkAndChoose")}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

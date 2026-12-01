@@ -25,10 +25,20 @@ import {
 import { PASSWORD_KEY, throttleKey } from "../auth";
 import { type Db, getSettings } from "../db";
 import { addresses, domains, messages } from "../db/schema";
+import { attachmentResponse, rawResponse } from "../raw";
 import { SETUP_KEY } from "../setup";
-import { type AppEnv, currentSession, idParam, jsonBody, queryParams, setHttpOnlyCookie, takeAttempt } from "./common";
+import {
+  type AppEnv,
+  currentSession,
+  idParam,
+  jsonBody,
+  queryParams,
+  setHttpOnlyCookie,
+  sweepAfterDelete,
+  takeAttempt,
+} from "./common";
 import { unreadCount } from "./mailboxes";
-import { BEFORE_CURSOR, beforeCursor, listPage, toDetail } from "./messages";
+import { attachmentIndex, BEFORE_CURSOR, beforeCursor, detailResponse, listPage, rawQuery } from "./messages";
 
 /**
  * 打开匿名页的是谁：
@@ -88,6 +98,23 @@ async function ownAddress(db: Db, viewer: Viewer, rawId: string | undefined) {
     .select({ id: addresses.id })
     .from(addresses)
     .where(and(eq(addresses.id, id), ownedBy(viewer)))
+    .get();
+}
+
+/** 按网址里的 id 找"自己地址里的"一封邮件（回收站里的不算）。不存在、不是自己的，都当作没有 */
+async function ownMessage(db: Db, viewer: Viewer, rawId: string | undefined) {
+  const id = idParam(rawId);
+  if (id === null) return undefined;
+  return db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, id),
+        isNull(messages.deletedAt),
+        inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(ownedBy(viewer))),
+      ),
+    )
     .get();
 }
 
@@ -262,6 +289,7 @@ export const anonRoutes = new Hono<AnonEnv>()
     const own = await ownAddress(db, c.var.viewer, c.req.param("id"));
     if (!own) return c.json({ error: "not_found" as const }, 404);
     await deleteAnonAddresses(db, [own.id]);
+    sweepAfterDelete(c, db);
     return c.json({ ok: true });
   })
 
@@ -287,20 +315,23 @@ export const anonRoutes = new Hono<AnonEnv>()
   /** 读一封邮件。匿名页没有"标为已读"的按钮，打开就算读过，所以这里顺手标上，省一次请求 */
   .get("/messages/:id", requireViewer, async (c) => {
     const db = c.var.db;
-    const id = idParam(c.req.param("id"));
-    if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const row = await db
-      .select()
-      .from(messages)
-      .where(
-        and(
-          eq(messages.id, id),
-          isNull(messages.deletedAt),
-          inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(ownedBy(c.var.viewer))),
-        ),
-      )
-      .get();
+    const row = await ownMessage(db, c.var.viewer, c.req.param("id"));
     if (!row) return c.json({ error: "not_found" as const }, 404);
-    if (!row.isRead) await db.update(messages).set({ isRead: true }).where(eq(messages.id, id));
-    return c.json({ message: toDetail({ ...row, isRead: true }) });
+    if (!row.isRead) await db.update(messages).set({ isRead: true }).where(eq(messages.id, row.id));
+    return detailResponse(c, { ...row, isRead: true });
+  })
+
+  /** 原始邮件：查看（开头一段文字）或下载整封 .eml。要接了附件存储才有 */
+  .get("/messages/:id/raw", requireViewer, queryParams(rawQuery), async (c) => {
+    const row = await ownMessage(c.var.db, c.var.viewer, c.req.param("id"));
+    const res = row ? await rawResponse(c.env, row, c.req.valid("query").view === "1") : null;
+    return res ?? c.json({ error: "not_found" as const }, 404);
+  })
+
+  /** 下载一个附件（正文里的内嵌图片也从这里取） */
+  .get("/messages/:id/attachments/:index", requireViewer, async (c) => {
+    const index = attachmentIndex(c.req.param("index"));
+    const row = index === null ? undefined : await ownMessage(c.var.db, c.var.viewer, c.req.param("id"));
+    const res = row && index !== null ? await attachmentResponse(c.env, row, index) : null;
+    return res ?? c.json({ error: "not_found" as const }, 404);
   });

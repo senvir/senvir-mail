@@ -1,11 +1,12 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, Field, selectClass } from "@/components/form";
+import { ErrorText, Field, linkClass, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { TURNSTILE_URL } from "@/lib/cloudflare";
 import {
   type AnonSettings,
   type AnonSettingsPatch,
@@ -25,11 +26,9 @@ export function AnonSettingsSection() {
   if (!settings.data || !domains.data) {
     const failed = settings.error ?? domains.error;
     return failed ? (
-      <div className="mt-4">
-        <ErrorText>{t(fallbackErrorKey(failed))}</ErrorText>
-      </div>
+      <ErrorText>{t(fallbackErrorKey(failed))}</ErrorText>
     ) : (
-      <p className="mt-4 text-muted-foreground text-sm">{t("common.loading")}</p>
+      <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
     );
   }
   return (
@@ -120,7 +119,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
 
   return (
     // noValidate：数字填得不对时用我们自己的那句提示，不用浏览器弹的小气泡（两处说法会不一样）
-    <form onSubmit={submit} onChange={edit} noValidate className="mt-4 grid gap-5">
+    <form onSubmit={submit} onChange={edit} noValidate className="grid gap-5">
       <Field label={t("settings.passphrase")} hint={t("settings.passphraseHint")}>
         {(id) => (
           <Input
@@ -243,7 +242,12 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
             {t("settings.turnstileHowTitle")}
           </summary>
           <ol className="grid list-decimal gap-1.5 pt-3 pb-1 pl-5 text-foreground-2">
-            <li>{t("settings.turnstileHow1")}</li>
+            <li>
+              <a href={TURNSTILE_URL} target="_blank" rel="noreferrer" className={linkClass}>
+                {t("settings.turnstileHow1Link")}
+              </a>
+              {t("settings.turnstileHow1")}
+            </li>
             <li>{t("settings.turnstileHow2", { host: window.location.hostname })}</li>
             <li>{t("settings.turnstileHow3")}</li>
           </ol>

@@ -78,5 +78,50 @@ export const CF_TOKEN = /^[A-Za-z0-9_-]{20,200}$/;
 /** Cloudflare 里一个域名的编号：32 位十六进制 */
 export const CF_ZONE_ID = /^[0-9a-f]{32}$/;
 
+/** 存储用到多少算"快满了"（提醒），多少算"写满了"（拒收新邮件）。写满留一点余量，免得最后一封写到一半失败 */
+export const STORAGE_WARN_RATIO = 0.8;
+export const STORAGE_FULL_RATIO = 0.98;
+export type StorageLevel = "ok" | "warn" | "full";
+
+/** 回收站里的邮件放满几天后清空：可设范围和默认值 */
+export const TRASH_DAYS = { min: 1, max: 365, fallback: 30 } as const;
+
+/**
+ * 附件存储给这个程序用多少 GB：可设范围和默认值。默认就是 R2 每月免费的量；
+ * 这个免费量是整个 Cloudflare 账号共用的，别的程序也在用时可以调小。只用来显示和提醒，超过了不会停。
+ */
+export const FILES_LIMIT_GB = { min: 1, max: 1000, fallback: 10 } as const;
+
+/**
+ * 自动清理的四条规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值；另外三条第一版固定）：
+ * - trash：回收站里的邮件，从进回收站那天算；
+ * - anon / unclaimed：匿名地址、未认领地址的邮件，从收到那天算；
+ * - longRead：长期邮箱里已读、没加星标的邮件，从收到那天算。
+ */
+export const CLEANUP_RULES = ["trash", "anon", "unclaimed", "longRead"] as const;
+export type CleanupRule = (typeof CLEANUP_RULES)[number];
+export const CLEANUP_DAYS: Record<CleanupRule, number> = {
+  trash: TRASH_DAYS.fallback,
+  anon: 30,
+  unclaimed: 30,
+  longRead: 180,
+};
+/** 每条规则开没开。默认前三条开着，"长期邮箱的已读旧邮件"关着 */
+export type CleanupSwitches = Record<CleanupRule, boolean>;
+export const CLEANUP_DEFAULTS: CleanupSwitches = { trash: true, anon: true, unclaimed: true, longRead: false };
+
+/** 正文里能直接显示的内嵌图片类型。SVG 不在里面：它里面能藏脚本 */
+export const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+]);
+
+/** "查看原始邮件"最多显示开头这么多字节，再长的请下载 .eml 看 */
+export const RAW_VIEW_BYTES = 512 * 1024;
+
 /** 后台匿名池一次请求最多删多少个地址；页面上选得更多时分几次发 */
 export const POOL_DELETE_MAX = 200;

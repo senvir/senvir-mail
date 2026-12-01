@@ -20,8 +20,11 @@ let mode: ThemeMode = readMode();
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: dark)");
 
+/** 现在实际显示的是不是深色（跟随系统时看系统） */
+const isDark = () => mode === "dark" || (mode === "system" && media.matches);
+
 function apply() {
-  const dark = mode === "dark" || (mode === "system" && media.matches);
+  const dark = isDark();
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
 }
@@ -61,4 +64,9 @@ apply();
 
 export function useThemeMode(): ThemeMode {
   return useSyncExternalStore(subscribe, getThemeMode);
+}
+
+/** 现在实际显示的是不是深色。侧边栏那个一键切换的图标用它决定画太阳还是月亮、点了换成哪边 */
+export function useIsDark(): boolean {
+  return useSyncExternalStore(subscribe, isDark);
 }

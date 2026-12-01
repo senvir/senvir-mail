@@ -13,6 +13,7 @@ import { poolRoutes } from "./routes/pool";
 import { realtimeRoutes } from "./routes/realtime";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
+import { storageRoutes } from "./routes/storage";
 import { unclaimedRoutes } from "./routes/unclaimed";
 
 export const app = new Hono<AppEnv>().basePath("/api");
@@ -36,6 +37,7 @@ const routes = app
   .route("/mailboxes", mailboxRoutes)
   .route("/messages", messageRoutes)
   .route("/settings", settingsRoutes)
+  .route("/storage", storageRoutes)
   .route("/setup", setupRoutes)
   .route("/cloudflare", cloudflareRoutes)
   .route("/forward-targets", forwardTargetRoutes)

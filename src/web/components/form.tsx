@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 /** 表单里的原生下拉框，和输入框配套的样子；高度、字号要不一样时由用的地方再加 */
@@ -21,6 +22,39 @@ export function ErrorText({ children }: { children: string | null }) {
       {children}
     </p>
   ) : null;
+}
+
+/** 一行开关：左边是名字和一句说明，右边是开关。sub 是排在总开关下面的子项，名字不加粗 */
+export function SwitchRow({
+  label,
+  hint,
+  checked,
+  disabled,
+  sub = false,
+  onCheckedChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  sub?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start gap-4">
+      <div className="min-w-0 flex-1">
+        <p className={cn("text-sm", !sub && "font-medium")}>{label}</p>
+        {hint ? <p className="mt-1 text-muted-foreground text-xs">{hint}</p> : null}
+      </div>
+      <Switch
+        label={label}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        className="mt-0.5"
+      />
+    </div>
+  );
 }
 
 /** 一个表单项：上面是名字，中间是输入框（children 拿到要挂在输入框上的 id），下面可以有一行说明 */

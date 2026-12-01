@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { MEMO_MAX } from "../../shared/rules";
 import { addresses, messages } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth } from "./common";
+import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, listColumns, mailOfKind, searchNeedle, toListItem } from "./messages";
 
@@ -110,5 +110,6 @@ export const unclaimedRoutes = new Hono<AppEnv>()
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     const row = await c.var.db.delete(addresses).where(isUnclaimed(id)).returning({ id: addresses.id }).get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
+    sweepAfterDelete(c, c.var.db);
     return c.json({ ok: true });
   });

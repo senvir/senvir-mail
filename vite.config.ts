@@ -11,21 +11,34 @@ import { unstable_readConfig } from "wrangler";
 const workerName = unstable_readConfig({ config: "./wrangler.jsonc" }).name;
 if (!workerName) throw new Error("wrangler.jsonc 里没有 name");
 
-export default defineConfig({
-  plugins: [
-    // 必须放在 react() 前面：根据 src/web/routes 生成路由树
-    tanstackRouter({
-      target: "react",
-      autoCodeSplitting: true,
-      routesDirectory: "./src/web/routes",
-      generatedRouteTree: "./src/web/routeTree.gen.ts",
-    }),
-    react(),
-    tailwindcss(),
-    cloudflare(),
-  ],
-  define: { __WORKER_NAME__: JSON.stringify(workerName) },
-  resolve: {
-    alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) },
-  },
+export default defineConfig(({ command, isPreview }) => {
+  const dev = command === "serve" && !isPreview;
+  // 附件存储（R2）是可选的，不写在 wrangler.jsonc 里，在这里按情况加上：
+  // - 部署：scripts/deploy.mjs 确认账号开通了 R2 之后，用 MAIL_BUCKET_NAME 把桶名传进来；
+  // - 本地开发：默认带一个模拟的桶（数据在 .wrangler 里）。想看"没接附件存储"的样子，用 MAIL_BUCKET_NAME=off pnpm dev。
+  const bucketName = process.env.MAIL_BUCKET_NAME ?? (dev ? `${workerName}-files` : "off");
+  return {
+    plugins: [
+      // 必须放在 react() 前面：根据 src/web/routes 生成路由树
+      tanstackRouter({
+        target: "react",
+        autoCodeSplitting: true,
+        routesDirectory: "./src/web/routes",
+        generatedRouteTree: "./src/web/routeTree.gen.ts",
+      }),
+      react(),
+      tailwindcss(),
+      cloudflare({
+        config: {
+          ...(bucketName !== "off" && { r2_buckets: [{ binding: "MAIL_BUCKET", bucket_name: bucketName }] }),
+          // 本地开发时打开"立即清理一次"这类只给开发和验收用的入口
+          ...(dev && { vars: { DEV_TOOLS: "1" } }),
+        },
+      }),
+    ],
+    define: { __WORKER_NAME__: JSON.stringify(workerName) },
+    resolve: {
+      alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) },
+    },
+  };
 });

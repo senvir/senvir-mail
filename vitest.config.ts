@@ -9,7 +9,8 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        // 附件存储（R2）不在 wrangler.jsonc 里（它是可选的），测试里单独给一个模拟的
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations }, r2Buckets: ["MAIL_BUCKET"] },
       }),
     ],
     // 正式构建时这个名字从 wrangler 配置里读（见 vite.config.ts）；测试里用一个固定的假名字

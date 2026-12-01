@@ -69,8 +69,11 @@ export function ManualRoutingSteps({ open }: { open?: boolean }) {
   );
 }
 
-/** 手动添加域名：填域名、选用途。只是把域名登记进来，收信要照 ManualRoutingSteps 自己去 Cloudflare 配 */
-export function ManualDomainForm() {
+/**
+ * 手动添加域名：填域名、选用途。只是把域名登记进来，收信要照 ManualRoutingSteps 自己去 Cloudflare 配。
+ * onAdded：加成功了告诉外面一声（弹窗里用，那里看不到后面的域名表）
+ */
+export function ManualDomainForm({ onAdded }: { onAdded?: (name: string) => void }) {
   const { t } = useTranslation();
   const create = useCreateDomain();
   const [name, setName] = useState("");
@@ -85,7 +88,10 @@ export function ManualDomainForm() {
     create.mutate(
       { name: value, purpose },
       {
-        onSuccess: () => setName(""),
+        onSuccess: () => {
+          setName("");
+          onAdded?.(value);
+        },
         onError: (cause) => {
           const code = errorCode(cause);
           setError(

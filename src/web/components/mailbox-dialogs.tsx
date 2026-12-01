@@ -79,7 +79,7 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
         <DialogDescription>{t("nav.newMailboxNeedsDomain")}</DialogDescription>
         <DialogFooter>
           <Button asChild>
-            <Link to="/admin/settings" hash="domains" onClick={onDone}>
+            <Link to="/admin/settings" search={{ tab: "domains" }} onClick={onDone}>
               {t("inbox.goSettings")}
             </Link>
           </Button>
@@ -325,6 +325,7 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
             {t("common.gap")}
             <Link
               to="/admin/settings"
+              search={{ tab: "domains" }}
               hash="forward"
               onClick={onDone}
               className="rounded-sm text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"

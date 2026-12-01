@@ -3,9 +3,10 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
+import { RawActions } from "@/components/mail/raw-actions";
 import { COLUMN, MailArticle, MailLoadError, PANE_PADDING } from "@/components/mail/reading-pane";
 import { Button } from "@/components/ui/button";
-import { useAnonMessage } from "@/lib/anon";
+import { anonFiles, useAnonMessage } from "@/lib/anon";
 import { cn } from "@/lib/utils";
 
 /**
@@ -48,6 +49,8 @@ export function AnonReading({
               {t("anon.backToInbox")}
             </Button>
             <span className="flex-1" />
+            {/* 有原文才显示（没开附件存储时访客也做不了什么，不放两个灰按钮） */}
+            {mail ? <RawActions key={mail.id} mail={mail} files={anonFiles} /> : null}
             <IconAction icon={ChevronUp} label={t("inbox.prev")} disabled={!onPrev} onClick={onPrev ?? undefined} />
             <IconAction icon={ChevronDown} label={t("inbox.next")} disabled={!onNext} onClick={onNext ?? undefined} />
           </div>
@@ -55,7 +58,7 @@ export function AnonReading({
       </div>
 
       {mail ? (
-        <MailArticle key={mail.id} mail={mail} blockImages settingsLink={false} />
+        <MailArticle key={mail.id} mail={mail} files={anonFiles} blockImages settingsLink={false} />
       ) : detail.isError ? (
         <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (

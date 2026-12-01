@@ -1,9 +1,9 @@
+import { Link } from "@tanstack/react-router";
 import {
   ArchiveRestore,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
-  Code,
   Download,
   Mail,
   MailOpen,
@@ -11,19 +11,22 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CodeKeys } from "@/components/code-keys";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
-import { MailBody } from "@/components/mail/mail-body";
+import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
+import { RawActions } from "@/components/mail/raw-actions";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
+import { adminFiles, type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
 import { type MailDetail, useMailAction, useMailDetail, useServerSettings } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { INLINE_IMAGE_TYPES } from "../../../shared/rules";
 
 /**
  * 读信区的左右留白和居中的阅读栏。上面的图标排和下面的正文用的是同一套，所以两边天然对齐，改宽度只改这一处。
@@ -70,8 +73,6 @@ export function ReadingPane({
   useEffect(() => {
     if (mailId === null) autoRead.current = null;
   }, [mailId]);
-
-  const needStorage = t("inbox.needStorage");
 
   return (
     <>
@@ -144,8 +145,12 @@ export function ReadingPane({
             {mail && !mail.inTrash ? (
               <>
                 <span aria-hidden="true" className="mx-2 h-4 w-px shrink-0 bg-input max-md:hidden" />
-                <IconAction icon={Code} label={t("inbox.viewRaw")} hint={needStorage} disabled={!mail.hasRaw} />
-                <IconAction icon={Download} label={t("inbox.downloadEml")} hint={needStorage} disabled={!mail.hasRaw} />
+                <RawActions
+                  key={mail.id}
+                  mail={mail}
+                  files={adminFiles}
+                  missingHint={mail.storageEnabled ? t("inbox.noRaw") : t("inbox.needStorage")}
+                />
               </>
             ) : null}
           </div>
@@ -159,7 +164,12 @@ export function ReadingPane({
       ) : mail ? (
         // 两边都预留滚动条的位置：长邮件出现滚动条时内容不会横向跳一下，阅读栏也始终正对着上面的图标排
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-          <MailArticle key={mail.id} mail={mail} blockImages={settings.data?.blockRemoteImages ?? true} />
+          <MailArticle
+            key={mail.id}
+            mail={mail}
+            files={adminFiles}
+            blockImages={settings.data?.blockRemoteImages ?? true}
+          />
         </div>
       ) : detail.isError ? (
         <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
@@ -205,24 +215,76 @@ export function MailLoadError({ error, onRetry }: { error: unknown; onRetry: () 
   );
 }
 
+/** 正文里的随信图片最多取这么多张：再多的基本是排版用的小碎图，一封信不值得为它发上百个请求 */
+const EMBEDDED_MAX = 40;
+
+/**
+ * 正文里用 cid: 引用的随信图片：一张张从附件里取回来，变成本页面的临时地址，交给正文去填。
+ * 这封信没有原文（取不了）时返回 null。
+ */
+function useEmbeddedImages(mail: MailDetail, files: MailFiles): EmbeddedImages | null {
+  const [urls, setUrls] = useState<EmbeddedImages>({});
+  const { id, hasRaw, htmlBody, attachments } = mail;
+  const wanted = useMemo(
+    () =>
+      hasRaw && htmlBody?.includes("cid:")
+        ? attachments
+            .flatMap((file, index) =>
+              file.cid && INLINE_IMAGE_TYPES.has(file.mimeType.toLowerCase()) ? [{ cid: file.cid, index }] : [],
+            )
+            .slice(0, EMBEDDED_MAX)
+        : [],
+    [hasRaw, htmlBody, attachments],
+  );
+  useEffect(() => {
+    let alive = true;
+    const made: string[] = [];
+    for (const { cid, index } of wanted) {
+      files.attachment(id, index).then(
+        (blob) => {
+          if (!alive) return;
+          const url = URL.createObjectURL(blob);
+          made.push(url);
+          setUrls((current) => ({ ...current, [cid]: url }));
+        },
+        // 取不到的那张就空着，和原来一样不显示
+        () => {},
+      );
+    }
+    return () => {
+      alive = false;
+      for (const url of made) URL.revokeObjectURL(url);
+    };
+  }, [wanted, files, id]);
+  return hasRaw ? urls : null;
+}
+
 /**
  * 一封邮件的内容：主题、发件人、验证码、正文、附件。后台的读信区和匿名页的读信页共用。
- * settingsLink：屏蔽图片的提示条上带不带"去设置里关掉屏蔽"（匿名页不带）。
+ * files：从哪儿取这封信的附件。settingsLink：看信的人进不进得了设置（后台能，匿名页的访客不能），
+ * 决定提示里带不带"去设置"的链接、说不说"开通附件存储"这种只有管理员能办的事。
  */
 export function MailArticle({
   mail,
+  files,
   blockImages,
   settingsLink = true,
 }: {
   mail: MailDetail;
+  files: MailFiles;
   blockImages: boolean;
   settingsLink?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const subject = mail.subject || t("inbox.noSubject");
   const from = mail.fromName || mail.fromAddr;
-  const files = mail.attachments.filter((file) => !file.inline);
+  // 附件在接口里的位置（第几个）要留着：下载时按它取
+  const attached = mail.attachments.flatMap((file, index) => (file.inline ? [] : [{ file, index }]));
   const column = useRef<HTMLDivElement>(null);
+  const embedded = useEmbeddedImages(mail, files);
+  const { busy, failed, download } = useDownload();
+  // 这封信没有原文时，能不能靠"开通附件存储"解决：只有管理员、而且确实还没开通时才这么说
+  const canEnable = settingsLink && !mail.storageEnabled;
 
   return (
     <article className={cn("pt-6 pb-10 md:pt-8 md:pb-12", PANE_PADDING)}>
@@ -253,34 +315,79 @@ export function MailArticle({
         <MailBody
           html={mail.htmlBody}
           text={mail.textBody}
-          truncated={mail.truncated}
+          truncatedNote={mail.truncated ? t(mail.hasRaw ? "read.truncatedEml" : "read.truncated") : null}
           blockImages={blockImages}
           settingsLink={settingsLink}
           title={subject}
           column={column}
+          embedded={embedded}
+          embeddedMissing={(count) => t(canEnable ? "read.embeddedImages" : "read.embeddedImagesLost", { count })}
         />
 
-        {files.length > 0 ? (
+        {attached.length > 0 ? (
           <section className="mt-8">
             <h2 className="text-[13px] text-muted-foreground leading-5">
-              {t("read.attachments", { count: files.length })}
+              {t("read.attachments", { count: attached.length })}
             </h2>
             <ul className="mt-2 grid gap-2">
-              {files.map((file, index) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 附件顺序固定，文件名可能重复
-                  key={index}
-                  className="flex items-center gap-3 rounded-lg border py-3 pr-3 pl-4"
-                >
-                  <Paperclip className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-sm">{file.filename || t("read.unnamedAttachment")}</p>
-                    <p className="meta-text text-muted-foreground text-xs">{formatSize(file.size)}</p>
-                  </div>
-                </li>
-              ))}
+              {attached.map(({ file, index }) => {
+                const name = file.filename || t("read.unnamedAttachment");
+                const what = `file-${index}`;
+                return (
+                  <li key={index} className="flex items-center gap-3 rounded-lg border py-3 pr-3 pl-4">
+                    <Paperclip className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-sm">{name}</p>
+                      <p className="meta-text text-muted-foreground text-xs">
+                        {formatSize(file.size)}
+                        {failed === what ? (
+                          <span role="alert" className="ml-2 font-sans text-destructive">
+                            {t("inbox.downloadFailed")}
+                          </span>
+                        ) : null}
+                      </p>
+                    </div>
+                    {mail.hasRaw ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("read.downloadFile", { name })}
+                        disabled={busy === what}
+                        onClick={() =>
+                          void download(
+                            what,
+                            () => files.attachment(mail.id, index),
+                            safeFilename(file.filename, "attachment"),
+                          )
+                        }
+                      >
+                        <Download />
+                        {busy === what ? t("inbox.downloading") : t("read.download")}
+                      </Button>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
-            <p className="mt-2 text-muted-foreground text-xs">{t("read.attachmentNeedStorage")}</p>
+            {mail.hasRaw ? null : (
+              <p className="mt-2 text-muted-foreground text-xs">
+                {t(canEnable ? "read.attachmentNeedStorage" : "read.attachmentLost")}
+                {canEnable ? (
+                  <>
+                    {t("common.gap")}
+                    <Link
+                      to="/admin/settings"
+                      search={{ tab: "storage" }}
+                      hash="files"
+                      className="rounded-sm underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                      {t("read.attachmentStorageLink")}
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            )}
           </section>
         ) : null}
       </div>

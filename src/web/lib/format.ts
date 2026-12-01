@@ -52,9 +52,11 @@ export function splitAddress(address: string): [local: string, domain: string] {
   return [address.slice(0, at), address.slice(at)];
 }
 
-/** 文件大小：B / KB / MB，最多一位小数 */
+/** 文件大小：B / KB / MB / GB，最多一位小数（整数就不带小数：500 MB、10 GB） */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  const mb = bytes / 1024 / 1024;
+  const [value, unit] = mb < 1024 ? [mb, "MB"] : [mb / 1024, "GB"];
+  return `${Number(value.toFixed(1))} ${unit}`;
 }
