@@ -22,6 +22,7 @@ import {
   useCreateMailbox,
   useDeleteMailbox,
   useDomains,
+  useForwardTargets,
   useUpdateMailbox,
 } from "@/lib/queries";
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
@@ -177,7 +178,7 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
   );
 }
 
-/** 邮箱设置：备注、暂停收信；最下面是删除（要再确认一次，并告诉用户会删掉多少封邮件）。 */
+/** 邮箱设置：备注、暂停收信、转发；最下面是删除（要再确认一次，并告诉用户会删掉多少封邮件）。 */
 export function MailboxSettingsDialog({
   mailbox,
   open,
@@ -201,11 +202,17 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
   const navigate = useNavigate();
   const update = useUpdateMailbox();
   const remove = useDeleteMailbox();
+  const targets = useForwardTargets();
   const [memo, setMemo] = useState(mailbox.memo);
   const [paused, setPaused] = useState(mailbox.paused);
+  const [forwardTargetId, setForwardTargetId] = useState(mailbox.forwardTargetId);
+  const [forwardKeep, setForwardKeep] = useState(mailbox.forwardKeep);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const memoId = useId();
+  const forwardId = useId();
+  // 只能选验证过的；这个邮箱现在用着的那个不管怎样都留在选项里
+  const choices = (targets.data ?? []).filter((target) => target.verified || target.id === mailbox.forwardTargetId);
   const stats = useQuery({
     queryKey: ["mailboxes", mailbox.id, "stats"],
     queryFn: () => fetchMailboxStats(mailbox.id),
@@ -259,7 +266,14 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    update.mutate({ id: mailbox.id, memo: memo.trim(), paused }, { onSuccess: onDone, onError: fail });
+    update.mutate(
+      { id: mailbox.id, memo: memo.trim(), paused, forwardTargetId, forwardKeep },
+      {
+        onSuccess: onDone,
+        onError: (cause) =>
+          errorCode(cause) === "target_not_verified" ? setError(t("mailbox.forwardNotVerified")) : fail(cause),
+      },
+    );
   };
 
   return (
@@ -287,6 +301,55 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
         </div>
         <Switch checked={paused} onCheckedChange={setPaused} label={t("mailbox.paused")} className="mt-0.5" />
       </div>
+      <fieldset className="grid gap-3 border-t pt-4">
+        <legend className="sr-only">{t("mailbox.forward")}</legend>
+        <div className="grid gap-1.5">
+          <label htmlFor={forwardId} className="font-medium text-sm">
+            {t("mailbox.forwardTo")}
+          </label>
+          <select
+            id={forwardId}
+            value={forwardTargetId ?? ""}
+            onChange={(event) => setForwardTargetId(event.target.value ? Number(event.target.value) : null)}
+            className={selectClass}
+          >
+            <option value="">{t("mailbox.forwardNone")}</option>
+            {choices.map((target) => (
+              <option key={target.id} value={target.id}>
+                {target.email}
+              </option>
+            ))}
+          </select>
+          <p className="text-muted-foreground text-xs">
+            {t("mailbox.forwardHint")}
+            {t("common.gap")}
+            <Link
+              to="/admin/settings"
+              hash="forward"
+              onClick={onDone}
+              className="rounded-sm text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {t("mailbox.forwardManage")}
+            </Link>
+          </p>
+        </div>
+        {forwardTargetId === null ? null : (
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-sm">{t("mailbox.forwardKeep")}</p>
+              <p className="mt-0.5 text-muted-foreground text-xs">
+                {forwardKeep ? t("mailbox.forwardKeepOn") : t("mailbox.forwardKeepOff")}
+              </p>
+            </div>
+            <Switch
+              checked={forwardKeep}
+              onCheckedChange={setForwardKeep}
+              label={t("mailbox.forwardKeep")}
+              className="mt-0.5"
+            />
+          </div>
+        )}
+      </fieldset>
       <ErrorText>{error}</ErrorText>
       <DialogFooter className="sm:items-center">
         <button

@@ -7,6 +7,9 @@
 /** 管理员密码至少几位 */
 export const PASSWORD_MIN = 8;
 
+/** 重置密码时，在 Cloudflare 后台填的那串字（RESET_ADMIN 的值）至少几位。再短的不认 */
+export const RESET_CODE_MIN = 8;
+
 /** 地址 @ 前面的部分：字母、数字、点、短横线、下划线；不能以符号开头或结尾，不能有连续的点，最长 64 位 */
 export const LOCAL_PART = /^(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 
@@ -52,6 +55,21 @@ export const ANON_KEY = /^[A-Za-z0-9_-]{22,64}$/;
 
 /** 一台设备最多带几把钥匙（自己的一把，加上从找回链接带进来的） */
 export const ANON_KEYS_MAX = 8;
+
+/** 首次引导一共几步 */
+export const SETUP_STEPS = 7;
+
+/** 引导里"测试收信"用的专用地址前缀：发到 setup-check@你的域名 的信只用来确认收信通了，不进收件箱 */
+export const SETUP_CHECK_LOCAL = "setup-check";
+
+/** 两步验证码：6 位数字 */
+export const TOTP_CODE = /^\d{6}$/;
+
+/** Cloudflare 密钥（API token）：一串不带空白的字符。只粗查格式，能不能用要去 Cloudflare 问 */
+export const CF_TOKEN = /^[A-Za-z0-9_-]{20,200}$/;
+
+/** Cloudflare 里一个域名的编号：32 位十六进制 */
+export const CF_ZONE_ID = /^[0-9a-f]{32}$/;
 
 /** 后台匿名池一次请求最多删多少个地址；页面上选得更多时分几次发 */
 export const POOL_DELETE_MAX = 200;

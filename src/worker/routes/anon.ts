@@ -22,9 +22,17 @@ import {
   turnstileActive,
   verifyTurnstile,
 } from "../anon";
-import { checkSession, clearLoginFailures, LOGIN_WINDOW_MS, takeLoginAttempt, throttleKey } from "../auth";
-import type { Db } from "../db";
+import {
+  checkSession,
+  clearLoginFailures,
+  LOGIN_WINDOW_MS,
+  PASSWORD_KEY,
+  takeLoginAttempt,
+  throttleKey,
+} from "../auth";
+import { type Db, getSettings } from "../db";
 import { addresses, domains, messages } from "../db/schema";
+import { SETUP_KEY } from "../setup";
 import {
   type AppEnv,
   idParam,
@@ -141,8 +149,11 @@ export const anonRoutes = new Hono<AnonEnv>()
     const access = await anonAccess(c, db, config);
     const open = access === "admin" || access === "visitor";
     const list = open ? await anonDomains(db) : [];
+    // 全新部署（没设过密码，也没开始过首次引导）：首页不显示"没有对外开放"，直接带去引导页
+    const fresh = access === "closed" && (await getSettings(db, [PASSWORD_KEY, SETUP_KEY])).size === 0;
     return c.json({
       access,
+      fresh,
       domains: list,
       defaultDomainId: defaultDomain(list, config)?.id ?? null,
       /** 有值就表示：生成地址前要先在页面上通过人机验证 */

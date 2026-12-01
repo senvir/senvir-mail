@@ -63,7 +63,11 @@ afterEach(() => {
 describe("匿名页的口令", () => {
   it("没设口令时不对外开放；管理员登录着可以直接用", async () => {
     const guest = client("198.51.100.20");
-    expect(await (await guest.get("/anon/state")).json()).toMatchObject({ access: "closed", domains: [] });
+    expect(await (await guest.get("/anon/state")).json()).toMatchObject({
+      access: "closed",
+      domains: [],
+      fresh: false,
+    });
     expect((await guest.get("/anon/addresses")).status).toBe(403);
     expect(await errorOf(await guest.send("POST", "/anon/unlock", { passphrase: "anything" }))).toBe("anon_closed");
 
@@ -72,6 +76,7 @@ describe("匿名页的口令", () => {
       access: "admin",
       domains: [{ id: domainId, name: "tmp.example" }],
       defaultDomainId: domainId,
+      fresh: false,
       turnstileSiteKey: null,
     });
   });
@@ -454,7 +459,7 @@ describe("后台：未认领", () => {
     });
     expect((await admin.send("POST", `/unclaimed/${sales?.id}/claim`, { memo: "销售" })).status).toBe(200);
     const { mailboxes } = await (await admin.get("/mailboxes")).json<{ mailboxes: object[] }>();
-    expect(mailboxes).toEqual([
+    expect(mailboxes).toMatchObject([
       { id: sales?.id, address: "sales@example.com", memo: "销售", paused: false, unread: 1 },
     ]);
     expect((await admin.send("POST", `/unclaimed/${sales?.id}/claim`, {})).status).toBe(404);

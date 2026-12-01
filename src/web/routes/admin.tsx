@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { AuthNotice, LoginScreen, SetupScreen } from "@/components/auth-screens";
 import { Brand } from "@/components/brand";
+import { Onboarding } from "@/components/onboarding";
 import { Button } from "@/components/ui/button";
 import { DialogOverlay } from "@/components/ui/dialog";
 import { DESKTOP_QUERY } from "@/lib/hooks";
@@ -21,7 +22,8 @@ export const Route = createFileRoute("/admin")({
 });
 
 /**
- * 后台的门：没设过密码 → 设密码；没登录 → 登录；登录了才看得到后台。
+ * 后台的门：全新部署 → 首次引导（从设密码开始，中途刷新接着走）；密码被手动清掉了 → 重新设密码；
+ * 没登录 → 登录（忘记密码的重置表单也在登录页里）；登录了才看得到后台。
  * 真正的把关在后端（每个接口都验登录），这里只决定显示哪个页面。
  */
 function AdminGate() {
@@ -37,8 +39,13 @@ function AdminGate() {
       </div>
     );
   }
-  if (!state.setupDone) return <SetupScreen />;
-  if (!state.authed) return <LoginScreen />;
+  // 引导第 1 步设完密码后状态会从"没密码"变成"已登录、第 2 步"，两种情况都要落在同一个 <Onboarding>
+  // 上（不能重新挂载）：它记着刚设的密码，第 2 步给密钥加锁时要用
+  if (state.onboarding !== null && (state.authed || !state.hasPassword)) {
+    return <Onboarding initialStep={state.onboarding} />;
+  }
+  if (!state.hasPassword) return <SetupScreen />;
+  if (!state.authed) return <LoginScreen totp={state.totp} reset={state.reset} />;
   return <AdminLayout />;
 }
 

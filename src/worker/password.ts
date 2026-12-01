@@ -3,6 +3,8 @@
  * 只在 Durable Object 里调用：普通 Worker 免费套餐每次只有 10 ms CPU，算一次约 17 ms 会超（见 docs/pm/mvp/poc-report.md）。
  */
 
+import { fromBase64, toBase64 } from "./crypto";
+
 export interface PasswordRecord {
   algo: "pbkdf2-sha256";
   iterations: number;
@@ -13,10 +15,7 @@ export interface PasswordRecord {
 }
 
 /** Workers 的 WebCrypto 最多支持 10 万次 */
-const ITERATIONS = 100_000;
-
-const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const fromBase64 = (value: string) => Uint8Array.from(atob(value), (ch) => ch.charCodeAt(0));
+export const ITERATIONS = 100_000;
 
 async function derive(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -28,6 +28,9 @@ function HomePage() {
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
   const access = state.data?.access;
+
+  // 全新部署：还没人设过密码，先去走首次引导
+  if (state.data?.fresh) return <Navigate to="/admin" replace />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">

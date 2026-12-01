@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/page";
 import { fallbackErrorKey } from "@/lib/api";
 import { splitAddress } from "@/lib/format";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
-import { useMailboxes } from "@/lib/queries";
+import { useForwardTargets, useMailboxes } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/mailbox/$mailboxId")({
   validateSearch: validateMailSearch,
@@ -25,6 +25,7 @@ function MailboxPage() {
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
   const mailboxes = useMailboxes();
+  const targets = useForwardTargets();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const id = Number(mailboxId);
   const mailbox = mailboxes.data?.find((item) => item.id === id);
@@ -44,7 +45,9 @@ function MailboxPage() {
   }
 
   const [local, domain] = splitAddress(mailbox.address);
-  const hasSub = mailbox.paused || mailbox.unread > 0 || mailbox.memo !== "";
+  /** 这个邮箱正转发到哪个邮箱。转发目标的列表还没读回来时先不显示 */
+  const forwardTo = targets.data?.find((target) => target.id === mailbox.forwardTargetId)?.email;
+  const hasSub = mailbox.paused || mailbox.unread > 0 || mailbox.memo !== "" || forwardTo !== undefined;
 
   return (
     <>
@@ -71,6 +74,11 @@ function MailboxPage() {
                   <>
                     {mailbox.unread > 0 ? (
                       <span className="shrink-0">{t("inbox.unreadCount", { count: mailbox.unread })}</span>
+                    ) : null}
+                    {forwardTo ? (
+                      <span className="truncate">
+                        {t(mailbox.forwardKeep ? "inbox.forwardNote" : "inbox.forwardOnlyNote", { email: forwardTo })}
+                      </span>
                     ) : null}
                     {mailbox.memo ? <span className="truncate">{mailbox.memo}</span> : null}
                   </>

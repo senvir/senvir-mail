@@ -28,7 +28,8 @@ export async function getSettings(db: Db, keys: readonly string[]): Promise<Map<
   return new Map(rows.map((row) => [row.key, JSON.parse(row.value) as unknown]));
 }
 
-function upsertSetting(db: Db, key: string, value: unknown) {
+/** 存一项设置的那条语句（还没执行）。要和别的改动放进同一个 db.batch 里一起成败时用它 */
+export function upsertSetting(db: Db, key: string, value: unknown) {
   const json = JSON.stringify(value);
   return db
     .insert(schema.settings)
@@ -38,6 +39,11 @@ function upsertSetting(db: Db, key: string, value: unknown) {
 
 export async function setSetting(db: Db, key: string, value: unknown): Promise<void> {
   await upsertSetting(db, key, value);
+}
+
+/** 删掉几项设置（之后读到的就是各自的默认值） */
+export function deleteSettings(db: Db, keys: readonly string[]) {
+  return db.delete(schema.settings).where(inArray(schema.settings.key, [...keys]));
 }
 
 /** 一次存好几项设置：要么都存上，要么都不存 */

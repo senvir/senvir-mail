@@ -42,13 +42,13 @@ describe("GET /api/health", () => {
 describe("登录", () => {
   it("第一次设置密码后直接登录；之后不能再设", async () => {
     const c = client();
-    expect(await (await c.get("/auth/state")).json()).toEqual({ setupDone: false, authed: false });
+    expect(await (await c.get("/auth/state")).json()).toMatchObject({ hasPassword: false, authed: false });
     expect((await c.send("POST", "/auth/setup", { password: "short" })).status).toBe(400);
 
     const res = await c.send("POST", "/auth/setup", { password: PASSWORD });
     expect(res.status).toBe(200);
     expect(res.headers.get("set-cookie")).toMatch(/sm_session=.+HttpOnly.*Secure.*SameSite=Lax/i);
-    expect(await (await c.get("/auth/state")).json()).toEqual({ setupDone: true, authed: true });
+    expect(await (await c.get("/auth/state")).json()).toMatchObject({ hasPassword: true, authed: true });
 
     expect((await client().send("POST", "/auth/setup", { password: "another password" })).status).toBe(409);
   });
@@ -167,9 +167,10 @@ describe("域名和长期邮箱", () => {
     await deliver("hello@example.com", rawMail({ subject: "two", text: "2" }));
 
     const { mailboxes } = await (await c.get("/mailboxes")).json<{ mailboxes: object[] }>();
+    const noForward = { forwardTargetId: null, forwardKeep: true };
     expect(mailboxes).toEqual([
-      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2 },
-      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0 },
+      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, ...noForward },
+      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0, ...noForward },
     ]);
 
     expect(await (await c.get(`/mailboxes/${mailboxId}/stats`)).json()).toEqual({ messages: 2 });

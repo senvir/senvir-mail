@@ -17,7 +17,7 @@ export const MAX_LOGIN_FAILS = 5;
 /** 计数窗口和锁定时长都是 15 分钟 */
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
-const PASSWORD_KEY = "admin.password";
+export const PASSWORD_KEY = "admin.password";
 
 export function getPasswordRecord(db: Db): Promise<PasswordRecord | null> {
   return getSetting<PasswordRecord | null>(db, PASSWORD_KEY, null);

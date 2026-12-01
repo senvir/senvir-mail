@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, call } from "@/lib/api";
+import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { POOL_DELETE_MAX } from "../../shared/rules";
 
@@ -38,6 +38,12 @@ export const keys = {
   unclaimed: ["unclaimed"] as const,
   unclaimedList: (q: string) => ["unclaimed", "list", q] as const,
   unclaimedAddress: (id: number) => ["unclaimed", "address", id] as const,
+  /** 首次引导走到第几步、测试邮件到了没有 */
+  setup: ["setup"] as const,
+  cloudflare: ["cloudflare"] as const,
+  cfKey: ["cloudflare", "key"] as const,
+  cfZones: ["cloudflare", "zones"] as const,
+  forwardTargets: ["forward-targets"] as const,
 };
 
 const fetchAuth = () => call(api.auth.state.$get());
@@ -60,8 +66,15 @@ const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: stri
     }),
   );
 const fetchDetail = async (id: number) => (await call(api.messages[":id"].$get({ param: { id: String(id) } }))).message;
+const fetchSetup = () => call(api.setup.$get());
+const fetchCfKey = () => call(api.cloudflare.key.$get());
+const fetchCfZones = async () => (await call(api.cloudflare.zones.$get())).zones;
+const fetchForwardTargets = async () => (await call(api["forward-targets"].$get())).targets;
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
+export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
+export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
+export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
 export type DomainPurpose = Domain["purpose"];
 export type Mailbox = Awaited<ReturnType<typeof fetchMailboxes>>[number];
@@ -292,9 +305,23 @@ export function useCreateMailbox() {
 export function useUpdateMailbox() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...patch }: { id: number; memo?: string; paused?: boolean }) =>
-      call(api.mailboxes[":id"].$patch({ param: { id: String(id) }, json: patch })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.mailboxes }),
+    mutationFn: ({
+      id,
+      ...patch
+    }: {
+      id: number;
+      memo?: string;
+      paused?: boolean;
+      /** 转发到哪个转发目标；null 是不转发 */
+      forwardTargetId?: number | null;
+      /** 转发后站内还留不留一份 */
+      forwardKeep?: boolean;
+    }) => call(api.mailboxes[":id"].$patch({ param: { id: String(id) }, json: patch })),
+    onSuccess: () => {
+      // 转发目标上"有几个邮箱在用"的数字也跟着变
+      void qc.invalidateQueries({ queryKey: keys.forwardTargets });
+      return qc.invalidateQueries({ queryKey: keys.mailboxes });
+    },
   });
 }
 
@@ -378,11 +405,27 @@ export function useSetupPassword() {
   });
 }
 
+/** 登录。开了两步验证时要带上验证器 App 里的 6 位验证码 */
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (password: string) => call(api.auth.login.$post({ json: { password } })),
+    mutationFn: (input: { password: string; code?: string }) => call(api.auth.login.$post({ json: input })),
     onSuccess: () => refreshIdentity(qc),
+  });
+}
+
+/**
+ * 忘记密码时的重置：填对在 Cloudflare 后台设的那串字（RESET_ADMIN 的值），换成新密码并直接登录。
+ * 这台设备上以前登录时缓存的东西（比如"密钥已保存"）重置后都不作数了，一起清掉。
+ */
+export function useResetAdmin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { code: string; password: string }) => call(api.auth.reset.$post({ json: input })),
+    onSuccess: () => {
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+      return refreshIdentity(qc);
+    },
   });
 }
 
@@ -391,9 +434,171 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => call(api.auth.logout.$post()),
     onSuccess: () => {
-      qc.setQueryData<AuthState>(keys.auth, { setupDone: true, authed: false });
+      qc.setQueryData<AuthState>(keys.auth, (state) => ({
+        hasPassword: true,
+        authed: false,
+        totp: state?.totp ?? false,
+        onboarding: null,
+        reset: state?.reset ?? false,
+      }));
       // 退出后把缓存里的邮件、邮箱都清掉，不留在这台设备的内存里
       qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+    },
+  });
+}
+
+/*
+ * 两步验证。开启分两步：先要一串新密钥（页面把它画成二维码给验证器 App 扫），
+ * 再把这串密钥、App 里显示的验证码和管理员密码一起交回去，才真的开启。
+ */
+
+export const fetchTotpSecret = () => call(api.auth.totp.start.$post());
+
+export function useEnableTotp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { password: string; secret: string; code: string }) =>
+      call(api.auth.totp.enable.$post({ json: input })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.auth }),
+  });
+}
+
+export function useDisableTotp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) => call(api.auth.totp.disable.$post({ json: { password } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.auth }),
+  });
+}
+
+/* 首次引导 */
+
+/** 引导的进度和测试邮件到了没有。poll：第 6 步等测试邮件时每 3 秒问一次，收到了就不再问 */
+export function useSetupState(poll = false) {
+  return useQuery({
+    queryKey: keys.setup,
+    queryFn: fetchSetup,
+    refetchInterval: (query) => (poll && !query.state.data?.testMail ? 3000 : false),
+  });
+}
+
+/** 记下引导走到第几步，刷新页面后从这一步接着走 */
+export function useSaveSetupStep() {
+  return useMutation({ mutationFn: (step: number) => call(api.setup.$patch({ json: { step } })) });
+}
+
+/** 引导走完：进后台。没勾"记住"的那把密钥到这里就丢掉了 */
+export function useFinishSetup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call(api.setup.finish.$post()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.cloudflare });
+      return refreshIdentity(qc);
+    },
+  });
+}
+
+/*
+ * Cloudflare 密钥。用到它的操作（看域名、自动配置、加转发目标）前，密钥得是"解开着"的：
+ * 要么刚粘贴过一把，要么用管理员密码解开了保存的那把（10 分钟内有效）。
+ */
+
+/** 这个报错是不是在说"密钥得重新来一遍"（过期了、没有、或者 Cloudflare 不认了） */
+export const needsKey = (cause: unknown) => ["key_required", "bad_token"].includes(errorCode(cause));
+
+/** 用到密钥的操作报了"密钥得重新来"时，重新问一遍密钥的状态，页面上就会再出现输密码或粘贴密钥的地方 */
+function recheckKeyOnError(qc: QueryClient) {
+  return (cause: unknown) => {
+    if (needsKey(cause)) void qc.invalidateQueries({ queryKey: keys.cfKey });
+  };
+}
+
+/** 设置里"Cloudflare 密钥"一栏：有没有保存、结尾 4 位、现在是不是解开着。原文永远拿不到 */
+export function useCfKey() {
+  return useQuery({ queryKey: keys.cfKey, queryFn: fetchCfKey });
+}
+
+/** 粘贴一把密钥。remember 时要带管理员密码（用它给密钥加锁保存） */
+export function useSubmitCfKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { token: string; remember: boolean; password?: string }) =>
+      call(api.cloudflare.key.$post({ json: input })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.cloudflare }),
+  });
+}
+
+/** 用管理员密码解开保存的那把密钥 */
+export function useUnlockCfKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) => call(api.cloudflare.key.unlock.$post({ json: { password } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.cloudflare }),
+    onError: recheckKeyOnError(qc),
+  });
+}
+
+export function useDeleteCfKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => call(api.cloudflare.key.$delete()),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.cloudflare }),
+  });
+}
+
+/** 这把密钥看得到的域名。只在密钥解开着时去问 */
+export function useCfZones(enabled: boolean) {
+  return useQuery({ queryKey: keys.cfZones, queryFn: fetchCfZones, enabled, retry: false, staleTime: 0 });
+}
+
+/** 给一个域名自动配好收信，并把它添加进来。一次一个域名 */
+export function useConfigureZone() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ zoneId, ...input }: { zoneId: string; purpose: DomainPurpose; overwrite?: boolean }) =>
+      call(api.cloudflare.zones[":zoneId"].configure.$post({ param: { zoneId }, json: input })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.cfZones });
+      return qc.invalidateQueries({ queryKey: keys.domains });
+    },
+    onError: recheckKeyOnError(qc),
+  });
+}
+
+/* 转发目标：长期邮箱可以转发到的外部邮箱，要先通过 Cloudflare 的验证邮件 */
+
+export function useForwardTargets() {
+  return useQuery({ queryKey: keys.forwardTargets, queryFn: fetchForwardTargets });
+}
+
+export function useAddForwardTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (email: string) => (await call(api["forward-targets"].$post({ json: { email } }))).target,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.forwardTargets }),
+    onError: recheckKeyOnError(qc),
+  });
+}
+
+/** 去 Cloudflare 问一下这个目标验证了没有 */
+export function useCheckForwardTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => call(api["forward-targets"][":id"].check.$post({ param: { id: String(id) } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.forwardTargets }),
+    onError: recheckKeyOnError(qc),
+  });
+}
+
+export function useRemoveForwardTarget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => call(api["forward-targets"][":id"].$delete({ param: { id: String(id) } })),
+    onSuccess: () => {
+      // 正转发到它的邮箱变回了"不转发"
+      void qc.invalidateQueries({ queryKey: keys.mailboxes });
+      return qc.invalidateQueries({ queryKey: keys.forwardTargets });
     },
   });
 }

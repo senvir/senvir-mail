@@ -3,13 +3,16 @@ import { csrf } from "hono/csrf";
 
 import { anonRoutes } from "./routes/anon";
 import { authRoutes } from "./routes/auth";
+import { cloudflareRoutes } from "./routes/cloudflare";
 import { type AppEnv, withDb } from "./routes/common";
 import { domainRoutes } from "./routes/domains";
+import { forwardTargetRoutes } from "./routes/forward-targets";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
 import { poolRoutes } from "./routes/pool";
 import { realtimeRoutes } from "./routes/realtime";
 import { settingsRoutes } from "./routes/settings";
+import { setupRoutes } from "./routes/setup";
 import { unclaimedRoutes } from "./routes/unclaimed";
 
 export const app = new Hono<AppEnv>().basePath("/api");
@@ -33,6 +36,9 @@ const routes = app
   .route("/mailboxes", mailboxRoutes)
   .route("/messages", messageRoutes)
   .route("/settings", settingsRoutes)
+  .route("/setup", setupRoutes)
+  .route("/cloudflare", cloudflareRoutes)
+  .route("/forward-targets", forwardTargetRoutes)
   .route("/anon", anonRoutes)
   .route("/pool", poolRoutes)
   .route("/unclaimed", unclaimedRoutes)

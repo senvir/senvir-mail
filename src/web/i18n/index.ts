@@ -51,6 +51,8 @@ void i18n.use(initReactI18next).init({
   resources: { zh: { translation: zh }, en: { translation: en } },
   lng: resolveLanguage(pref),
   fallbackLng: "en",
+  // 中文里有一条词条故意是空的（common.gap）。不加这个，空词条会被当成"没翻译"，换成英文的那一条
+  returnEmptyString: true,
   interpolation: { escapeValue: false },
   react: { useSuspense: false },
 });

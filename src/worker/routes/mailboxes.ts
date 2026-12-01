@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses } from "../anon";
-import { addresses, domains, messages } from "../db/schema";
+import { addresses, domains, forwardTargets, messages } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
@@ -28,6 +28,8 @@ const mailboxColumns = {
   address: addresses.address,
   memo: addresses.memo,
   paused: addresses.paused,
+  forwardTargetId: addresses.forwardTargetId,
+  forwardKeep: addresses.forwardKeep,
   unread: unreadCount,
 };
 
@@ -87,7 +89,14 @@ export const mailboxRoutes = new Hono<AppEnv>()
         .insert(addresses)
         .values({ address: `${input.localPart}@${domain.name}`, domainId: domain.id, kind: "long", memo: input.memo })
         .onConflictDoNothing()
-        .returning({ id: addresses.id, address: addresses.address, memo: addresses.memo, paused: addresses.paused })
+        .returning({
+          id: addresses.id,
+          address: addresses.address,
+          memo: addresses.memo,
+          paused: addresses.paused,
+          forwardTargetId: addresses.forwardTargetId,
+          forwardKeep: addresses.forwardKeep,
+        })
         .get();
       if (!row) return c.json({ error: "address_taken" as const }, 409);
       return c.json({ mailbox: { ...row, unread: 0 } }, 201);
@@ -102,24 +111,44 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ messages: row?.n ?? 0 });
   })
 
-  .patch("/:id", jsonBody(z.object({ memo: memo.optional(), paused: z.boolean().optional() })), async (c) => {
-    const id = idParam(c.req.param("id"));
-    if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const input = c.req.valid("json");
-    const patch = {
-      ...(input.memo !== undefined ? { memo: input.memo } : {}),
-      ...(input.paused !== undefined ? { paused: input.paused } : {}),
-    };
-    if (Object.keys(patch).length === 0) return c.json({ error: "invalid_input" as const }, 400);
-    const row = await c.var.db
-      .update(addresses)
-      .set(patch)
-      .where(isLongMailbox(id))
-      .returning({ id: addresses.id })
-      .get();
-    if (!row) return c.json({ error: "not_found" as const }, 404);
-    return c.json({ ok: true });
-  })
+  .patch(
+    "/:id",
+    jsonBody(
+      z.object({
+        memo: memo.optional(),
+        paused: z.boolean().optional(),
+        /** 转发到哪个目标（设置里加的、已经通过验证的）；null = 不转发 */
+        forwardTargetId: z.number().int().positive().nullable().optional(),
+        /** 转发后站内还留不留一份 */
+        forwardKeep: z.boolean().optional(),
+      }),
+    ),
+    async (c) => {
+      const db = c.var.db;
+      const id = idParam(c.req.param("id"));
+      if (id === null) return c.json({ error: "not_found" as const }, 404);
+      const input = c.req.valid("json");
+      const patch = {
+        ...(input.memo !== undefined ? { memo: input.memo } : {}),
+        ...(input.paused !== undefined ? { paused: input.paused } : {}),
+        ...(input.forwardTargetId !== undefined ? { forwardTargetId: input.forwardTargetId } : {}),
+        ...(input.forwardKeep !== undefined ? { forwardKeep: input.forwardKeep } : {}),
+      };
+      if (Object.keys(patch).length === 0) return c.json({ error: "invalid_input" as const }, 400);
+      if (input.forwardTargetId != null) {
+        // 没验证的目标 Cloudflare 不给转，选了也白选，所以不让选
+        const target = await db
+          .select({ verifiedAt: forwardTargets.verifiedAt })
+          .from(forwardTargets)
+          .where(eq(forwardTargets.id, input.forwardTargetId))
+          .get();
+        if (!target?.verifiedAt) return c.json({ error: "target_not_verified" as const }, 400);
+      }
+      const row = await db.update(addresses).set(patch).where(isLongMailbox(id)).returning({ id: addresses.id }).get();
+      if (!row) return c.json({ error: "not_found" as const }, 404);
+      return c.json({ ok: true });
+    },
+  )
 
   /**
    * 删除邮箱：里面的邮件一起彻底删除（数据库的级联删除），地址记进"已用过"名单。

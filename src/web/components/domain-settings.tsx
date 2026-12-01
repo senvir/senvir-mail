@@ -1,119 +1,27 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, selectClass } from "@/components/form";
+import { KeyFields, useKeyField } from "@/components/cf-key";
+import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
+import { Disclosure, ErrorText, linkClass, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ApiError, errorCode, fallbackErrorKey } from "@/lib/api";
-import {
-  type DomainPurpose,
-  type UnknownPolicy,
-  useCreateDomain,
-  useDeleteDomain,
-  useDomains,
-  useUpdateDomain,
-} from "@/lib/queries";
+import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
+import { ApiError, fallbackErrorKey } from "@/lib/api";
+import { type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { DOMAIN_NAME } from "../../shared/rules";
-
-const PURPOSES = ["long", "anon", "both"] as const;
-const PURPOSE_LABEL = {
-  long: "settings.purposeLong",
-  anon: "settings.purposeAnon",
-  both: "settings.purposeBoth",
-} as const;
 
 /** 域名列表里"没建过的地址怎么处理"那一格的宽度 */
 const UNKNOWN_WIDTH = "min-w-0 flex-1 basis-52 md:w-52 md:flex-none";
 
-function PurposeSelect({
-  value,
-  label,
-  onChange,
-  className,
-}: {
-  value: DomainPurpose;
-  label: string;
-  onChange: (value: DomainPurpose) => void;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value as DomainPurpose)}
-      className={cn(selectClass, className)}
-    >
-      {PURPOSES.map((purpose) => (
-        <option key={purpose} value={purpose}>
-          {t(PURPOSE_LABEL[purpose])}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-/**
- * 把域名的来信接到这个程序上的手动步骤。
- * 引导页（第五步）自动配置失败时，也用这一段当后备。
- */
-export function ManualRoutingSteps() {
-  const { t } = useTranslation();
-  return (
-    <details className="group rounded-md border bg-card px-3 py-2 text-sm">
-      <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        {t("settings.manualTitle")}
-      </summary>
-      <div className="grid gap-2 pt-3 pb-1 text-foreground-2">
-        <p>{t("settings.manualIntro")}</p>
-        <ol className="grid list-decimal gap-1.5 pl-5">
-          <li>{t("settings.manualStep1")}</li>
-          <li>{t("settings.manualStep2")}</li>
-          <li>{t("settings.manualStep3")}</li>
-        </ol>
-        <p className="text-muted-foreground text-xs">{t("settings.manualWarning")}</p>
-      </div>
-    </details>
-  );
-}
-
-/** 设置里的"域名"分区：列出已有域名（改用途、移除），下面是添加域名的表单和手动接入步骤。 */
+/** 设置里的"域名"分区：列出已有域名（改用途、移除），下面是添加域名（自动配置，或者改为手动）。 */
 export function DomainSettings() {
   const { t } = useTranslation();
   const domains = useDomains();
-  const create = useCreateDomain();
   const update = useUpdateDomain();
   const remove = useDeleteDomain();
-  const [name, setName] = useState("");
-  const [purpose, setPurpose] = useState<DomainPurpose>("long");
-  const [addError, setAddError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
   const generic = (cause: unknown) => t(fallbackErrorKey(cause));
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const value = name.trim().toLowerCase().replace(/^@/, "");
-    if (!DOMAIN_NAME.test(value)) return setAddError(t("settings.domainInvalid"));
-    setAddError(null);
-    create.mutate(
-      { name: value, purpose },
-      {
-        onSuccess: () => setName(""),
-        onError: (cause) => {
-          const code = errorCode(cause);
-          setAddError(
-            code === "domain_exists"
-              ? t("settings.domainExists")
-              : code === "invalid_input"
-                ? t("settings.domainInvalid")
-                : generic(cause),
-          );
-        },
-      },
-    );
-  };
 
   return (
     <div className="mt-4 grid gap-4">
@@ -190,33 +98,96 @@ export function DomainSettings() {
       )}
       <ErrorText>{listError}</ErrorText>
 
-      <form onSubmit={submit} className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={t("settings.domainPlaceholder")}
-            aria-label={t("settings.domainName")}
-            aria-invalid={addError ? true : undefined}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            className="meta-text min-w-0 flex-1 basis-48 bg-card"
-          />
-          <PurposeSelect
-            value={purpose}
-            label={t("settings.purpose")}
-            onChange={setPurpose}
-            className="w-36 shrink-0"
-          />
-          <Button type="submit" disabled={create.isPending || !name.trim()}>
-            {t("settings.addDomain")}
-          </Button>
-        </div>
-        <ErrorText>{addError}</ErrorText>
-      </form>
-
-      <ManualRoutingSteps />
+      <AddDomain />
     </div>
+  );
+}
+
+/**
+ * 添加域名。默认和首次引导一样自动配置：确认密钥 → 选域名 → 一个一个配好。
+ * 不想用密钥、或者要加的是子域名，可以改为手动添加（只登记域名，收信照步骤自己去 Cloudflare 配）。
+ */
+function AddDomain() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [jobs, setJobs] = useState<ZoneJob[] | null>(null);
+  /** 密钥确认过、进到了"选域名" */
+  const [picking, setPicking] = useState(false);
+  const field = useKeyField();
+  // 密钥中途失效（过期、被拒绝）就退回到确认密钥
+  const ready = field.mode === "ready";
+  const picker = useZonePicker(open && !manual && picking && ready);
+
+  const reset = () => {
+    setJobs(null);
+    setPicking(false);
+  };
+
+  const confirmKey = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await field.ensure()) setPicking(true);
+  };
+
+  return (
+    <Disclosure
+      title={t("settings.addDomain")}
+      open={open}
+      onToggle={(next) => {
+        setOpen(next);
+        if (!next) reset();
+      }}
+    >
+      {manual ? (
+        <>
+          <p className="text-foreground-2">{t("zones.manualIntro")}</p>
+          <ManualDomainForm />
+          <ManualRoutingSteps />
+          <button type="button" onClick={() => setManual(false)} className={cn(linkClass, "justify-self-start")}>
+            {t("zones.backToAuto")}
+          </button>
+        </>
+      ) : jobs && ready ? (
+        <ZoneRun
+          jobs={jobs}
+          onNeedKey={reset}
+          footer={(settled) => (
+            <div>
+              <Button type="button" disabled={!settled} onClick={() => reset()}>
+                {t("zones.finish")}
+              </Button>
+            </div>
+          )}
+        />
+      ) : picking && ready ? (
+        <>
+          <p className="text-foreground-2">{t("zones.pickIntro")}</p>
+          <ZoneTable picker={picker} />
+          <PurposeExplain />
+          <p className="text-muted-foreground text-xs">{t("zones.existingMailWarning")}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button type="button" disabled={picker.jobs.length === 0} onClick={() => setJobs(picker.jobs)}>
+              {t("zones.configure")}
+            </Button>
+            <button type="button" onClick={() => setManual(true)} className={linkClass}>
+              {t("zones.toManual")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <form onSubmit={(event) => void confirmKey(event)} className="grid gap-3">
+          <p className="text-foreground-2">{t("zones.autoIntro")}</p>
+          <KeyFields field={field} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button type="submit" disabled={field.pending || field.mode === "loading"}>
+              {ready ? t("zones.choose") : t("zones.checkAndChoose")}
+            </Button>
+            <button type="button" onClick={() => setManual(true)} className={linkClass}>
+              {t("zones.toManual")}
+            </button>
+          </div>
+        </form>
+      )}
+    </Disclosure>
   );
 }

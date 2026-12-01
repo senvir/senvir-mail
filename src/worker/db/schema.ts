@@ -29,6 +29,21 @@ export const domains = sqliteTable("domains", {
     .$defaultFn(() => new Date()),
 });
 
+/**
+ * 转发目标：长期邮箱可以把来信转发到这里的邮箱。
+ * 目标要先在 Cloudflare 那边通过验证邮件（平台规定只能转给验证过的地址），这里记着它验证过没有。
+ */
+export const forwardTargets = sqliteTable("forward_targets", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 小写的邮箱地址 */
+  email: text("email").notNull().unique(),
+  /** 在 Cloudflare 那边通过验证的时间；还没验证是 null */
+  verifiedAt: integer("verified_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 /** 地址的类型：长期邮箱 / 匿名地址 / 未认领（没建过、但域名设成了"收进未认领"）。 */
 export const ADDRESS_KINDS = ["long", "anon", "unclaimed"] as const;
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
@@ -51,6 +66,10 @@ export const addresses = sqliteTable(
     ownerAdmin: integer("owner_admin", { mode: "boolean" }).notNull().default(false),
     /** 匿名地址：访客生成的，记在那台设备的"钥匙"下。这里只存钥匙的 SHA-256，拿到数据库也冒充不了 */
     ownerKeyHash: text("owner_key_hash"),
+    /** 长期邮箱：来信转发到哪个目标；不转发是 null。目标被移除时自动变回不转发 */
+    forwardTargetId: integer("forward_target_id").references(() => forwardTargets.id, { onDelete: "set null" }),
+    /** 长期邮箱：转发后站内还留不留一份。不留的话信只转走、不进收件箱 */
+    forwardKeep: integer("forward_keep", { mode: "boolean" }).notNull().default(true),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),

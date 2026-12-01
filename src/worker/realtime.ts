@@ -4,6 +4,7 @@ import { getDb } from "./db";
 import { messages } from "./db/schema";
 import { parseMail } from "./mail/parse";
 import { hashPassword, type PasswordRecord, verifyPassword } from "./password";
+import { lockSecret, type SecretBox, unlockSecret } from "./secretbox";
 
 export interface IngestMeta {
   addressId: number;
@@ -129,6 +130,15 @@ export class RealtimeHub extends DurableObject<Env> {
 
   verifyPassword(password: string, record: PasswordRecord): Promise<boolean> {
     return verifyPassword(password, record);
+  }
+
+  /** 用管理员密码给 Cloudflare 密钥加锁 / 开锁。和算密码哈希一样费 CPU，所以也放在这里做 */
+  lockSecret(password: string, plain: string): Promise<SecretBox> {
+    return lockSecret(password, plain);
+  }
+
+  unlockSecret(password: string, box: SecretBox): Promise<string | null> {
+    return unlockSecret(password, box);
   }
 }
 

@@ -3,9 +3,17 @@ import { env, exports } from "cloudflare:workers";
 /** 每个测试开始前清空业务数据（不动迁移记录），测试之间互不影响 */
 export async function clearData(): Promise<void> {
   await env.DB.batch(
-    ["messages", "addresses", "domains", "used_addresses", "anon_rate", "sessions", "login_throttle", "settings"].map(
-      (table) => env.DB.prepare(`DELETE FROM ${table}`),
-    ),
+    [
+      "messages",
+      "addresses",
+      "forward_targets",
+      "domains",
+      "used_addresses",
+      "anon_rate",
+      "sessions",
+      "login_throttle",
+      "settings",
+    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
 }
 
@@ -20,14 +28,22 @@ export const ORIGIN = "https://mail.test";
 
 /** 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头（比如匿名页的设备钥匙） */
 export function client(ip = "203.0.113.1", headers: Record<string, string> = {}): Client {
-  let cookie = "";
+  const jar = new Map<string, string>();
   const call = async (path: string, init: RequestInit = {}) => {
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
     const res = await exports.default.fetch(`${ORIGIN}/api${path}`, {
       ...init,
       headers: { ...headers, ...init.headers, "cf-connecting-ip": ip, ...(cookie ? { cookie } : {}) },
     });
-    const set = res.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0] ?? "";
+    for (const set of res.headers.getSetCookie()) {
+      const [pair = "", ...attrs] = set.split(";");
+      const at = pair.indexOf("=");
+      const name = pair.slice(0, at);
+      const value = pair.slice(at + 1);
+      // 服务端删 cookie 的写法：值留空，或者 Max-Age=0
+      if (value === "" || attrs.some((attr) => /^\s*max-age=0$/i.test(attr))) jar.delete(name);
+      else jar.set(name, value);
+    }
     return res;
   };
   return {
@@ -61,10 +77,11 @@ export async function seedMailbox(c: Client, localPart = "hello", domain = "exam
   return { domainId: created.id, mailboxId: mailbox.id, address: mailbox.address };
 }
 
-/** 模拟 Cloudflare 邮件路由交过来的一封信 */
-export function fakeEmail(to: string, raw: string, from = "sender@remote.test") {
+/** 模拟 Cloudflare 邮件路由交过来的一封信。forwardFails：让转发报错（比如目标没验证） */
+export function fakeEmail(to: string, raw: string, from = "sender@remote.test", opts: { forwardFails?: boolean } = {}) {
   const bytes = new TextEncoder().encode(raw);
   let rejected: string | null = null;
+  const forwarded: string[] = [];
   const message = {
     from,
     to,
@@ -74,10 +91,92 @@ export function fakeEmail(to: string, raw: string, from = "sender@remote.test") 
     setReject(reason: string) {
       rejected = reason;
     },
-    forward: async () => ({ messageId: "" }),
+    forward: async (rcptTo: string) => {
+      if (opts.forwardFails) throw new Error("destination address not verified");
+      forwarded.push(rcptTo);
+      return { messageId: "" };
+    },
     reply: async () => ({ messageId: "" }),
   } as unknown as ForwardableEmailMessage;
-  return { message, rejectedWith: () => rejected };
+  return { message, rejectedWith: () => rejected, forwardedTo: () => forwarded };
+}
+
+/** 假的 Cloudflare：测试里所有发往 api.cloudflare.com 的请求都由它来答（用 vi.spyOn 接到 fetch 上） */
+export interface FakeCloudflare {
+  /** 唯一有效的密钥；别的一律按"无效密钥"答 */
+  token: string;
+  zones: { id: string; name: string; status: string; account: { id: string; name: string } }[];
+  routing: Record<string, { enabled: boolean; status: string }>;
+  catchAll: Record<string, { enabled: boolean; actions: { type: string; value?: string[] }[] }>;
+  addresses: { id: string; email: string; verified: string | null }[];
+  /** 让某些请求报错：键是"方法 路径"（路径可以只写结尾），值是 [HTTP 状态码, Cloudflare 错误码, 原话] */
+  errors: Record<string, [status: number, code: number, message: string]>;
+  /** 收到过的请求："方法 路径" */
+  calls: string[];
+  handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+export const CF_ZONE = "0123456789abcdef0123456789abcdef";
+export const CF_ACCOUNT = "fedcba9876543210fedcba9876543210";
+export const CF_TOKEN_OK = "good-token-good-token-good-token-1234";
+
+export function fakeCloudflare(): FakeCloudflare {
+  const ok = (result: unknown) => Response.json({ success: true, errors: [], result, result_info: { total_pages: 1 } });
+  const fail = (status: number, code: number, message: string) =>
+    Response.json({ success: false, errors: [{ code, message }], result: null }, { status });
+  const cf: FakeCloudflare = {
+    token: CF_TOKEN_OK,
+    zones: [{ id: CF_ZONE, name: "example.com", status: "active", account: { id: CF_ACCOUNT, name: "Test" } }],
+    routing: {},
+    catchAll: {},
+    addresses: [],
+    errors: {},
+    calls: [],
+    async handle(input, init) {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname !== "api.cloudflare.com") throw new Error(`unexpected fetch: ${url.href}`);
+      const method = init?.method ?? "GET";
+      const path = url.pathname.replace("/client/v4", "");
+      const call = `${method} ${path}`;
+      cf.calls.push(call);
+      const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
+      if (auth !== `Bearer ${cf.token}`) return fail(403, 9109, "Invalid access token");
+      const error = Object.entries(cf.errors).find(([rule]) => {
+        const [ruleMethod = "", rulePath = ""] = rule.split(" ");
+        return ruleMethod === method && path.endsWith(rulePath);
+      });
+      if (error) return fail(...error[1]);
+
+      const zone = /^\/zones\/([0-9a-f]{32})(\/.*)?$/.exec(path);
+      if (path === "/zones") return ok(cf.zones);
+      if (zone) {
+        const [, id = "", rest = ""] = zone;
+        const found = cf.zones.find((item) => item.id === id);
+        if (!found) return fail(404, 1001, "Invalid zone identifier");
+        if (rest === "") return ok(found);
+        if (rest === "/email/routing") return ok(cf.routing[id] ?? { enabled: false, status: "unconfigured" });
+        if (rest === "/email/routing/dns" && method === "POST") {
+          cf.routing[id] = { enabled: true, status: "ready" };
+          return ok(cf.routing[id]);
+        }
+        if (rest === "/email/routing/rules/catch_all") {
+          if (method === "PUT") cf.catchAll[id] = JSON.parse(String(init?.body));
+          return ok(cf.catchAll[id] ?? { enabled: false, actions: [{ type: "drop" }] });
+        }
+      }
+      if (path === `/accounts/${CF_ACCOUNT}/email/routing/addresses`) {
+        if (method === "POST") {
+          const { email } = JSON.parse(String(init?.body)) as { email: string };
+          const created = { id: `addr-${cf.addresses.length + 1}`, email, verified: null };
+          cf.addresses.push(created);
+          return ok(created);
+        }
+        return ok(cf.addresses);
+      }
+      return fail(404, 7003, `No route for ${call}`);
+    },
+  };
+  return cf;
 }
 
 /** 拼一封最简单的邮件原文 */

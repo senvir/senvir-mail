@@ -1,7 +1,14 @@
 import { eq } from "drizzle-orm";
 
 import type { Db } from "../db";
-import { addresses, type DomainPurpose, domains, type UnknownPolicy, usedAddresses } from "../db/schema";
+import {
+  addresses,
+  type DomainPurpose,
+  domains,
+  forwardTargets,
+  type UnknownPolicy,
+  usedAddresses,
+} from "../db/schema";
 
 export type RecipientDecision =
   | {
@@ -10,6 +17,8 @@ export type RecipientDecision =
       address: string;
       /** 访客生成的匿名地址才有：实时推送靠它找到该通知哪台设备 */
       ownerKeyHash: string | null;
+      /** 长期邮箱设了转发、而且目标已通过验证时才有：转到哪、站内还留不留 */
+      forward: { to: string; keep: boolean } | null;
     }
   /** reason 会出现在发件人收到的退信里，所以用英文、说人话 */
   | { accept: false; reason: string };
@@ -39,17 +48,25 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
       kind: addresses.kind,
       paused: addresses.paused,
       ownerKeyHash: addresses.ownerKeyHash,
+      forwardKeep: addresses.forwardKeep,
+      forwardTo: forwardTargets.email,
+      forwardVerifiedAt: forwardTargets.verifiedAt,
       purpose: domains.purpose,
       unknownPolicy: domains.unknownPolicy,
     })
     .from(addresses)
     .innerJoin(domains, eq(domains.id, addresses.domainId))
+    .leftJoin(forwardTargets, eq(forwardTargets.id, addresses.forwardTargetId))
     .where(eq(addresses.address, address))
     .get();
   if (row) {
     if (row.paused) return { accept: false, reason: REJECT_PAUSED };
     if (row.kind === "unclaimed" && !collectsUnknown(row)) return reject;
-    return { accept: true, addressId: row.id, address, ownerKeyHash: row.ownerKeyHash };
+    const forward =
+      row.kind === "long" && row.forwardTo && row.forwardVerifiedAt
+        ? { to: row.forwardTo, keep: row.forwardKeep }
+        : null;
+    return { accept: true, addressId: row.id, address, ownerKeyHash: row.ownerKeyHash, forward };
   }
 
   const at = address.lastIndexOf("@");
@@ -73,5 +90,5 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
       .returning({ id: addresses.id })
       .get()) ?? (await db.select({ id: addresses.id }).from(addresses).where(eq(addresses.address, address)).get());
   if (!created) return reject;
-  return { accept: true, addressId: created.id, address, ownerKeyHash: null };
+  return { accept: true, addressId: created.id, address, ownerKeyHash: null, forward: null };
 }

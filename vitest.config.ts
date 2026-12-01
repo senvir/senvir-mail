@@ -12,6 +12,8 @@ export default defineConfig(async () => {
         miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
       }),
     ],
+    // 正式构建时这个名字从 wrangler 配置里读（见 vite.config.ts）；测试里用一个固定的假名字
+    define: { __WORKER_NAME__: JSON.stringify("test-worker") },
     test: {
       include: ["src/worker/**/*.test.ts"],
       setupFiles: ["./src/worker/test/apply-migrations.ts"],
