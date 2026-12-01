@@ -11,8 +11,8 @@
 import { eq } from "drizzle-orm";
 
 import { SETUP_CHECK_LOCAL, SETUP_STEPS } from "../shared/rules";
-import { type Db, deleteSettings, getSetting, setSetting } from "./db";
-import { domains, settings } from "./db/schema";
+import { type Db, deleteSettings, getSetting, setSetting, setSettingIfUnset } from "./db";
+import { domains } from "./db/schema";
 
 export const SETUP_KEY = "setup";
 const TEST_MAIL_KEY = "setup.testMail";
@@ -41,10 +41,7 @@ export async function saveSetup(db: Db, state: SetupState): Promise<void> {
 
 /** 全新部署设好密码后，开始记引导进度。已经有记录（比如是重置后重新设密码）就不动它 */
 export async function beginSetup(db: Db): Promise<void> {
-  await db
-    .insert(settings)
-    .values({ key: SETUP_KEY, value: JSON.stringify({ step: 2, done: false } satisfies SetupState) })
-    .onConflictDoNothing();
+  await setSettingIfUnset(db, SETUP_KEY, { step: 2, done: false } satisfies SetupState);
 }
 
 export function getTestMail(db: Db): Promise<TestMail | null> {

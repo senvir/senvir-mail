@@ -56,6 +56,13 @@ export const ANON_KEY = /^[A-Za-z0-9_-]{22,64}$/;
 /** 一台设备最多带几把钥匙（自己的一把，加上从找回链接带进来的） */
 export const ANON_KEYS_MAX = 8;
 
+/** 从一串候选里挑出格式对的设备钥匙，去重，最多留 ANON_KEYS_MAX 把（排在前面的优先） */
+export const cleanAnonKeys = (list: readonly unknown[]): string[] =>
+  [...new Set(list.filter((key): key is string => typeof key === "string" && ANON_KEY.test(key)))].slice(
+    0,
+    ANON_KEYS_MAX,
+  );
+
 /** 首次引导一共几步 */
 export const SETUP_STEPS = 7;
 

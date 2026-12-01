@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, Mail, MailOpen, RefreshCw, Search, SearchX, Star, Trash2, X } from "lucide-react";
+import { ArchiveRestore, Mail, MailOpen, RefreshCw, SearchX, Star, Trash2, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,9 +8,8 @@ import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
 import { MailRow } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
-import { EmptyState } from "@/components/page";
+import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { isDesktop, useDebounced } from "@/lib/hooks";
 import {
   keys,
@@ -149,18 +148,13 @@ export function MailView({
             </>
           ) : (
             <>
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t("inbox.searchPlaceholder")}
-                  aria-label={t("inbox.searchLabel")}
-                  title={t("inbox.searchLabel")}
-                  className="h-8 bg-card pr-2 pl-8 shadow-none md:text-[13px]"
-                />
-              </div>
+              <SearchField
+                value={query}
+                onChange={setQuery}
+                placeholder={t("inbox.searchPlaceholder")}
+                label={t("inbox.searchLabel")}
+                title={t("inbox.searchLabel")}
+              />
               {inTrash ? null : (
                 // biome-ignore lint/a11y/useSemanticElements: 这是一组互斥的筛选按钮，不是表单分组
                 <div
@@ -188,12 +182,7 @@ export function MailView({
         {list.isPending ? (
           <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
         ) : list.isError ? (
-          <div className="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground text-sm">
-            <p>{t("inbox.loadFailed")}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
-              {t("common.retry")}
-            </Button>
-          </div>
+          <LoadFailed text={t("inbox.loadFailed")} onRetry={() => void list.refetch()} />
         ) : items.length === 0 ? (
           <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
             {q || filter !== "all" ? (

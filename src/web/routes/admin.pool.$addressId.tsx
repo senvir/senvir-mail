@@ -1,15 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpFromLine, Inbox, MailX, Trash2 } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
+import { ArrowUpFromLine, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AddressHeading } from "@/components/address-heading";
+import { AddressMailPage } from "@/components/address-mail-page";
 import { IconAction } from "@/components/icon-action";
-import { MailView } from "@/components/mail/mail-view";
-import { EmptyState } from "@/components/page";
 import { DeletePoolDialog, PromoteDialog } from "@/components/pool-dialogs";
-import { Button } from "@/components/ui/button";
-import { ApiError, fallbackErrorKey } from "@/lib/api";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { usePoolAddress } from "@/lib/queries";
 
@@ -24,57 +20,32 @@ function PoolAddressPage() {
   const { addressId } = Route.useParams();
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const id = Number(addressId);
-  const address = usePoolAddress(id);
+  const address = usePoolAddress(Number(addressId));
+  const target = address.data ?? null;
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  if (!address.data) {
-    const missing = address.error instanceof ApiError && address.error.status === 404;
-    return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        {missing ? (
-          <EmptyState icon={MailX} title={t("pool.notFoundTitle")} body={t("pool.notFoundBody")}>
-            <Button asChild variant="outline">
-              <Link to="/admin/pool">{t("pool.back")}</Link>
-            </Button>
-          </EmptyState>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {address.isError ? t(fallbackErrorKey(address.error)) : t("common.loading")}
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  const target = address.data;
   return (
     <>
-      <MailView
-        key={target.id}
-        scope={{ kind: "mailbox", id: target.id }}
-        selectedId={mail ?? null}
+      <AddressMailPage
+        address={address}
+        mailId={mail ?? null}
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
-        title={
-          <AddressHeading
-            address={target.address}
-            back="/admin/pool"
-            backLabel={t("pool.back")}
-            note={t("pool.detailNote")}
-          />
-        }
+        back="/admin/pool"
+        backLabel={t("pool.back")}
+        note={t("pool.detailNote")}
+        notFoundTitle={t("pool.notFoundTitle")}
+        notFoundBody={t("pool.notFoundBody")}
         actions={
           <>
             <IconAction icon={ArrowUpFromLine} label={t("pool.promote")} onClick={() => setPromoteOpen(true)} />
             <IconAction icon={Trash2} label={t("pool.delete")} onClick={() => setDeleteOpen(true)} />
           </>
         }
-        empty={<EmptyState icon={Inbox} title={t("inbox.emptyTitle")} body={t("inbox.emptyMailboxBody")} />}
       />
       <PromoteDialog target={target} open={promoteOpen} onOpenChange={setPromoteOpen} />
       <DeletePoolDialog
-        targets={[target]}
+        targets={target ? [target] : []}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDeleted={() => void navigate({ to: "/admin/pool" })}

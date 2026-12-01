@@ -6,12 +6,12 @@ import { MEMO_MAX } from "../../shared/rules";
 import { addresses, messages } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
-import { contains, listColumns, searchNeedle, toListItem } from "./messages";
+import { contains, listColumns, mailOfKind, searchNeedle, toListItem } from "./messages";
 
 /** 一次最多列出多少个地址；再多就靠搜索 */
-export const UNCLAIMED_GROUPS_MAX = 50;
+const UNCLAIMED_GROUPS_MAX = 50;
 /** 每个地址下面直接露出最近几封，其余点进去看 */
-export const UNCLAIMED_PREVIEW = 3;
+const UNCLAIMED_PREVIEW = 3;
 
 const isUnclaimed = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "unclaimed"));
 
@@ -44,12 +44,7 @@ export const unclaimedRoutes = new Hono<AppEnv>()
       db
         .select({ n: count() })
         .from(messages)
-        .where(
-          and(
-            isNull(messages.deletedAt),
-            inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(all)),
-          ),
-        ),
+        .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
     ]);
 
     // 每个地址最近的几封：按地址一个个去取它最新的那几行，不会把这些地址的邮件全读一遍

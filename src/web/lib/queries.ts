@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { anonKeys } from "@/lib/anon";
 import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { POOL_DELETE_MAX } from "../../shared/rules";
@@ -156,19 +157,13 @@ export function useUnclaimedAddress(id: number) {
   return useQuery({ queryKey: keys.unclaimedAddress(id), queryFn: () => fetchUnclaimedAddress(id) });
 }
 
-/** 来了新邮件（或者实时连接断过又连上）之后，后台要重新拉的那几样 */
-export function refreshAfterMail(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.mailboxes, keys.counts, keys.pool, keys.unclaimed]) {
-    void qc.invalidateQueries({ queryKey });
-  }
-}
-
 /**
- * 匿名池、未认领里的地址变了（删除、转正、认领）之后要重新拉的。
+ * 把邮箱、邮件列表、匿名池、未认领和各处的数字都重新拉一遍。两种时候用：
+ * 来了新邮件（或者实时连接断过又连上）；匿名池、未认领里的地址变了（删除、转正、认领）。
  * 等邮箱列表拉回来才算完：转正、认领之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
-function refreshAddresses(qc: QueryClient) {
-  for (const queryKey of [keys.pool, keys.unclaimed, keys.counts, keys.lists]) {
+export function refreshMailData(qc: QueryClient) {
+  for (const queryKey of [keys.lists, keys.counts, keys.pool, keys.unclaimed]) {
     void qc.invalidateQueries({ queryKey });
   }
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
@@ -188,7 +183,7 @@ export function usePromoteAddress() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => call(api.pool[":id"].promote.$post({ param: { id: String(id) } })),
-    onSuccess: () => refreshAddresses(qc),
+    onSuccess: () => refreshMailData(qc),
   });
 }
 
@@ -201,7 +196,7 @@ export function useDeletePoolAddresses() {
         await call(api.pool.delete.$post({ json: { ids: ids.slice(i, i + POOL_DELETE_MAX) } }));
       }
     },
-    onSettled: () => refreshAddresses(qc),
+    onSettled: () => refreshMailData(qc),
   });
 }
 
@@ -211,7 +206,7 @@ export function useClaimAddress() {
   return useMutation({
     mutationFn: ({ id, memo }: { id: number; memo: string }) =>
       call(api.unclaimed[":id"].claim.$post({ param: { id: String(id) }, json: { memo } })),
-    onSuccess: () => refreshAddresses(qc),
+    onSuccess: () => refreshMailData(qc),
   });
 }
 
@@ -219,7 +214,7 @@ export function useDeleteUnclaimed() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => call(api.unclaimed[":id"].$delete({ param: { id: String(id) } })),
-    onSuccess: () => refreshAddresses(qc),
+    onSuccess: () => refreshMailData(qc),
   });
 }
 
@@ -382,7 +377,7 @@ export function useUpdateSettings() {
     onSuccess: (saved) => {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
       // 匿名页的口令、域名、人机验证可能变了
-      void qc.invalidateQueries({ queryKey: ["anon"] });
+      void qc.invalidateQueries({ queryKey: anonKeys.all });
     },
     onError: () => qc.invalidateQueries({ queryKey: keys.settings }),
   });
@@ -393,7 +388,7 @@ export function useUpdateSettings() {
  * 匿名页那边"我现在算谁"也跟着变了（登录后不用口令），一起作废。
  */
 function refreshIdentity(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: ["anon"] });
+  void qc.invalidateQueries({ queryKey: anonKeys.all });
   return qc.invalidateQueries({ queryKey: keys.auth });
 }
 
@@ -504,15 +499,11 @@ export function useFinishSetup() {
  * 要么刚粘贴过一把，要么用管理员密码解开了保存的那把（10 分钟内有效）。
  */
 
-/** 这个报错是不是在说"密钥得重新来一遍"（过期了、没有、或者 Cloudflare 不认了） */
+/**
+ * 这个报错是不是在说"密钥得重新来一遍"（过期了、没有、或者 Cloudflare 不认了）。
+ * 哪个接口报了它，都会重新问一遍密钥的状态（在 main.tsx 里统一做），页面上就会再出现输密码或粘贴密钥的地方。
+ */
 export const needsKey = (cause: unknown) => ["key_required", "bad_token"].includes(errorCode(cause));
-
-/** 用到密钥的操作报了"密钥得重新来"时，重新问一遍密钥的状态，页面上就会再出现输密码或粘贴密钥的地方 */
-function recheckKeyOnError(qc: QueryClient) {
-  return (cause: unknown) => {
-    if (needsKey(cause)) void qc.invalidateQueries({ queryKey: keys.cfKey });
-  };
-}
 
 /** 设置里"Cloudflare 密钥"一栏：有没有保存、结尾 4 位、现在是不是解开着。原文永远拿不到 */
 export function useCfKey() {
@@ -535,7 +526,6 @@ export function useUnlockCfKey() {
   return useMutation({
     mutationFn: (password: string) => call(api.cloudflare.key.unlock.$post({ json: { password } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.cloudflare }),
-    onError: recheckKeyOnError(qc),
   });
 }
 
@@ -562,7 +552,6 @@ export function useConfigureZone() {
       void qc.invalidateQueries({ queryKey: keys.cfZones });
       return qc.invalidateQueries({ queryKey: keys.domains });
     },
-    onError: recheckKeyOnError(qc),
   });
 }
 
@@ -577,7 +566,6 @@ export function useAddForwardTarget() {
   return useMutation({
     mutationFn: async (email: string) => (await call(api["forward-targets"].$post({ json: { email } }))).target,
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.forwardTargets }),
-    onError: recheckKeyOnError(qc),
   });
 }
 
@@ -587,7 +575,6 @@ export function useCheckForwardTarget() {
   return useMutation({
     mutationFn: (id: number) => call(api["forward-targets"][":id"].check.$post({ param: { id: String(id) } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.forwardTargets }),
-    onError: recheckKeyOnError(qc),
   });
 }
 

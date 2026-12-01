@@ -1,11 +1,12 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText } from "@/components/form";
+import { ErrorText, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { recoveredKeys, useUnlock } from "@/lib/anon";
-import { ApiError, fallbackErrorKey } from "@/lib/api";
+import { fallbackErrorKey } from "@/lib/api";
+import { passwordErrorText } from "@/lib/errors";
 import { PASSPHRASE_MAX } from "../../../shared/rules";
 
 /**
@@ -18,7 +19,6 @@ export function AnonGate() {
   const unlock = useUnlock();
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const inputId = useId();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -27,16 +27,10 @@ export function AnonGate() {
     setError(null);
     unlock.mutate(value, {
       onError: (cause) => {
-        if (cause instanceof ApiError && cause.code === "wrong_passphrase") {
-          setPassphrase("");
-          return setError(t("anon.wrongPassphrase", { count: Number(cause.data.remaining) || 0 }));
-        }
-        if (cause instanceof ApiError && cause.code === "locked") {
-          setPassphrase("");
-          const minutes = Math.max(1, Math.ceil((Number(cause.data.retryAfter) || 0) / 60));
-          return setError(t("auth.locked", { minutes }));
-        }
-        setError(t(fallbackErrorKey(cause)));
+        // 口令不对、或者被暂时挡住了：把输入框清空，方便重打；别的错（比如没连上）留着，不用再打一遍
+        const text = passwordErrorText(t, cause);
+        if (text) setPassphrase("");
+        setError(text ?? t(fallbackErrorKey(cause)));
       },
     });
   };
@@ -53,23 +47,22 @@ export function AnonGate() {
             {t("anon.gateRecovered")}
           </p>
         ) : null}
-        <div className="grid gap-1.5">
-          <label htmlFor={inputId} className="font-medium text-sm">
-            {t("anon.passphrase")}
-          </label>
-          <Input
-            id={inputId}
-            value={passphrase}
-            maxLength={PASSPHRASE_MAX}
-            onChange={(event) => setPassphrase(event.target.value)}
-            autoFocus
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            aria-invalid={error ? true : undefined}
-            className="bg-card"
-          />
-        </div>
+        <Field label={t("anon.passphrase")}>
+          {(id) => (
+            <Input
+              id={id}
+              value={passphrase}
+              maxLength={PASSPHRASE_MAX}
+              onChange={(event) => setPassphrase(event.target.value)}
+              autoFocus
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={error ? true : undefined}
+              className="bg-card"
+            />
+          )}
+        </Field>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={unlock.isPending || !passphrase.trim()}>
           {t("anon.enter")}

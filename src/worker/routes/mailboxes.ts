@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -6,6 +6,7 @@ import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses } from "../anon";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
+import { mailOfKind } from "./messages";
 
 const memo = z.string().trim().max(MEMO_MAX);
 
@@ -56,15 +57,7 @@ export const mailboxRoutes = new Hono<AppEnv>()
       db
         .select({ n: count() })
         .from(messages)
-        .where(
-          and(
-            isNull(messages.deletedAt),
-            inArray(
-              messages.addressId,
-              db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, "unclaimed")),
-            ),
-          ),
-        ),
+        .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
     ]);
     return c.json({ pool: pool[0]?.n ?? 0, unclaimed: unclaimed[0]?.n ?? 0 });
   })

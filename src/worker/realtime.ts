@@ -1,12 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 
+import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
 import { parseMail } from "./mail/parse";
 import { hashPassword, type PasswordRecord, verifyPassword } from "./password";
 import { lockSecret, type SecretBox, unlockSecret } from "./secretbox";
 
-export interface IngestMeta {
+interface IngestMeta {
   addressId: number;
   /** 收件地址（小写） */
   to: string;
@@ -17,18 +18,6 @@ export interface IngestMeta {
   ownerKeyHash: string | null;
 }
 
-/** 推给页面的消息：某个地址来了一封新邮件。只带编号，内容由页面自己再取（顺带过一遍权限） */
-export interface MailEvent {
-  type: "mail";
-  addressId: number;
-  id: number;
-}
-
-/** 页面和服务器约定的 WebSocket 子协议名。钥匙也是借这个头带上来的（见 routes/realtime.ts） */
-export const WS_PROTOCOL = "sm.v1";
-/** 收件箱页面只需要听，唯一会发的是心跳 */
-export const WS_PING = "ping";
-export const WS_PONG = "pong";
 /** 转给 Durable Object 时，用这个头告诉它这条连接要听哪些频道 */
 export const TAGS_HEADER = "x-sm-tags";
 /** 后台页面听的频道：所有地址的新邮件 */

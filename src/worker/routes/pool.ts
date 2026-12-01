@@ -10,7 +10,7 @@ import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, searchNeedle } from "./messages";
 
 /** 匿名池一页多少个地址 */
-export const POOL_PAGE_SIZE = 100;
+const POOL_PAGE_SIZE = 100;
 
 const poolColumns = {
   id: addresses.id,

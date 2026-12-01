@@ -1,15 +1,15 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { type MailEvent, WS_KEY_PREFIX, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
+
 /**
  * 实时推送的页面这一头：和服务器保持一条 WebSocket 连接，来新邮件时服务器推一条"某个地址来信了"。
  * 连接断了（网络抖动、电脑睡了一觉）会自己重连，间隔越来越长，最长一分钟；
  * 断着的这段时间，各个列表改成每 30 秒自己刷新一次（见 POLL_WHEN_OFFLINE_MS 用的地方），所以最多晚半分钟看到信。
  * 整个页面同一时间只有一条连接：后台一条，或者匿名页一条。
+ * 和服务器约定的那几样（子协议名、钥匙前缀、心跳的一问一答、消息的样子）在 shared/realtime.ts，两头用同一份。
  */
 
-/** 和服务器约定的子协议名；匿名页的设备钥匙也借这个头带上去（浏览器的 WebSocket 加不了别的头） */
-const PROTOCOL = "sm.v1";
-const KEY_PREFIX = "k.";
 /** 每隔这么久发一次心跳。隔太久的话，中间的网络设备会把"没动静"的连接悄悄掐掉 */
 const HEARTBEAT_MS = 30_000;
 /** 心跳发出去这么久没回音，就当连接已经死了 */
@@ -21,12 +21,6 @@ const EVENT_GAP_MS = 1_000;
 
 /** 连接断着的时候，列表多久自己刷新一次 */
 export const POLL_WHEN_OFFLINE_MS = 30_000;
-
-export interface MailEvent {
-  type: "mail";
-  addressId: number;
-  id: number;
-}
 
 let live = false;
 const listeners = new Set<() => void>();
@@ -133,7 +127,7 @@ export function useRealtime(
 
     const ping = (ws: WebSocket) => {
       if (ws.readyState !== WebSocket.OPEN) return;
-      ws.send("ping");
+      ws.send(WS_PING);
       window.clearTimeout(pongTimer);
       pongTimer = window.setTimeout(() => drop(ws), PONG_TIMEOUT_MS);
     };
@@ -144,8 +138,8 @@ export function useRealtime(
       let ws: WebSocket;
       try {
         ws = new WebSocket(`${scheme}://${window.location.host}/api/realtime`, [
-          PROTOCOL,
-          ...(keyList ? keyList.split(".").map((key) => KEY_PREFIX + key) : []),
+          WS_PROTOCOL,
+          ...(keyList ? keyList.split(".").map((key) => WS_KEY_PREFIX + key) : []),
         ]);
       } catch {
         return;
@@ -159,7 +153,7 @@ export function useRealtime(
         heartbeat = window.setInterval(() => ping(ws), HEARTBEAT_MS);
       };
       ws.onmessage = (message) => {
-        if (message.data === "pong") {
+        if (message.data === WS_PONG) {
           window.clearTimeout(pongTimer);
           return;
         }

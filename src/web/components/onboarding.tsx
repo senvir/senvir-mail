@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
-import { passwordErrorText } from "@/lib/errors";
+import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
 import {
   useAuthState,
   useCfKey,
@@ -26,7 +26,7 @@ import {
   useUpdateSettings,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { PASSPHRASE_MAX, PASSWORD_MIN, SETUP_CHECK_LOCAL, TOTP_CODE } from "../../shared/rules";
+import { PASSPHRASE_MAX, SETUP_CHECK_LOCAL, TOTP_CODE } from "../../shared/rules";
 
 const STEPS = [
   "onboarding.steps.password",
@@ -199,10 +199,8 @@ function PasswordStep({ onDone }: { onDone: (password: string) => void }) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!saved) {
-      if (password.length < PASSWORD_MIN) return setError(t("auth.passwordTooShort"));
-      if (password !== again) return setError(t("auth.passwordMismatch"));
-    }
+    const problem = saved ? null : newPasswordProblem(t, password, again);
+    if (problem) return setError(problem);
     // 展开了两步验证就当作要开：验证码没填好先别存密码，免得密码存了、两步验证却没开成
     if (totpOpen && !(secret.data && TOTP_CODE.test(code))) return setError(t("onboarding.totpCodeMissing"));
     setError(null);

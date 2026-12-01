@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import { CF_TOKEN, CF_ZONE_ID } from "../../shared/rules";
-import { clearLoginFailures, takeLoginAttempt, throttleKey } from "../auth";
 import { deleteSavedKey, getSavedKey, SETUP_UNLOCK_TTL_MS, saveKey, UNLOCK_TTL_MS } from "../cfkey";
 import {
   type CfCatchAll,
@@ -28,9 +27,9 @@ import {
   cloudflareFailed,
   confirmPassword,
   jsonBody,
-  passwordAttemptFailed,
   requireAuth,
   setActiveKey,
+  takeAttempt,
 } from "./common";
 
 /** 这个 Worker 自己的名字："任意前缀都收"的规则要指到它头上 */
@@ -96,13 +95,12 @@ export const cloudflareRoutes = new Hono<AppEnv>()
     const saved = await getSavedKey(db);
     if (!saved) return c.json({ error: "no_saved_key" as const }, 409);
     if (saved.invalid) return c.json({ error: "bad_token" as const }, 400);
-    const key = throttleKey(c.req.header("cf-connecting-ip"));
-    const attempt = await takeLoginAttempt(db, key);
-    if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
+    const attempt = await takeAttempt(c, db);
+    if (attempt.locked) return attempt.locked;
     // 锁是用管理员密码加的：解得开就说明密码对，不用另外再核对一遍
     const token = await hub(c.env).unlockSecret(c.req.valid("json").password, saved.box);
-    if (token === null) return passwordAttemptFailed(c, attempt, "wrong_password" as const);
-    await clearLoginFailures(db, key);
+    if (token === null) return attempt.failed("wrong_password");
+    await attempt.passed();
     await setActiveKey(c, token, true, await unlockTtl(db));
     return c.json({ ok: true });
   })

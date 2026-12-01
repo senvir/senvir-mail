@@ -3,10 +3,9 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
-import { COLUMN, MailArticle, PANE_PADDING } from "@/components/mail/reading-pane";
+import { COLUMN, MailArticle, MailLoadError, PANE_PADDING } from "@/components/mail/reading-pane";
 import { Button } from "@/components/ui/button";
 import { useAnonMessage } from "@/lib/anon";
-import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -58,18 +57,7 @@ export function AnonReading({
       {mail ? (
         <MailArticle key={mail.id} mail={mail} blockImages settingsLink={false} />
       ) : detail.isError ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
-          {detail.error instanceof ApiError && detail.error.status === 404 ? (
-            <p>{t("read.notFound")}</p>
-          ) : (
-            <>
-              <p>{t("read.loadFailed")}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void detail.refetch()}>
-                {t("common.retry")}
-              </Button>
-            </>
-          )}
-        </div>
+        <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
           {t("common.loading")}

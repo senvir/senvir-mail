@@ -9,12 +9,14 @@ import "./index.css";
 import "./theme";
 import { anonKeys } from "./lib/anon";
 import { ApiError } from "./lib/api";
-import { keys } from "./lib/queries";
+import { keys, needsKey } from "./lib/queries";
 import { routeTree } from "./routeTree.gen";
 
 /**
- * 登录过期、匿名页的口令失效（接口回 401）、或者管理员把匿名页关了（anon_closed）时，重新问一遍现在的状态：
- * 后台会自己换成登录页，匿名页会自己换成输口令的页面或"没有对外开放"。
+ * 接口说"你现在的身份不作数了"时，重新问一遍现在的状态，页面自己换成该显示的样子：
+ * - 登录过期、匿名页的口令失效（接口回 401）、或者管理员把匿名页关了（anon_closed）：
+ *   后台换成登录页，匿名页换成输口令的页面或"没有对外开放"；
+ * - Cloudflare 密钥过期或被拒绝了：用到密钥的地方回到输密码 / 粘贴密钥。
  */
 function onApiError(error: unknown) {
   if (!(error instanceof ApiError)) return;
@@ -22,6 +24,7 @@ function onApiError(error: unknown) {
   if (error.status === 401 || error.code === "anon_closed") {
     void queryClient.invalidateQueries({ queryKey: anonKeys.state });
   }
+  if (needsKey(error)) void queryClient.invalidateQueries({ queryKey: keys.cfKey });
 }
 
 const queryClient: QueryClient = new QueryClient({

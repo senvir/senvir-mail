@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Ghost, Search, Trash2, X } from "lucide-react";
+import { Ghost, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
-import { EmptyState, PageHeader } from "@/components/page";
+import { EmptyState, LoadFailed, PageHeader, SearchField } from "@/components/page";
 import { DeletePoolDialog, type PoolTarget, PromoteDialog } from "@/components/pool-dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,17 +82,13 @@ function PoolPage() {
           </>
         ) : (
           <>
-            <div className="relative min-w-0 flex-1 md:max-w-xs">
-              <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t("pool.searchPlaceholder")}
-                aria-label={t("pool.searchLabel")}
-                className="h-8 bg-card pr-2 pl-8 shadow-none md:text-[13px]"
-              />
-            </div>
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder={t("pool.searchPlaceholder")}
+              label={t("pool.searchLabel")}
+              className="md:max-w-xs"
+            />
             <span className="flex-1 max-md:hidden" />
             {total === undefined ? null : (
               <span className="mr-2 shrink-0 text-muted-foreground text-xs">{t("pool.count", { count: total })}</span>
@@ -104,12 +100,7 @@ function PoolPage() {
       {list.isPending ? (
         <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
       ) : list.isError ? (
-        <div className="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground text-sm">
-          <p>{t("pool.loadFailed")}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </div>
+        <LoadFailed text={t("pool.loadFailed")} onRetry={() => void list.refetch()} />
       ) : items.length === 0 ? (
         <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
           {q ? (

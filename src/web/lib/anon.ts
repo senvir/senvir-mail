@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 
 import { api, call } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
-import { ANON_KEY, ANON_KEYS_MAX } from "../../shared/rules";
+import { randomToken } from "../../shared/random";
+import { cleanAnonKeys } from "../../shared/rules";
 
 /**
  * 匿名页的数据层。
@@ -19,16 +20,13 @@ const CURRENT_STORAGE = "senvir-mail:anon-current";
 /** 找回链接里钥匙的写法：#k=钥匙1.钥匙2 */
 const HASH_PREFIX = "#k=";
 
-const cleanKeys = (list: readonly unknown[]): string[] =>
-  [...new Set(list.filter((key): key is string => typeof key === "string" && ANON_KEY.test(key)))].slice(
-    0,
-    ANON_KEYS_MAX,
-  );
+/** 设备钥匙是 16 字节的随机串（格式见 rules.ts 的 ANON_KEY） */
+const newKey = () => randomToken(16);
 
 function readKeys(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(KEYS_STORAGE) ?? "[]");
-    return Array.isArray(stored) ? cleanKeys(stored) : [];
+    return Array.isArray(stored) ? cleanAnonKeys(stored) : [];
   } catch {
     return [];
   }
@@ -46,14 +44,6 @@ function saveKeys(next: string[]) {
     // 存不进（比如浏览器禁用了本地存储）就只在这次打开期间有效
   }
   for (const listener of keyListeners) listener();
-}
-
-function newKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
 }
 
 /** 确保这台设备有自己的钥匙（没有就生成一把）。先看一眼本地存储：另一个标签页可能刚生成过 */
@@ -76,10 +66,10 @@ window.addEventListener("storage", (event) => {
  * 自己的钥匙永远排第一；总数有上限，超了就丢掉最早加进来的那些。
  */
 function importKeys(hash: string): number {
-  const incoming = cleanKeys(hash.slice(HASH_PREFIX.length).split(".")).filter((key) => !deviceKeys.includes(key));
+  const incoming = cleanAnonKeys(hash.slice(HASH_PREFIX.length).split(".")).filter((key) => !deviceKeys.includes(key));
   if (incoming.length === 0) return 0;
   const [own = newKey(), ...others] = deviceKeys;
-  saveKeys(cleanKeys([own, ...incoming, ...others]));
+  saveKeys(cleanAnonKeys([own, ...incoming, ...others]));
   return incoming.length;
 }
 

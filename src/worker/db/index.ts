@@ -9,6 +9,9 @@ export function getDb(env: Env) {
 
 export type Db = ReturnType<typeof getDb>;
 
+/** D1 一条语句最多 100 个参数：按编号批量操作时，一条语句最多带这么多个编号，多了分批 */
+export const IDS_PER_STATEMENT = 90;
+
 /** 读 settings 表里的一项（值存成 JSON）；没存过时用 fallback */
 export async function getSetting<T>(db: Db, key: string, fallback: T): Promise<T> {
   const row = await db
@@ -39,6 +42,27 @@ export function upsertSetting(db: Db, key: string, value: unknown) {
 
 export async function setSetting(db: Db, key: string, value: unknown): Promise<void> {
   await upsertSetting(db, key, value);
+}
+
+/** 存一项设置，但只在它还没有的时候存；已经有了就不动它，返回 false。两个请求同时来时，只有先到的那个存得进去 */
+export async function setSettingIfUnset(db: Db, key: string, value: unknown): Promise<boolean> {
+  const inserted = await db
+    .insert(schema.settings)
+    .values({ key, value: JSON.stringify(value) })
+    .onConflictDoNothing()
+    .returning({ key: schema.settings.key });
+  return inserted.length > 0;
+}
+
+/** 读一项设置；还没有就用 make() 造一个存进去，再读回来（两个请求同时来时，以先存进去的那个为准） */
+export async function getOrCreateSetting<T>(db: Db, key: string, make: () => T): Promise<T> {
+  const read = () => getSetting<T | null>(db, key, null);
+  const existing = await read();
+  if (existing !== null) return existing;
+  await setSettingIfUnset(db, key, make());
+  const stored = await read();
+  if (stored === null) throw new Error(`setting ${key} missing`);
+  return stored;
 }
 
 /** 删掉几项设置（之后读到的就是各自的默认值） */

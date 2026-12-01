@@ -1,9 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { ErrorText } from "@/components/form";
+import { ErrorText, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -58,7 +58,6 @@ function ClaimForm({ target, onClose }: { target: UnclaimedTarget; onClose: () =
   const claim = useClaimAddress();
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const memoId = useId();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -77,19 +76,18 @@ function ClaimForm({ target, onClose }: { target: UnclaimedTarget; onClose: () =
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={memoId} className="font-medium text-sm">
-          {t("mailbox.memoOptional")}
-        </label>
-        <Input
-          id={memoId}
-          value={memo}
-          onChange={(event) => setMemo(event.target.value)}
-          maxLength={MEMO_MAX}
-          autoComplete="off"
-          className="bg-card"
-        />
-      </div>
+      <Field label={t("mailbox.memoOptional")}>
+        {(id) => (
+          <Input
+            id={id}
+            value={memo}
+            onChange={(event) => setMemo(event.target.value)}
+            maxLength={MEMO_MAX}
+            autoComplete="off"
+            className="bg-card"
+          />
+        )}
+      </Field>
       <ErrorText>{error}</ErrorText>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>

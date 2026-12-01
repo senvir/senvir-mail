@@ -162,18 +162,7 @@ export function ReadingPane({
           <MailArticle key={mail.id} mail={mail} blockImages={settings.data?.blockRemoteImages ?? true} />
         </div>
       ) : detail.isError ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
-          {detail.error instanceof ApiError && detail.error.status === 404 ? (
-            <p>{t("read.notFound")}</p>
-          ) : (
-            <>
-              <p>{t("read.loadFailed")}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void detail.refetch()}>
-                {t("common.retry")}
-              </Button>
-            </>
-          )}
-        </div>
+        <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
           {t("common.loading")}
@@ -194,6 +183,25 @@ export function ReadingPane({
         }}
       />
     </>
+  );
+}
+
+/** 一封信没读出来（后台和匿名页共用）：信已经不在了就直说，别的情况给一个"重试" */
+export function MailLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
+      {error instanceof ApiError && error.status === 404 ? (
+        <p>{t("read.notFound")}</p>
+      ) : (
+        <>
+          <p>{t("read.loadFailed")}</p>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            {t("common.retry")}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 

@@ -2,17 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import { PASSWORD_MIN, TOTP_CODE } from "../../shared/rules";
-import {
-  checkSession,
-  clearLoginFailures,
-  createSession,
-  deleteSession,
-  getPasswordRecord,
-  PASSWORD_KEY,
-  savePasswordIfUnset,
-  takeLoginAttempt,
-  throttleKey,
-} from "../auth";
+import { createSession, deleteSession, getPasswordRecord, PASSWORD_KEY, savePasswordIfUnset } from "../auth";
 import { getSettings } from "../db";
 import type { PasswordRecord } from "../password";
 import { hub } from "../realtime";
@@ -24,11 +14,12 @@ import {
   clearActiveKey,
   clearSessionCookie,
   confirmPassword,
+  currentSession,
   jsonBody,
-  passwordAttemptFailed,
   requireAuth,
   sessionToken,
   setSessionCookie,
+  takeAttempt,
 } from "./common";
 
 /** 上限只是为了不让人拿超长字符串来耗 CPU */
@@ -48,7 +39,11 @@ export const authRoutes = new Hono<AppEnv>()
    */
   .get("/state", async (c) => {
     const db = c.var.db;
-    const stored = await getSettings(db, [PASSWORD_KEY, TOTP_KEY, SETUP_KEY, RESET_MARK_KEY]);
+    // 设置和登录状态互不相干，一起查
+    const [stored, session] = await Promise.all([
+      getSettings(db, [PASSWORD_KEY, TOTP_KEY, SETUP_KEY, RESET_MARK_KEY]),
+      currentSession(c, db),
+    ]);
     const record = (stored.get(PASSWORD_KEY) as PasswordRecord | undefined) ?? null;
     const totp = (stored.get(TOTP_KEY) as TotpRecord | undefined) ?? null;
     let setup = (stored.get(SETUP_KEY) as SetupState | undefined) ?? null;
@@ -59,10 +54,8 @@ export const authRoutes = new Hono<AppEnv>()
       await saveSetup(db, setup);
     }
 
-    const token = sessionToken(c);
-    const session = record && token ? await checkSession(db, token) : null;
-    if (token && session?.renewed) setSessionCookie(c, token, session.expiresAt);
-    const authed = session !== null;
+    // 没有密码就谈不上登录着
+    const authed = record !== null && session !== null;
     const onboarding = !setup ? 1 : !setup.done && authed ? setup.step : null;
     const reset = (await pendingReset(c.env, appliedResetMark(stored))) !== null;
     return c.json({ hasPassword: record !== null, authed, totp: totp !== null, onboarding, reset });
@@ -87,26 +80,23 @@ export const authRoutes = new Hono<AppEnv>()
   .post("/login", jsonBody(z.object({ password, code: code.optional() })), async (c) => {
     const db = c.var.db;
     const input = c.req.valid("json");
-    const key = throttleKey(c.req.header("cf-connecting-ip"));
     const record = await getPasswordRecord(db);
     if (!record) return c.json({ error: "not_set_up" as const }, 409);
 
     // 先领一次机会再核对：被限制期间直接拒绝，不去算哈希
-    const attempt = await takeLoginAttempt(db, key);
-    if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
+    const attempt = await takeAttempt(c, db);
+    if (attempt.locked) return attempt.locked;
 
-    if (!(await hub(c.env).verifyPassword(input.password, record))) {
-      return passwordAttemptFailed(c, attempt, "wrong_password" as const);
-    }
+    if (!(await hub(c.env).verifyPassword(input.password, record))) return attempt.failed("wrong_password");
     // 开了两步验证：密码对了还要验证码也对。验证码错（或没填）同样算一次失败，猜验证码和猜密码一样会被锁
     const totp = await getTotp(db);
     if (totp) {
       const counter = input.code ? checkTotpCode(totp.secret, input.code, totp.lastCounter) : null;
-      if (counter === null) return passwordAttemptFailed(c, attempt, "wrong_code" as const);
+      if (counter === null) return attempt.failed("wrong_code");
       await saveTotp(db, { ...totp, lastCounter: counter });
     }
 
-    await clearLoginFailures(db, key);
+    await attempt.passed();
     const session = await createSession(db);
     setSessionCookie(c, session.token, session.expiresAt);
     return c.json({ ok: true });
@@ -122,9 +112,9 @@ export const authRoutes = new Hono<AppEnv>()
     const mark = await pendingReset(c.env, appliedResetMark(await getSettings(db, [RESET_MARK_KEY])));
     if (!mark) return c.json({ error: "no_reset" as const }, 409);
 
-    const attempt = await takeLoginAttempt(db, throttleKey(c.req.header("cf-connecting-ip")));
-    if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
-    if (!(await matchesReset(mark, input.code))) return passwordAttemptFailed(c, attempt, "wrong_reset_code" as const);
+    const attempt = await takeAttempt(c, db);
+    if (attempt.locked) return attempt.locked;
+    if (!(await matchesReset(mark, input.code))) return attempt.failed("wrong_reset_code");
 
     // 重置会把所有登录状态和输错次数一起清掉，所以这里不用再单独清一次
     await applyReset(db, mark, await hub(c.env).hashPassword(input.password));

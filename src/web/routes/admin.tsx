@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DialogOverlay } from "@/components/ui/dialog";
 import { DESKTOP_QUERY } from "@/lib/hooks";
 import type { MailSearch } from "@/lib/mail-search";
-import { refreshAfterMail, useAuthState } from "@/lib/queries";
+import { refreshMailData, useAuthState } from "@/lib/queries";
 import { useRealtime } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +56,7 @@ function AdminLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // 后台开着就保持实时连接：来了新邮件，或者断线后重新连上，都把邮件列表和各处的数字重新拉一遍
-  const refresh = () => refreshAfterMail(queryClient);
+  const refresh = () => void refreshMailData(queryClient);
   useRealtime(true, [], { onMail: refresh, onResume: refresh });
 
   // 手机上正在读信时，读信区自己有"返回"那一排，顶上这条就让出来

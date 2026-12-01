@@ -1,4 +1,4 @@
-/** 几个小的密码学帮手：算摘要、签名、生成随机串。都用运行时自带的 Web Crypto。 */
+/** 几个小的密码学帮手：算摘要、签名、比较。都用运行时自带的 Web Crypto。（生成随机串在 shared/random.ts，页面也要用） */
 
 const encoder = new TextEncoder();
 
@@ -18,15 +18,6 @@ export async function hmacHex(secret: string, value: string): Promise<string> {
     "sign",
   ]);
   return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
-}
-
-/** 随机串（网址里能直接用的字符），默认 32 字节 */
-export function randomToken(bytes = 32): string {
-  const data = crypto.getRandomValues(new Uint8Array(bytes));
-  return btoa(String.fromCharCode(...data))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
 }
 
 /**

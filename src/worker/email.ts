@@ -1,4 +1,3 @@
-import { SETUP_CHECK_LOCAL } from "../shared/rules";
 import { getDb } from "./db";
 import { resolveRecipient } from "./mail/recipient";
 import { hub } from "./realtime";
@@ -15,10 +14,8 @@ import { takeTestMail } from "./setup";
  */
 export async function handleEmail(message: ForwardableEmailMessage, env: Env, _ctx: ExecutionContext): Promise<void> {
   const db = getDb(env);
-  // 首次引导里的测试邮件：只确认"收信通了"，不进收件箱。先看前缀，平时的来信不为它多查一次数据库
-  if (message.to.trim().toLowerCase().startsWith(`${SETUP_CHECK_LOCAL}@`)) {
-    if (await takeTestMail(db, message.to, message.from)) return;
-  }
+  // 首次引导里的测试邮件：只确认"收信通了"，不进收件箱。它自己先看前缀，平时的来信不会为它多查一次数据库
+  if (await takeTestMail(db, message.to, message.from)) return;
 
   const decision = await resolveRecipient(db, message.to);
   if (!decision.accept) {

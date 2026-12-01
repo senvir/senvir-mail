@@ -11,8 +11,7 @@
  */
 
 import { fromBase64, toBase64 } from "./crypto";
-import { type Db, deleteSettings, getSetting, setSetting } from "./db";
-import { settings } from "./db/schema";
+import { type Db, deleteSettings, getOrCreateSetting, getSetting, setSetting } from "./db";
 import type { SecretBox } from "./secretbox";
 
 /** 封着"正在用的密钥"的 cookie */
@@ -53,17 +52,9 @@ export async function markSavedKeyInvalid(db: Db): Promise<void> {
   if (saved && !saved.invalid) await setSetting(db, SAVED_KEY, { ...saved, invalid: true });
 }
 
-/** 封 cookie 用的那把随机钥匙；还没有就生成一把存起来。两个请求同时来时，以先存进去的为准 */
+/** 封 cookie 用的那把随机钥匙；还没有就生成一把存起来 */
 async function sealingKey(db: Db): Promise<CryptoKey> {
-  let raw = await getSetting<string | null>(db, SEAL_KEY, null);
-  if (!raw) {
-    await db
-      .insert(settings)
-      .values({ key: SEAL_KEY, value: JSON.stringify(toBase64(crypto.getRandomValues(new Uint8Array(32)))) })
-      .onConflictDoNothing();
-    raw = await getSetting<string | null>(db, SEAL_KEY, null);
-  }
-  if (!raw) throw new Error("sealing key missing");
+  const raw = await getOrCreateSetting(db, SEAL_KEY, () => toBase64(crypto.getRandomValues(new Uint8Array(32))));
   return crypto.subtle.importKey("raw", fromBase64(raw), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 

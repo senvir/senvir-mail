@@ -1,13 +1,11 @@
 import { Hono } from "hono";
 
-import { getAnonConfig, hashKeys, parseKeys } from "../anon";
+import { WS_KEY_PREFIX, WS_PROTOCOL } from "../../shared/realtime";
+import { hashKeys, parseKeys } from "../anon";
 import { throttleKey } from "../auth";
-import { ADMIN_TAG, anonTag, hub, ipTag, TAGS_HEADER, WS_PROTOCOL } from "../realtime";
+import { ADMIN_TAG, anonTag, hub, ipTag, TAGS_HEADER } from "../realtime";
 import { anonAccess } from "./anon";
 import type { AppEnv } from "./common";
-
-/** 钥匙借"子协议"这个头带上来（浏览器的 WebSocket 没法自己加别的头），每把钥匙前面加这个前缀 */
-const KEY_PREFIX = "k.";
 
 /**
  * 页面连实时推送的入口。这里只核对"你是谁、能听什么"，核对完把连接交给常驻服务（Durable Object）挂着。
@@ -26,16 +24,16 @@ export const realtimeRoutes = new Hono<AppEnv>().get("/", async (c) => {
   const offered = (c.req.header("sec-websocket-protocol") ?? "").split(",").map((part) => part.trim());
   if (!offered.includes(WS_PROTOCOL)) return c.json({ error: "invalid_input" as const }, 400);
 
-  const db = c.var.db;
-  const access = await anonAccess(c, db, await getAnonConfig(db));
+  const { access } = await anonAccess(c, c.var.db);
   let tags: string[];
   if (access === "admin") {
     tags = [ADMIN_TAG];
   } else if (access === "visitor") {
+    // 钥匙是借"子协议"这个头带上来的，每把前面有个前缀
     const keys = parseKeys(
       offered
-        .filter((part) => part.startsWith(KEY_PREFIX))
-        .map((part) => part.slice(KEY_PREFIX.length))
+        .filter((part) => part.startsWith(WS_KEY_PREFIX))
+        .map((part) => part.slice(WS_KEY_PREFIX.length))
         .join("."),
     );
     if (keys.length === 0) return c.json({ error: "invalid_input" as const }, 400);

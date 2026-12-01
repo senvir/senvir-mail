@@ -1,7 +1,55 @@
-import type { LucideIcon } from "lucide-react";
+import { type LucideIcon, Search } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+
+/** 列表上方的搜索框（收件箱、匿名池、未认领共用）。label 是给读屏用的名字 */
+export function SearchField({
+  value,
+  onChange,
+  placeholder,
+  label,
+  title,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  label: string;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("relative min-w-0 flex-1", className)}>
+      <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        title={title}
+        className="h-8 bg-card pr-2 pl-8 shadow-none md:text-[13px]"
+      />
+    </div>
+  );
+}
+
+/** 列表没拉下来时：一句话和一个"重试" */
+export function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground text-sm">
+      <p>{text}</p>
+      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+}
 
 /** 后台各页的标题条：标题、一句说明，右侧可以放操作。 */
 export function PageHeader({

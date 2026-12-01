@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Search, Trash2, UserRoundX } from "lucide-react";
+import { Trash2, UserRoundX } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,9 +7,8 @@ import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
-import { EmptyState, PageHeader } from "@/components/page";
+import { EmptyState, LoadFailed, PageHeader, SearchField } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ClaimDialog, DeleteUnclaimedDialog, type UnclaimedTarget } from "@/components/unclaimed-dialogs";
 import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
@@ -45,17 +44,13 @@ function UnclaimedPage() {
       <PageHeader title={t("unclaimed.title")} description={t("unclaimed.description")} actions={<LiveDot />} />
 
       <div className="flex h-12 shrink-0 items-center gap-3 border-b px-4 md:px-6">
-        <div className="relative min-w-0 flex-1 md:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("unclaimed.searchPlaceholder")}
-            aria-label={t("unclaimed.searchLabel")}
-            className="h-8 bg-card pr-2 pl-8 shadow-none md:text-[13px]"
-          />
-        </div>
+        <SearchField
+          value={query}
+          onChange={setQuery}
+          placeholder={t("unclaimed.searchPlaceholder")}
+          label={t("unclaimed.searchLabel")}
+          className="md:max-w-xs"
+        />
         <span className="flex-1 max-md:hidden" />
         {total && total.addresses > 0 ? (
           <span className="shrink-0 text-muted-foreground text-xs">
@@ -67,12 +62,7 @@ function UnclaimedPage() {
       {list.isPending ? (
         <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
       ) : list.isError ? (
-        <div className="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground text-sm">
-          <p>{t("unclaimed.loadFailed")}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void list.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </div>
+        <LoadFailed text={t("unclaimed.loadFailed")} onRetry={() => void list.refetch()} />
       ) : groups.length === 0 ? (
         <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
           {q ? (

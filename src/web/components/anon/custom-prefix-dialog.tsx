@@ -1,8 +1,8 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { GenerateResult } from "@/components/anon/use-generate";
-import { ErrorText, selectClass } from "@/components/form";
+import { ErrorText, Field, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -77,7 +77,6 @@ function PrefixForm({
   const [prefix, setPrefix] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const prefixId = useId();
   const domain = domains.find((item) => item.id === domainId) ?? domains[0];
 
   const submit = async (event: FormEvent) => {
@@ -97,46 +96,45 @@ function PrefixForm({
 
   return (
     <form onSubmit={(event) => void submit(event)} className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={prefixId} className="font-medium text-sm">
-          {t("anon.prefix")}
-        </label>
-        <div className="flex min-w-0 items-center gap-2">
-          <Input
-            id={prefixId}
-            value={prefix}
-            onChange={(event) => setPrefix(event.target.value)}
-            autoFocus
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            maxLength={64}
-            aria-invalid={error ? true : undefined}
-            className="meta-text min-w-0 flex-1 bg-card"
-          />
-          {domains.length > 1 ? (
-            <>
-              <span aria-hidden="true" className="meta-text text-muted-foreground">
-                @
-              </span>
-              <select
-                aria-label={t("anon.domainLabel")}
-                value={domain?.id}
-                onChange={(event) => onDomainChange(Number(event.target.value))}
-                className={cn(selectClass, "meta-text w-auto max-w-[50%] shrink-0")}
-              >
-                {domains.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <span className="meta-text min-w-0 shrink truncate text-foreground-2 text-sm">@{domain?.name}</span>
-          )}
-        </div>
-      </div>
+      <Field label={t("anon.prefix")}>
+        {(id) => (
+          <div className="flex min-w-0 items-center gap-2">
+            <Input
+              id={id}
+              value={prefix}
+              onChange={(event) => setPrefix(event.target.value)}
+              autoFocus
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={64}
+              aria-invalid={error ? true : undefined}
+              className="meta-text min-w-0 flex-1 bg-card"
+            />
+            {domains.length > 1 ? (
+              <>
+                <span aria-hidden="true" className="meta-text text-muted-foreground">
+                  @
+                </span>
+                <select
+                  aria-label={t("anon.domainLabel")}
+                  value={domain?.id}
+                  onChange={(event) => onDomainChange(Number(event.target.value))}
+                  className={cn(selectClass, "meta-text w-auto max-w-[50%] shrink-0")}
+                >
+                  {domains.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <span className="meta-text min-w-0 shrink truncate text-foreground-2 text-sm">@{domain?.name}</span>
+            )}
+          </div>
+        )}
+      </Field>
       <ErrorText>{error}</ErrorText>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>

@@ -1,9 +1,10 @@
 import { and, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 
-import { ANON_HOURLY_LIMIT, ANON_KEY, ANON_KEYS_MAX, ANON_PREFIX_LENGTH } from "../shared/rules";
-import { hmacHex, randomToken, safeEqual, sha256Hex } from "./crypto";
-import { type Db, getSettings, setSettings } from "./db";
-import { addresses, anonRate, settings, usedAddresses } from "./db/schema";
+import { randomToken } from "../shared/random";
+import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, cleanAnonKeys } from "../shared/rules";
+import { hmacHex, safeEqual, sha256Hex } from "./crypto";
+import { type Db, getOrCreateSetting, getSettings, IDS_PER_STATEMENT, setSettings } from "./db";
+import { addresses, anonRate, usedAddresses } from "./db/schema";
 
 /** 匿名页的设置，都存在 settings 表里 */
 export interface AnonConfig {
@@ -74,14 +75,9 @@ export async function passphraseMatches(config: AnonConfig, input: string): Prom
   return config.passphrase !== "" && (await safeEqual(config.passphrase, input));
 }
 
-/** 签名用的密钥；还没有就生成一个存起来。两个请求同时来时，以先存进去的那个为准 */
+/** 签名用的密钥；还没有就生成一个存起来 */
 async function cookieSecret(db: Db, config: AnonConfig): Promise<string> {
-  if (config.cookieSecret) return config.cookieSecret;
-  await db
-    .insert(settings)
-    .values({ key: KEYS.cookieSecret, value: JSON.stringify(randomToken()) })
-    .onConflictDoNothing();
-  return (await getAnonConfig(db)).cookieSecret;
+  return config.cookieSecret || getOrCreateSetting(db, KEYS.cookieSecret, () => randomToken());
 }
 
 const passSignature = (secret: string, passphrase: string, expiresAt: number) =>
@@ -109,8 +105,7 @@ export async function passValid(config: AnonConfig, value: string | undefined, n
 
 /** 从请求里带的一串钥匙（用点隔开）里挑出格式对的，去重，最多留 ANON_KEYS_MAX 把 */
 export function parseKeys(raw: string | undefined | null): string[] {
-  if (!raw) return [];
-  return [...new Set(raw.split(".").filter((key) => ANON_KEY.test(key)))].slice(0, ANON_KEYS_MAX);
+  return raw ? cleanAnonKeys(raw.split(".")) : [];
 }
 
 /** 接口请求把钥匙放在 Authorization 头里：`Keys 钥匙1.钥匙2` */
@@ -193,9 +188,6 @@ export async function verifyTurnstile(secret: string, token: string, ip: string 
 }
 
 // ---------- 删除 ----------
-
-/** D1 一条语句最多 100 个参数，按这个数分批 */
-const IDS_PER_STATEMENT = 90;
 
 /**
  * 把符合条件的地址"退役"：地址记进"已用过"名单（匿名页永不再把它分给别人，来信拒收），地址和它的邮件一起删掉。

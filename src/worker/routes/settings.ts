@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, PASSPHRASE_MAX } from "../../shared/rules";
-import { type AnonConfig, getAnonConfig, saveAnonConfig } from "../anon";
+import { type AnonConfig, getAnonConfig, saveAnonConfig, turnstileActive } from "../anon";
 import { type Db, getSetting, setSetting } from "../db";
 import { domains } from "../db/schema";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
@@ -38,11 +38,9 @@ function anonView(config: AnonConfig) {
 }
 
 async function readSettings(db: Db) {
-  return {
-    /** 屏蔽邮件里的远程图片，默认开 */
-    blockRemoteImages: await getSetting(db, BLOCK_REMOTE_IMAGES, true),
-    anon: anonView(await getAnonConfig(db)),
-  };
+  const [blockRemoteImages, anon] = await Promise.all([getSetting(db, BLOCK_REMOTE_IMAGES, true), getAnonConfig(db)]);
+  /** blockRemoteImages：屏蔽邮件里的远程图片，默认开 */
+  return { blockRemoteImages, anon: anonView(anon) };
 }
 
 /** 跟着账号走的设置（存在服务端）。语言和深浅色是每台设备自己的，存在浏览器里，不在这儿 */
@@ -62,7 +60,7 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (anon) {
         const next = { ...(await getAnonConfig(db)), ...anon };
         // 开关开着却缺密钥的话，访客那边其实没有验证，管理员还以为有。所以不让存成这样
-        if (next.turnstileEnabled && (next.turnstileSiteKey === "" || next.turnstileSecret === "")) {
+        if (next.turnstileEnabled && !turnstileActive(next)) {
           return c.json({ error: "turnstile_keys_required" as const }, 400);
         }
         if (anon.defaultDomainId != null) {

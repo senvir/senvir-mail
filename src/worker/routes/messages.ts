@@ -3,19 +3,20 @@ import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import type { Db } from "../db";
-import { addresses, messages } from "../db/schema";
+import { type Db, IDS_PER_STATEMENT } from "../db";
+import { type AddressKind, addresses, messages } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth } from "./common";
 
 /** 列表一页多少封 */
 export const PAGE_SIZE = 50;
 /** 搜索时正文只看开头这么多字符 */
 const SEARCH_BODY_CHARS = 20_000;
-/** D1 一条语句最多 100 个参数，批量操作按这个数分批 */
-const IDS_PER_STATEMENT = 90;
 
 export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
-export type BatchAction = (typeof BATCH_ACTIONS)[number];
+
+/** 条件："属于某一类地址的邮件"（长期邮箱 / 匿名 / 未认领） */
+export const mailOfKind = (db: Db, kind: AddressKind) =>
+  inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, kind)));
 
 export const listColumns = {
   id: messages.id,
@@ -145,12 +146,7 @@ export const messageRoutes = new Hono<AppEnv>()
       where.push(isNull(messages.deletedAt));
       if (scope === "all") {
         // "全部邮箱"只汇总长期邮箱，匿名和未认领的邮件不混进来
-        where.push(
-          inArray(
-            messages.addressId,
-            db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, "long")),
-          ),
-        );
+        where.push(mailOfKind(db, "long"));
       } else {
         where.push(eq(messages.addressId, Number(scope)));
       }

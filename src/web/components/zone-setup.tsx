@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Minus, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +11,6 @@ import { keyErrorText } from "@/lib/errors";
 import {
   type CfZone,
   type DomainPurpose,
-  keys,
   needsKey,
   useAddForwardTarget,
   useCfZones,
@@ -34,15 +32,9 @@ export interface ZoneJob {
  * 只有一个能选的域名时默认勾上；有好几个时一个都不默认勾，免得顺手把不想动的域名也配了。
  */
 export function useZonePicker(enabled: boolean) {
-  const queryClient = useQueryClient();
   const zones = useCfZones(enabled);
   const domains = useDomains();
   const [picks, setPicks] = useState<Record<string, { on?: boolean; purpose?: DomainPurpose }>>({});
-
-  // 密钥过期或被拒绝了：重新问一遍密钥的状态，页面会回到输密码 / 粘贴密钥
-  useEffect(() => {
-    if (needsKey(zones.error)) void queryClient.invalidateQueries({ queryKey: keys.cfKey });
-  }, [zones.error, queryClient]);
 
   const list = zones.data ?? [];
   const fresh = list.filter((zone) => zone.active && !zone.added);
@@ -66,7 +58,7 @@ export function useZonePicker(enabled: boolean) {
   };
 }
 
-export type ZonePicker = ReturnType<typeof useZonePicker>;
+type ZonePicker = ReturnType<typeof useZonePicker>;
 
 /** 选域名：每行一个域名，勾选要用的并选好用途 */
 export function ZoneTable({ picker }: { picker: ZonePicker }) {
@@ -354,6 +346,25 @@ function failureText(
 
 type Mark = "ok" | "busy" | "bad" | "idle";
 
+/**
+ * 三件事（开通邮件路由、加 DNS 记录、设"任意前缀都收"）各自打什么记号。
+ * 它们按顺序做：卡在哪一步，它前面的算成了，后面的还没轮到。
+ */
+function marksOf(state: JobState): [Mark, Mark, Mark] {
+  switch (state.kind) {
+    case "running":
+      return ["busy", "busy", "busy"];
+    case "in_use":
+      // 前两件成了，第三件在等用户点头
+      return ["ok", "ok", "idle"];
+    case "failed":
+      // 开通邮件路由和加 DNS 记录是 Cloudflare 的同一个动作，要成一起成、要败一起败
+      return state.stage === "catch_all" ? ["ok", "ok", "bad"] : ["bad", "bad", "idle"];
+    default:
+      return ["ok", "ok", "ok"];
+  }
+}
+
 /** 一个域名的三件事各自到哪一步了 */
 function Checklist({ state }: { state: JobState }) {
   const { t } = useTranslation();
@@ -365,15 +376,7 @@ function Checklist({ state }: { state: JobState }) {
   if (state.kind === "done" && state.unchecked) {
     return <p className="text-foreground-2 text-sm">{t("zones.addedUnchecked")}</p>;
   }
-  // 三件事按顺序做：卡在哪一步，它前面的算成了，它和它后面的还没成
-  const failedAt = state.kind === "failed" ? (state.stage === "catch_all" ? 2 : 0) : state.kind === "in_use" ? 2 : null;
-  const marks = [0, 1, 2].map((line): Mark => {
-    if (state.kind === "running") return "busy";
-    if (failedAt === null) return "ok";
-    // 开通邮件路由和加 DNS 记录是 Cloudflare 的同一个动作，要成一起成
-    if (failedAt === 0) return line === 2 ? "idle" : "bad";
-    return line < failedAt ? "ok" : state.kind === "in_use" ? "idle" : "bad";
-  });
+  const marks = marksOf(state);
   const lines = [t("zones.taskRouting"), t("zones.taskDns"), t("zones.taskCatchAll")];
   return (
     <ul className="grid gap-1 text-sm">

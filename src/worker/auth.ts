@@ -1,8 +1,9 @@
 import { eq, lt, sql } from "drizzle-orm";
 
-import { randomToken, sha256Hex } from "./crypto";
-import { type Db, getSetting } from "./db";
-import { loginThrottle, sessions, settings } from "./db/schema";
+import { randomToken } from "../shared/random";
+import { sha256Hex } from "./crypto";
+import { type Db, getSetting, setSettingIfUnset } from "./db";
+import { loginThrottle, sessions } from "./db/schema";
 import type { PasswordRecord } from "./password";
 
 /** 登录状态的 cookie 名 */
@@ -24,13 +25,8 @@ export function getPasswordRecord(db: Db): Promise<PasswordRecord | null> {
 }
 
 /** 第一次设置密码。已经有密码时不会覆盖，返回 false。 */
-export async function savePasswordIfUnset(db: Db, record: PasswordRecord): Promise<boolean> {
-  const inserted = await db
-    .insert(settings)
-    .values({ key: PASSWORD_KEY, value: JSON.stringify(record) })
-    .onConflictDoNothing()
-    .returning({ key: settings.key });
-  return inserted.length > 0;
+export function savePasswordIfUnset(db: Db, record: PasswordRecord): Promise<boolean> {
+  return setSettingIfUnset(db, PASSWORD_KEY, record);
 }
 
 export interface SessionInfo {

@@ -9,9 +9,8 @@ import { CodeInput, ResetSteps } from "@/components/totp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
-import { passwordErrorText } from "@/lib/errors";
+import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
 import { useLogin, useResetAdmin, useSetupPassword } from "@/lib/queries";
-import { PASSWORD_MIN } from "../../shared/rules";
 
 /** 登录前那几个页面共用的顶栏：logo，右边是语言和外观；中间可以放一句"现在在做什么" */
 export function AuthHeader({ children }: { children?: ReactNode }) {
@@ -73,8 +72,8 @@ export function SetupScreen() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (password.length < PASSWORD_MIN) return setError(t("auth.passwordTooShort"));
-    if (password !== again) return setError(t("auth.passwordMismatch"));
+    const problem = newPasswordProblem(t, password, again);
+    if (problem) return setError(problem);
     setError(null);
     setup.mutate(password, {
       onError: (cause) =>
@@ -143,8 +142,8 @@ function ResetForm() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (password.length < PASSWORD_MIN) return setError(t("auth.passwordTooShort"));
-    if (password !== again) return setError(t("auth.passwordMismatch"));
+    const problem = newPasswordProblem(t, password, again);
+    if (problem) return setError(problem);
     setError(null);
     reset.mutate(
       { code, password },
@@ -217,8 +216,6 @@ export function LoginScreen({ totp, reset }: { totp: boolean; reset: boolean }) 
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(reset);
-  const passwordId = useId();
-  const codeId = useId();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -243,29 +240,24 @@ export function LoginScreen({ totp, reset }: { totp: boolean; reset: boolean }) 
       <div className="grid gap-4">
         <form onSubmit={submit} className="grid gap-4">
           <h1 className="font-medium text-xl leading-7">{t("auth.loginTitle")}</h1>
-          <div className="grid gap-1.5">
-            <label htmlFor={passwordId} className="font-medium text-sm">
-              {t("auth.password")}
-            </label>
-            <Input
-              id={passwordId}
-              type="password"
-              autoComplete="current-password"
-              autoFocus
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={error ? true : undefined}
-              className="bg-card"
-            />
-          </div>
+          <Field label={t("auth.password")}>
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                aria-invalid={error ? true : undefined}
+                className="bg-card"
+              />
+            )}
+          </Field>
           {totp ? (
-            <div className="grid gap-1.5">
-              <label htmlFor={codeId} className="font-medium text-sm">
-                {t("auth.code")}
-              </label>
-              <CodeInput id={codeId} value={code} onChange={setCode} invalid={error !== null} />
-              <p className="text-muted-foreground text-xs">{t("auth.codeHint")}</p>
-            </div>
+            <Field label={t("auth.code")} hint={t("auth.codeHint")}>
+              {(id) => <CodeInput id={id} value={code} onChange={setCode} invalid={error !== null} />}
+            </Field>
           ) : null}
           <ErrorText>{error}</ErrorText>
           <Button type="submit" disabled={login.isPending || !password || (totp && code.length < 6)}>

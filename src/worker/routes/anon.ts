@@ -22,26 +22,11 @@ import {
   turnstileActive,
   verifyTurnstile,
 } from "../anon";
-import {
-  checkSession,
-  clearLoginFailures,
-  LOGIN_WINDOW_MS,
-  PASSWORD_KEY,
-  takeLoginAttempt,
-  throttleKey,
-} from "../auth";
+import { PASSWORD_KEY, throttleKey } from "../auth";
 import { type Db, getSettings } from "../db";
 import { addresses, domains, messages } from "../db/schema";
 import { SETUP_KEY } from "../setup";
-import {
-  type AppEnv,
-  idParam,
-  jsonBody,
-  queryParams,
-  sessionToken,
-  setHttpOnlyCookie,
-  setSessionCookie,
-} from "./common";
+import { type AppEnv, currentSession, idParam, jsonBody, queryParams, setHttpOnlyCookie, takeAttempt } from "./common";
 import { unreadCount } from "./mailboxes";
 import { BEFORE_CURSOR, beforeCursor, listPage, toDetail } from "./messages";
 
@@ -54,15 +39,17 @@ import { BEFORE_CURSOR, beforeCursor, listPage, toDetail } from "./messages";
  */
 export type AnonAccess = "admin" | "visitor" | "locked" | "closed";
 
-export async function anonAccess(c: Context, db: Db, config: AnonConfig): Promise<AnonAccess> {
-  const token = sessionToken(c);
-  const session = token ? await checkSession(db, token) : null;
-  if (token && session) {
-    if (session.renewed) setSessionCookie(c, token, session.expiresAt);
-    return "admin";
-  }
-  if (config.passphrase === "") return "closed";
-  return (await passValid(config, getCookie(c, ANON_COOKIE))) ? "visitor" : "locked";
+/** 读出匿名页的设置，同时认一下来的人是谁。两件事互不相干，一起查 */
+export async function anonAccess(c: Context, db: Db): Promise<{ config: AnonConfig; access: AnonAccess }> {
+  const [config, session] = await Promise.all([getAnonConfig(db), currentSession(c, db)]);
+  const access = session
+    ? "admin"
+    : config.passphrase === ""
+      ? "closed"
+      : (await passValid(config, getCookie(c, ANON_COOKIE)))
+        ? "visitor"
+        : "locked";
+  return { config, access };
 }
 
 interface Viewer {
@@ -75,8 +62,7 @@ type AnonEnv = { Bindings: Env; Variables: AppEnv["Variables"] & { viewer: Viewe
 
 /** 匿名页的数据接口：先过口令这一关（管理员登录着就免了） */
 const requireViewer = createMiddleware<AnonEnv>(async (c, next) => {
-  const config = await getAnonConfig(c.var.db);
-  const access = await anonAccess(c, c.var.db, config);
+  const { config, access } = await anonAccess(c, c.var.db);
   if (access === "closed") return c.json({ error: "anon_closed" as const }, 403);
   if (access === "locked") return c.json({ error: "passphrase_required" as const }, 401);
   c.set("config", config);
@@ -145,8 +131,7 @@ export const anonRoutes = new Hono<AnonEnv>()
   /** 匿名页一打开先问这个：要不要输口令、有哪些域名可选、生成前要不要过人机验证 */
   .get("/state", async (c) => {
     const db = c.var.db;
-    const config = await getAnonConfig(db);
-    const access = await anonAccess(c, db, config);
+    const { config, access } = await anonAccess(c, db);
     const open = access === "admin" || access === "visitor";
     const list = open ? await anonDomains(db) : [];
     // 全新部署（没设过密码，也没开始过首次引导）：首页不显示"没有对外开放"，直接带去引导页
@@ -164,22 +149,17 @@ export const anonRoutes = new Hono<AnonEnv>()
   /** 输口令。输对了记在 cookie 里，30 天内不用再输；连续输错会被暂时挡住（和登录同一套规则） */
   .post("/unlock", jsonBody(z.object({ passphrase: z.string().min(1).max(PASSPHRASE_MAX) })), async (c) => {
     const db = c.var.db;
-    const key = `anon:${throttleKey(c.req.header("cf-connecting-ip"))}`;
     const config = await getAnonConfig(db);
     if (config.passphrase === "") return c.json({ error: "anon_closed" as const }, 403);
 
-    // 先领一次机会再核对：同时发来一堆猜测也只有前几个能真的去比
-    const attempt = await takeLoginAttempt(db, key);
-    if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
-
+    // 先领一次机会再核对：同时发来一堆猜测也只有前几个能真的去比。口令输错的次数单独数，不和后台登录算在一起
+    const attempt = await takeAttempt(c, db, "anon:");
+    if (attempt.locked) return attempt.locked;
     if (!(await passphraseMatches(config, c.req.valid("json").passphrase.trim()))) {
-      if (attempt.remaining === 0) {
-        return c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429);
-      }
-      return c.json({ error: "wrong_passphrase" as const, remaining: attempt.remaining }, 401);
+      return attempt.failed("wrong_passphrase");
     }
 
-    await clearLoginFailures(db, key);
+    await attempt.passed();
     const pass = await issuePass(db, config);
     setHttpOnlyCookie(c, ANON_COOKIE, pass.value, new Date(pass.expiresAt));
     return c.json({ ok: true });

@@ -49,23 +49,45 @@ export function sessionToken(c: Context): string | undefined {
   return getCookie(c, SESSION_COOKIE);
 }
 
+/**
+ * 这个请求带着的登录状态；没登录、过期了都是 null。
+ * 快到期的登录会顺手续上，新的到期时间在这里就发回给浏览器。
+ */
+export async function currentSession(c: Context, db: Db) {
+  const token = sessionToken(c);
+  const session = token ? await checkSession(db, token) : null;
+  if (token && session?.renewed) setSessionCookie(c, token, session.expiresAt);
+  return session;
+}
+
 /** 后台接口都要先登录 */
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
-  const token = sessionToken(c);
-  const session = token ? await checkSession(c.var.db, token) : null;
-  if (!token || !session) return c.json({ error: "unauthorized" as const }, 401);
-  if (session.renewed) setSessionCookie(c, token, session.expiresAt);
+  if (!(await currentSession(c, c.var.db))) return c.json({ error: "unauthorized" as const }, 401);
   await next();
 });
 
-/** 一次密码核对没通过时回给页面什么：还有机会就说还剩几次，没有了就说要等多久 */
-export function passwordAttemptFailed(
-  c: Context,
-  attempt: { remaining: number },
-  error: "wrong_password" | "wrong_code" | "wrong_reset_code",
-) {
-  if (attempt.remaining === 0) return c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429);
-  return c.json({ error, remaining: attempt.remaining }, 401);
+/**
+ * 核对密码、验证码、口令这类东西之前，先来这里"领一次机会"（规则见 auth.ts 的 takeLoginAttempt）。用法：
+ *
+ *   const attempt = await takeAttempt(c, db);
+ *   if (attempt.locked) return attempt.locked;              // 正被限制着，不用核对了
+ *   if (!对上了) return attempt.failed("wrong_password");   // 说还能试几次；这要是最后一次，直接说要等多久
+ *   await attempt.passed();                                 // 对上了：输错的次数清零
+ *
+ * 登录、再次确认密码、解开密钥、重置都共用同一份计数。scope 给了就单独计数（匿名页的口令用它，和登录互不影响）。
+ */
+export async function takeAttempt(c: Context, db: Db, scope = "") {
+  const key = scope + throttleKey(c.req.header("cf-connecting-ip"));
+  const attempt = await takeLoginAttempt(db, key);
+  const remaining = attempt.allowed ? attempt.remaining : 0;
+  return {
+    locked: attempt.allowed ? null : c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429),
+    failed: (error: "wrong_password" | "wrong_code" | "wrong_reset_code" | "wrong_passphrase") =>
+      remaining === 0
+        ? c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429)
+        : c.json({ error, remaining }, 401),
+    passed: () => clearLoginFailures(db, key),
+  };
 }
 
 /**
@@ -77,13 +99,10 @@ export async function confirmPassword(c: Context<AppEnv>, password: string) {
   const db = c.var.db;
   const record = await getPasswordRecord(db);
   if (!record) return c.json({ error: "not_set_up" as const }, 409);
-  const key = throttleKey(c.req.header("cf-connecting-ip"));
-  const attempt = await takeLoginAttempt(db, key);
-  if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
-  if (!(await hub(c.env).verifyPassword(password, record))) {
-    return passwordAttemptFailed(c, attempt, "wrong_password");
-  }
-  await clearLoginFailures(db, key);
+  const attempt = await takeAttempt(c, db);
+  if (attempt.locked) return attempt.locked;
+  if (!(await hub(c.env).verifyPassword(password, record))) return attempt.failed("wrong_password");
+  await attempt.passed();
   return null;
 }
 
