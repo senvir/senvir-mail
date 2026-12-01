@@ -1,8 +1,8 @@
 import { inArray } from "drizzle-orm";
 
 import { randomToken } from "../shared/random";
-import { FILES_LIMIT_GB, STORAGE_FULL_RATIO, STORAGE_WARN_RATIO, type StorageLevel } from "../shared/rules";
-import { type Db, getSetting, IDS_PER_STATEMENT, setSetting } from "./db";
+import { FILES_LIMIT_GB, percentOf, STORAGE_FULL_RATIO, STORAGE_WARN_RATIO, type StorageLevel } from "../shared/rules";
+import { type Db, getSetting, IDS_PER_STATEMENT } from "./db";
 import { rawOrphans } from "./db/schema";
 
 /**
@@ -20,11 +20,9 @@ const MB = 1024 * 1024;
  * 附件存储给这个程序用多少 GB（管理员在设置里定的，默认是 R2 每月免费的 10 GB）。
  * 超过不会停：Cloudflare 按量收费，原文照常保存，所以这个数只用来显示和提醒。
  */
-const FILES_LIMIT_KEY = "storage.filesLimitGb";
+export const FILES_LIMIT_KEY = "storage.filesLimitGb";
 
 export const getFilesLimitGb = (db: Db): Promise<number> => getSetting(db, FILES_LIMIT_KEY, FILES_LIMIT_GB.fallback);
-
-export const saveFilesLimitGb = (db: Db, gb: number): Promise<void> => setSetting(db, FILES_LIMIT_KEY, gb);
 
 export const gbToBytes = (gb: number) => gb * 1024 * MB;
 
@@ -45,6 +43,8 @@ export interface DbUsage {
   used: number;
   limit: number;
   level: StorageLevel;
+  /** 用了百分之几（0–100），页面直接显示，不再各算一遍 */
+  percent: number;
 }
 
 /**
@@ -56,7 +56,7 @@ export async function dbUsage(env: Env): Promise<DbUsage> {
   const result = await env.DB.prepare("SELECT 1").run();
   const used = result.meta.size_after ?? 0;
   const limit = dbLimit(env);
-  return { used, limit, level: levelOf(used, limit) };
+  return { used, limit, level: levelOf(used, limit), percent: percentOf(used, limit) };
 }
 
 /**

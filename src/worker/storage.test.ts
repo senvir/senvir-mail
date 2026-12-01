@@ -422,6 +422,7 @@ describe("存储用量", () => {
       lost: false,
       used: small.raw_size + big.raw_size + guess1.raw_size + guess2.raw_size,
       limit: 10 * 1024 * 1024 * 1024,
+      percent: 0,
     });
     // 长期邮箱一个一行；未认领的地址合成一行
     expect(body.top).toEqual([
@@ -592,13 +593,6 @@ describe("自动清理", () => {
     const dev = await adminOn(envWith({ DEV_TOOLS: "1" }));
     expect(await (await dev.get("/storage")).json()).toMatchObject({ devTools: true });
     const res = await dev.send("POST", "/storage/cleanup");
-    expect(await res.json()).toEqual({
-      removed: [
-        { rule: "trash", count: 1 },
-        { rule: "anon", count: 1 },
-        { rule: "unclaimed", count: 1 },
-        { rule: "longRead", count: 0 },
-      ],
-    });
+    expect(await res.json()).toEqual({ removed: { trash: 1, anon: 1, unclaimed: 1, longRead: 0 } });
   });
 });

@@ -4,7 +4,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 
 import { type Db, IDS_PER_STATEMENT } from "../db";
-import { type AddressKind, addresses, messages } from "../db/schema";
+import { messages } from "../db/schema";
+import { mailOfKind } from "../mail/kind";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
@@ -15,10 +16,6 @@ export const PAGE_SIZE = 50;
 const SEARCH_BODY_CHARS = 20_000;
 
 export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
-
-/** 条件："属于某一类地址的邮件"（长期邮箱 / 匿名 / 未认领） */
-export const mailOfKind = (db: Db, kind: AddressKind) =>
-  inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, kind)));
 
 export const listColumns = {
   id: messages.id,

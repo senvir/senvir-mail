@@ -25,6 +25,7 @@ import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
 import { adminFiles, type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
 import { type MailDetail, useMailAction, useMailDetail, useServerSettings } from "@/lib/queries";
+import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 import { INLINE_IMAGE_TYPES } from "../../../shared/rules";
 
@@ -261,19 +262,19 @@ function useEmbeddedImages(mail: MailDetail, files: MailFiles): EmbeddedImages |
 
 /**
  * 一封邮件的内容：主题、发件人、验证码、正文、附件。后台的读信区和匿名页的读信页共用。
- * files：从哪儿取这封信的附件。settingsLink：看信的人进不进得了设置（后台能，匿名页的访客不能），
+ * files：从哪儿取这封信的附件。isAdmin：看信的是不是后台里登录的管理员（匿名页的访客不是），
  * 决定提示里带不带"去设置"的链接、说不说"开通附件存储"这种只有管理员能办的事。
  */
 export function MailArticle({
   mail,
   files,
   blockImages,
-  settingsLink = true,
+  isAdmin = true,
 }: {
   mail: MailDetail;
   files: MailFiles;
   blockImages: boolean;
-  settingsLink?: boolean;
+  isAdmin?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const subject = mail.subject || t("inbox.noSubject");
@@ -284,7 +285,7 @@ export function MailArticle({
   const embedded = useEmbeddedImages(mail, files);
   const { busy, failed, download } = useDownload();
   // 这封信没有原文时，能不能靠"开通附件存储"解决：只有管理员、而且确实还没开通时才这么说
-  const canEnable = settingsLink && !mail.storageEnabled;
+  const canEnable = isAdmin && !mail.storageEnabled;
 
   return (
     <article className={cn("pt-6 pb-10 md:pt-8 md:pb-12", PANE_PADDING)}>
@@ -317,7 +318,7 @@ export function MailArticle({
           text={mail.textBody}
           truncatedNote={mail.truncated ? t(mail.hasRaw ? "read.truncatedEml" : "read.truncated") : null}
           blockImages={blockImages}
-          settingsLink={settingsLink}
+          isAdmin={isAdmin}
           title={subject}
           column={column}
           embedded={embedded}
@@ -377,9 +378,7 @@ export function MailArticle({
                   <>
                     {t("common.gap")}
                     <Link
-                      to="/admin/settings"
-                      search={{ tab: "storage" }}
-                      hash="files"
+                      {...settingsLink("files")}
                       className="rounded-sm underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                     >
                       {t("read.attachmentStorageLink")}

@@ -95,27 +95,3 @@ export function EmptyState({
     </div>
   );
 }
-
-/** 只有标题和空状态的简单页面（未认领、匿名池、回收站、存储都用它）。 */
-export function EmptyPage({
-  icon,
-  title,
-  description,
-  emptyTitle,
-  emptyBody,
-}: {
-  icon: LucideIcon;
-  title: string;
-  description: string;
-  emptyTitle: string;
-  emptyBody: string;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={title} description={description} />
-      <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-        <EmptyState icon={icon} title={emptyTitle} body={emptyBody} />
-      </div>
-    </div>
-  );
-}

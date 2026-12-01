@@ -25,6 +25,7 @@ import {
   useForwardTargets,
   useUpdateMailbox,
 } from "@/lib/queries";
+import { settingsLink } from "@/lib/settings-tabs";
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 
 /** 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。 */
@@ -324,9 +325,7 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
             {t("mailbox.forwardHint")}
             {t("common.gap")}
             <Link
-              to="/admin/settings"
-              search={{ tab: "domains" }}
-              hash="forward"
+              {...settingsLink("forward")}
               onClick={onDone}
               className="rounded-sm text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >

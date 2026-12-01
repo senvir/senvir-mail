@@ -8,9 +8,9 @@ import {
   type CleanupSwitches,
   TRASH_DAYS,
 } from "../shared/rules";
-import { type Db, getDb, getSetting, setSetting } from "./db";
+import { type Db, getDb, getSetting } from "./db";
 import { addresses, messages } from "./db/schema";
-import { mailOfKind } from "./routes/messages";
+import { mailOfKind } from "./mail/kind";
 import { sweepRawOrphans } from "./storage";
 
 /**
@@ -21,22 +21,22 @@ import { sweepRawOrphans } from "./storage";
  * - 长期邮箱里没读过的邮件。匿名地址和未认领地址的邮件大多没人点开，"没读过"在那里不算"想留着"，到期照删。
  */
 
-const CLEANUP_KEY = "cleanup";
+export const CLEANUP_KEY = "cleanup";
+
+/** 存着的几项和默认值合起来。读取的地方都走它，免得默认值在两边各写一份 */
+export const cleanupOf = (stored: unknown): CleanupSwitches => ({
+  ...CLEANUP_DEFAULTS,
+  ...(stored as Partial<CleanupSwitches> | undefined),
+});
 
 export async function getCleanup(db: Db): Promise<CleanupSwitches> {
-  return { ...CLEANUP_DEFAULTS, ...(await getSetting<Partial<CleanupSwitches>>(db, CLEANUP_KEY, {})) };
-}
-
-export async function saveCleanup(db: Db, patch: Partial<CleanupSwitches>): Promise<void> {
-  await setSetting(db, CLEANUP_KEY, { ...(await getCleanup(db)), ...patch });
+  return cleanupOf(await getSetting(db, CLEANUP_KEY, {}));
 }
 
 /** 回收站里的邮件放满几天后清空（管理员在设置里定的） */
-const TRASH_DAYS_KEY = "cleanup.trashDays";
+export const TRASH_DAYS_KEY = "cleanup.trashDays";
 
 export const getTrashDays = (db: Db): Promise<number> => getSetting(db, TRASH_DAYS_KEY, TRASH_DAYS.fallback);
-
-export const saveTrashDays = (db: Db, days: number): Promise<void> => setSetting(db, TRASH_DAYS_KEY, days);
 
 const DAY_MS = 86_400_000;
 

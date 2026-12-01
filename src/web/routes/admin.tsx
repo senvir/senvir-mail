@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatchRoute, useRouterState } from "@tanstack/react-router";
 import { Menu, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,6 @@ import { DESKTOP_QUERY } from "@/lib/hooks";
 import type { MailSearch } from "@/lib/mail-search";
 import { refreshMailData, useAuthState, useCounts } from "@/lib/queries";
 import { useRealtime } from "@/lib/realtime";
-import type { SettingsSearch } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({
@@ -65,10 +64,8 @@ function AdminLayout() {
   const reading = useRouterState({ select: (state) => (state.location.search as MailSearch).mail != null });
 
   // 数据库写满时（新邮件在被拒收），后台每一页顶上都挂一条提醒；设置里"存储与清理"那一页自己有更详细的那条，就不重复了
-  const onStorageTab = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/admin/settings" && (state.location.search as SettingsSearch).tab === "storage",
-  });
+  const matchRoute = useMatchRoute();
+  const onStorageTab = Boolean(matchRoute({ to: "/admin/settings", search: { tab: "storage" } }));
   const full = useCounts().data?.storage.level === "full" && !onStorageTab;
 
   // 抽屉开着的时候把窗口拉宽到电脑的宽度：抽屉自己收起来，不然页面会被它锁住

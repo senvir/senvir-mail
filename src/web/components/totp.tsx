@@ -146,10 +146,10 @@ export function SecuritySettings() {
   const { t } = useTranslation();
   const auth = useAuthState();
   const logout = useLogout();
-  const [editing, setEditing] = useState(false);
-  /** 弹窗是在开还是在关：打开那一刻定下来，做成之后状态变了、弹窗还在淡出时内容也不跟着跳 */
-  const [wasOn, setWasOn] = useState(false);
+  /** 弹窗开着没有、开的时候是哪种（开还是关）：都在打开那一刻定下来，做成之后状态变了、弹窗还在淡出时内容也不跟着跳 */
+  const [editor, setEditor] = useState({ open: false, on: false });
   const on = auth.data?.totp ?? false;
+  const closeEditor = () => setEditor((current) => ({ ...current, open: false }));
 
   return (
     <>
@@ -162,10 +162,7 @@ export function SecuritySettings() {
             size="sm"
             variant="outline"
             disabled={!auth.data}
-            onClick={() => {
-              setWasOn(on);
-              setEditing(true);
-            }}
+            onClick={() => setEditor({ open: true, on })}
           >
             {on ? t("security.turnOff") : t("security.turnOn")}
           </Button>
@@ -187,15 +184,15 @@ export function SecuritySettings() {
         </Button>
       </SettingsBlock>
 
-      <Dialog open={editing} onOpenChange={setEditing}>
+      <Dialog open={editor.open} onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}>
         {/* 开启时二维码旁边还要放一串手动输入的字符，窗口宽一点才不挤 */}
-        <DialogContent className={wasOn ? undefined : "max-w-lg"}>
+        <DialogContent className={editor.on ? undefined : "max-w-lg"}>
           <DialogHeader>
-            <DialogTitle>{wasOn ? t("security.confirmOff") : t("security.confirmOn")}</DialogTitle>
-            {wasOn ? <DialogDescription>{t("security.offBody")}</DialogDescription> : null}
+            <DialogTitle>{editor.on ? t("security.confirmOff") : t("security.confirmOn")}</DialogTitle>
+            {editor.on ? <DialogDescription>{t("security.offBody")}</DialogDescription> : null}
           </DialogHeader>
           {/* 表单放在里面一层：每次打开都换一串新的密钥、一张新的空表 */}
-          <TotpForm on={wasOn} onDone={() => setEditing(false)} />
+          <TotpForm on={editor.on} onDone={closeEditor} />
         </DialogContent>
       </Dialog>
     </>

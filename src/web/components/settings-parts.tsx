@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { ErrorText } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { fallbackErrorKey } from "@/lib/api";
+import { readNumber } from "@/lib/number";
 
 /**
  * 设置页里的一块：标题，右边可以放一个按钮（"添加…"），下面一句说明，再下面是内容。
@@ -74,7 +76,6 @@ export function NumberSetting({
   value,
   range,
   sub = false,
-  disabled,
   pending,
   onSave,
 }: {
@@ -86,9 +87,8 @@ export function NumberSetting({
   /** 现在存着的值；还没拉到时是 undefined */
   value: number | undefined;
   range: { min: number; max: number };
-  disabled?: boolean;
   pending?: boolean;
-  onSave: (value: number, done: { onError: () => void }) => void;
+  onSave: (value: number, done: { onError: (cause: unknown) => void }) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -101,12 +101,10 @@ export function NumberSetting({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!dirty) return;
-    const next = Number(text.trim());
-    if (!/^\d+$/.test(text.trim()) || next < range.min || next > range.max) {
-      return setError(t("settings.numberRange", { label, ...range }));
-    }
+    const next = readNumber(text, range);
+    if (next === null) return setError(t("settings.numberRange", { label, ...range }));
     setError(null);
-    onSave(next, { onError: () => setError(t("common.failed")) });
+    onSave(next, { onError: (cause) => setError(t(fallbackErrorKey(cause))) });
     setDraft(null);
   };
 
@@ -123,7 +121,7 @@ export function NumberSetting({
           min={range.min}
           max={range.max}
           value={text}
-          disabled={disabled || value === undefined}
+          disabled={value === undefined}
           aria-invalid={error ? true : undefined}
           onChange={(event) => {
             setDraft(event.target.value);

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { TURNSTILE_URL } from "@/lib/cloudflare";
+import { readNumber } from "@/lib/number";
 import {
   type AnonSettings,
   type AnonSettingsPatch,
@@ -34,12 +35,6 @@ export function AnonSettingsSection() {
   return (
     <AnonSettingsForm saved={settings.data.anon} domains={domains.data.filter((domain) => domain.purpose !== "long")} />
   );
-}
-
-/** 把填的数字读成整数；不是范围内的整数就是 null */
-function readNumber(text: string, range: { min: number; max: number }): number | null {
-  const value = Number(text.trim());
-  return /^\d+$/.test(text.trim()) && value >= range.min && value <= range.max ? value : null;
 }
 
 function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Domain[] }) {

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AlertBadge, useStorageAlert } from "@/components/admin-sidebar";
 import { AnonSettingsSection } from "@/components/anon-settings";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
@@ -10,6 +10,7 @@ import { ForwardTargetSettings } from "@/components/forward-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
 import { SettingsBlock } from "@/components/settings-parts";
+import { AlertBadge, useStorageAlert } from "@/components/storage-alert";
 import { StorageSettings } from "@/components/storage-settings";
 import { SecuritySettings } from "@/components/totp";
 import { useHealth, useServerSettings, useUpdateSettings } from "@/lib/queries";
@@ -21,14 +22,6 @@ export const Route = createFileRoute("/admin/settings")({
   component: SettingsPage,
 });
 
-const TAB_TITLES = {
-  domains: "settings.tabs.domains",
-  anon: "settings.tabs.anon",
-  storage: "settings.tabs.storage",
-  account: "settings.tabs.account",
-  general: "settings.tabs.general",
-} as const satisfies Record<SettingsTab, string>;
-
 /**
  * 设置：左边一列页签，右边只显示选中那个页签的内容（屏幕窄时页签横着排在内容上面，可以左右滑）。
  * 域名与转发、匿名页、存储与清理、账号与安全都存在服务器上，跟着账号走；
@@ -38,6 +31,25 @@ function SettingsPage() {
   const { t } = useTranslation();
   const { tab = SETTINGS_TABS[0] } = Route.useSearch();
   const storageAlert = useStorageAlert();
+
+  // 每个页签里放什么。页签名在语言文件里（settings.tabs.<页签名>）；加页签时这里和 SETTINGS_TABS 各添一处，类型会提醒
+  const content: Record<SettingsTab, ReactNode> = {
+    domains: (
+      <>
+        <DomainSettings />
+        <ForwardTargetSettings />
+        <CloudflareKeySettings />
+      </>
+    ),
+    anon: (
+      <SettingsBlock title={t("settings.anonPage")} hint={t("settings.anonPageHint")}>
+        <AnonSettingsSection />
+      </SettingsBlock>
+    ),
+    storage: <StorageSettings />,
+    account: <SecuritySettings />,
+    general: <GeneralSettings />,
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -59,32 +71,14 @@ function SettingsPage() {
                 id === tab && "bg-accent font-medium text-foreground",
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{t(TAB_TITLES[id])}</span>
+              <span className="min-w-0 flex-1 truncate">{t(`settings.tabs.${id}`)}</span>
               {id === "storage" && storageAlert ? <AlertBadge alert={storageAlert} /> : null}
             </Link>
           ))}
         </nav>
         {/* key：换页签时内容区回到顶上 */}
         <div key={tab} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-4 py-6 md:px-6">
-            {tab === "domains" ? (
-              <>
-                <DomainSettings />
-                <ForwardTargetSettings />
-                <CloudflareKeySettings />
-              </>
-            ) : tab === "anon" ? (
-              <SettingsBlock title={t("settings.anonPage")} hint={t("settings.anonPageHint")}>
-                <AnonSettingsSection />
-              </SettingsBlock>
-            ) : tab === "storage" ? (
-              <StorageSettings />
-            ) : tab === "account" ? (
-              <SecuritySettings />
-            ) : (
-              <GeneralSettings />
-            )}
-          </div>
+          <div className="mx-auto w-full max-w-3xl px-4 py-6 md:px-6">{content[tab]}</div>
         </div>
       </div>
     </div>

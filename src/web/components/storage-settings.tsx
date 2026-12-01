@@ -5,18 +5,20 @@ import { useTranslation } from "react-i18next";
 
 import { Disclosure, linkClass, SwitchRow } from "@/components/form";
 import { LoadFailed } from "@/components/page";
-import { NumberSetting, SettingsBlock } from "@/components/settings-parts";
+import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import { R2_URL } from "@/lib/cloudflare";
 import { formatSize } from "@/lib/format";
 import { type StorageInfo, useRunCleanup, useServerSettings, useStorage, useUpdateSettings } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CLEANUP_RULES, type CleanupRule, FILES_LIMIT_GB, TRASH_DAYS } from "../../shared/rules";
-
-/** 用到这个比例起，用量条变红 */
-const ALERT_PERCENT = 80;
-
-const percentOf = (used: number, limit: number) => Math.min(100, Math.round((used / limit) * 100));
+import {
+  CLEANUP_DAYS,
+  CLEANUP_RULES,
+  type CleanupRule,
+  FILES_LIMIT_GB,
+  STORAGE_WARN_RATIO,
+  TRASH_DAYS,
+} from "../../shared/rules";
 
 /** 用量条。只是个示意，具体数字写在它下面那行字里，所以读屏软件不用念它 */
 function Meter({ percent, alert = false }: { percent: number; alert?: boolean }) {
@@ -66,7 +68,7 @@ function StorageUsage({ info }: { info: StorageInfo }) {
   const updateSettings = useUpdateSettings();
   const cleanup = settings.data?.cleanup;
   const { db } = info;
-  const dbPercent = percentOf(db.used, db.limit);
+  const dbPercent = db.percent;
 
   return (
     <>
@@ -141,11 +143,11 @@ function FileStorage({ files }: { files: StorageInfo["files"] }) {
     );
   }
 
-  const percent = percentOf(files.used, files.limit);
+  const percent = files.percent;
   const over = files.used > files.limit;
   return (
     <SettingsBlock id="files" title={t("storage.files")} hint={t("settings.storageOn")}>
-      <Meter percent={percent} alert={percent >= ALERT_PERCENT} />
+      <Meter percent={percent} alert={percent >= STORAGE_WARN_RATIO * 100} />
       <p className="mt-2 text-foreground-2 text-sm">
         {t("storage.filesUsage", { used: formatSize(files.used), limit: formatSize(files.limit), percent })}
       </p>
@@ -167,27 +169,27 @@ function FileStorage({ files }: { files: StorageInfo["files"] }) {
 
 function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
   const { t } = useTranslation();
-  if (rows.length === 0) return <p className="text-muted-foreground text-sm">{t("storage.topEmpty")}</p>;
   return (
-    <div className="overflow-hidden rounded-md border bg-card">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="whitespace-nowrap border-b text-left text-muted-foreground text-xs">
-            <th scope="col" className="px-3 py-2 font-normal">
+    <div className={settingsTable.wrap}>
+      <table className={settingsTable.table}>
+        <thead className={settingsTable.head}>
+          <tr className={settingsTable.headRow}>
+            <th scope="col" className={settingsTable.th}>
               {t("storage.colMailbox")}
             </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
+            <th scope="col" className={cn(settingsTable.th, "text-right")}>
               {t("storage.colCount")}
             </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
+            <th scope="col" className={cn(settingsTable.th, "text-right")}>
               {t("storage.colSize")}
             </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
+            <th scope="col" className={settingsTable.th}>
               <span className="sr-only">{t("storage.view")}</span>
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className={settingsTable.body}>
+          {rows.length === 0 ? <EmptyRow columns={4}>{t("storage.topEmpty")}</EmptyRow> : null}
           {rows.map((row) => {
             const name =
               row.kind === "long"
@@ -197,17 +199,31 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   : t("storage.allUnclaimed");
             const label = t("storage.viewOf", { name });
             return (
-              <tr key={`${row.kind}-${row.id ?? "all"}`}>
-                {/* w-full 让这一列吃掉剩下的宽度，max-w-0 让太长的地址在列里截断而不是把表格撑宽 */}
+              <tr key={`${row.kind}-${row.id ?? "all"}`} className={settingsTable.row}>
+                {/* 表格里：这一列吃掉剩下的宽度，太长的地址在列里截断；窄排里：自己占一整行 */}
                 <td
                   title={name}
-                  className={cn("w-full max-w-0 truncate px-3 py-2.5", row.kind === "long" && "meta-text text-[13px]")}
+                  className={cn(
+                    settingsTable.td,
+                    "@max-lg:basis-full truncate",
+                    row.kind === "long" ? "meta-text text-[13px] @lg:w-full @lg:max-w-0" : "@lg:w-full @lg:max-w-0",
+                  )}
                 >
                   {name}
                 </td>
-                <td className="meta-text whitespace-nowrap px-3 py-2.5 text-right text-xs">{row.count}</td>
-                <td className="meta-text whitespace-nowrap px-3 py-2.5 text-right text-xs">{formatSize(row.bytes)}</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                <td className={cn(settingsTable.td, "meta-text whitespace-nowrap text-right text-xs")}>
+                  <span className={cn(settingsTable.narrowOnly, "mr-1 font-sans text-muted-foreground")}>
+                    {t("storage.colCount")}
+                  </span>
+                  {row.count}
+                </td>
+                <td className={cn(settingsTable.td, "meta-text whitespace-nowrap text-right text-xs")}>
+                  <span className={cn(settingsTable.narrowOnly, "mr-1 font-sans text-muted-foreground")}>
+                    {t("storage.colSize")}
+                  </span>
+                  {formatSize(row.bytes)}
+                </td>
+                <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
                   {row.kind === "long" && row.id !== null ? (
                     <Link
                       to="/admin/mailbox/$mailboxId"
@@ -236,12 +252,13 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
   );
 }
 
-const RULE_ROWS = [
-  { rule: "trash", label: "settings.cleanupTrash", hint: null },
-  { rule: "anon", label: "settings.cleanupAnon", hint: "settings.cleanupAnonHint" },
-  { rule: "unclaimed", label: "settings.cleanupUnclaimed", hint: "settings.cleanupUnclaimedHint" },
-  { rule: "longRead", label: "settings.cleanupLongRead", hint: "settings.cleanupLongReadHint" },
-] as const satisfies readonly { rule: CleanupRule; label: string; hint: string | null }[];
+/** 四条规则各用哪句文案。按 Record 写，加一条规则漏了这里会编译报错 */
+const RULE_ROWS = {
+  trash: { label: "settings.cleanupTrash", hint: null },
+  anon: { label: "settings.cleanupAnon", hint: "settings.cleanupAnonHint" },
+  unclaimed: { label: "settings.cleanupUnclaimed", hint: "settings.cleanupUnclaimedHint" },
+  longRead: { label: "settings.cleanupLongRead", hint: "settings.cleanupLongReadHint" },
+} as const satisfies Record<CleanupRule, { label: string; hint: string | null }>;
 
 /**
  * 自动清理：一个总开关带四个子开关。
@@ -266,12 +283,15 @@ function CleanupSettings() {
         onCheckedChange={(on) => update.mutate({ cleanup: { trash: on, anon: on, unclaimed: on, longRead: on } })}
       />
       <div className="mt-4 grid gap-4 border-l pl-4">
-        {RULE_ROWS.map(({ rule, label, hint }) => (
+        {CLEANUP_RULES.map((rule) => (
           <div key={rule} className="grid gap-3">
             <SwitchRow
               sub
-              label={t(label, { days: trashDays ?? TRASH_DAYS.fallback })}
-              hint={hint ? t(hint) : undefined}
+              // 天数跟着规则常量走：以后调整固定天数，这里的说法自己就对了
+              label={t(RULE_ROWS[rule].label, {
+                days: rule === "trash" ? (trashDays ?? TRASH_DAYS.fallback) : CLEANUP_DAYS[rule],
+              })}
+              hint={RULE_ROWS[rule].hint ? t(RULE_ROWS[rule].hint) : undefined}
               checked={cleanup?.[rule] ?? false}
               disabled={!cleanup}
               onCheckedChange={(on) => update.mutate({ cleanup: { [rule]: on } })}
@@ -300,7 +320,7 @@ function CleanupSettings() {
 function RunCleanupNow() {
   const { t } = useTranslation();
   const run = useRunCleanup();
-  const removed = run.data ? Object.fromEntries(run.data.map(({ rule, count }) => [rule, count])) : null;
+  const removed = run.data ?? null;
   return (
     <div className="mt-4 rounded-md border border-dashed p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

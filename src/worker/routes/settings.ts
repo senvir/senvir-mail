@@ -2,12 +2,19 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, FILES_LIMIT_GB, PASSPHRASE_MAX, TRASH_DAYS } from "../../shared/rules";
+import {
+  ANON_HOURLY_LIMIT,
+  ANON_PREFIX_LENGTH,
+  CLEANUP_RULES,
+  FILES_LIMIT_GB,
+  PASSPHRASE_MAX,
+  TRASH_DAYS,
+} from "../../shared/rules";
 import { type AnonConfig, getAnonConfig, saveAnonConfig, turnstileActive } from "../anon";
-import { getCleanup, getTrashDays, saveCleanup, saveTrashDays } from "../cleanup";
-import { type Db, getSetting, setSetting } from "../db";
+import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
+import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
-import { getFilesLimitGb, saveFilesLimitGb } from "../storage";
+import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
@@ -39,28 +46,37 @@ function anonView(config: AnonConfig) {
   };
 }
 
-async function readSettings(db: Db) {
-  const [blockRemoteImages, anon, cleanup, trashDays, filesLimitGb] = await Promise.all([
-    getSetting(db, BLOCK_REMOTE_IMAGES, true),
-    getAnonConfig(db),
-    getCleanup(db),
-    getTrashDays(db),
-    getFilesLimitGb(db),
-  ]);
-  /**
-   * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理的四条规则各自开没开；
-   * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）
-   */
-  return { blockRemoteImages, anon: anonView(anon), cleanup, trashDays, filesLimitGb };
+/** 这几项设置的存法：一次读回来、一次写下去 */
+const SETTINGS_KEYS = [BLOCK_REMOTE_IMAGES, CLEANUP_KEY, TRASH_DAYS_KEY, FILES_LIMIT_KEY] as const;
+
+/** 存着的一个数；没有或者存坏了的用默认值 */
+const storedNumber = (stored: Map<string, unknown>, key: string, fallback: number) => {
+  const value = stored.get(key);
+  return typeof value === "number" ? value : fallback;
+};
+
+/**
+ * 给页面看的全部设置。
+ * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理的四条规则各自开没开；
+ * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）
+ */
+function settingsView(stored: Map<string, unknown>, anon: AnonConfig) {
+  return {
+    blockRemoteImages: (stored.get(BLOCK_REMOTE_IMAGES) as boolean | undefined) ?? true,
+    anon: anonView(anon),
+    cleanup: cleanupOf(stored.get(CLEANUP_KEY)),
+    trashDays: storedNumber(stored, TRASH_DAYS_KEY, TRASH_DAYS.fallback),
+    filesLimitGb: storedNumber(stored, FILES_LIMIT_KEY, FILES_LIMIT_GB.fallback),
+  };
 }
 
-/** 自动清理的开关：只改传过来的那几条 */
-const cleanupPatch = z.object({
-  trash: z.boolean().optional(),
-  anon: z.boolean().optional(),
-  unclaimed: z.boolean().optional(),
-  longRead: z.boolean().optional(),
-});
+async function readSettings(db: Db) {
+  const [stored, anon] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAnonConfig(db)]);
+  return settingsView(stored, anon);
+}
+
+/** 自动清理的开关：只改传过来的那几条。名字跟着 CLEANUP_RULES 走，加一条规则不用改这里 */
+const cleanupPatch = z.partialRecord(z.enum(CLEANUP_RULES), z.boolean());
 
 /** 跟着账号走的设置（存在服务端）。语言和深浅色是每台设备自己的，存在浏览器里，不在这儿 */
 export const settingsRoutes = new Hono<AppEnv>()
@@ -84,10 +100,12 @@ export const settingsRoutes = new Hono<AppEnv>()
       const db = c.var.db;
       const { blockRemoteImages, anon, cleanup, trashDays, filesLimitGb } = c.req.valid("json");
 
+      const [stored, currentAnon] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAnonConfig(db)]);
+      let nextAnon = currentAnon;
       if (anon) {
-        const next = { ...(await getAnonConfig(db)), ...anon };
+        nextAnon = { ...currentAnon, ...anon };
         // 开关开着却缺密钥的话，访客那边其实没有验证，管理员还以为有。所以不让存成这样
-        if (next.turnstileEnabled && !turnstileActive(next)) {
+        if (nextAnon.turnstileEnabled && !turnstileActive(nextAnon)) {
           return c.json({ error: "turnstile_keys_required" as const }, 400);
         }
         if (anon.defaultDomainId != null) {
@@ -98,13 +116,17 @@ export const settingsRoutes = new Hono<AppEnv>()
             .get();
           if (!usable) return c.json({ error: "invalid_input" as const }, 400);
         }
-        await saveAnonConfig(db, anon);
       }
-      if (blockRemoteImages !== undefined) await setSetting(db, BLOCK_REMOTE_IMAGES, blockRemoteImages);
-      if (cleanup) await saveCleanup(db, cleanup);
-      if (trashDays !== undefined) await saveTrashDays(db, trashDays);
-      if (filesLimitGb !== undefined) await saveFilesLimitGb(db, filesLimitGb);
 
-      return c.json(await readSettings(db));
+      // 这几项一次写完；匿名页那组字段各自是一批
+      const entries: [string, unknown][] = [];
+      if (blockRemoteImages !== undefined) entries.push([BLOCK_REMOTE_IMAGES, blockRemoteImages]);
+      if (cleanup) entries.push([CLEANUP_KEY, { ...cleanupOf(stored.get(CLEANUP_KEY)), ...cleanup }]);
+      if (trashDays !== undefined) entries.push([TRASH_DAYS_KEY, trashDays]);
+      if (filesLimitGb !== undefined) entries.push([FILES_LIMIT_KEY, filesLimitGb]);
+      await Promise.all([setSettings(db, entries), anon ? saveAnonConfig(db, anon) : null]);
+
+      for (const [key, value] of entries) stored.set(key, value);
+      return c.json(settingsView(stored, nextAnon));
     },
   );

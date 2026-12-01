@@ -4,9 +4,10 @@ import { z } from "zod";
 
 import { MEMO_MAX } from "../../shared/rules";
 import { addresses, messages } from "../db/schema";
+import { mailOfKind } from "../mail/kind";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
-import { contains, listColumns, mailOfKind, searchNeedle, toListItem } from "./messages";
+import { contains, listColumns, searchNeedle, toListItem } from "./messages";
 
 /** 一次最多列出多少个地址；再多就靠搜索 */
 const UNCLAIMED_GROUPS_MAX = 50;

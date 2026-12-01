@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 
-import { CLEANUP_RULES } from "../../shared/rules";
+import { percentOf } from "../../shared/rules";
 import { runCleanup } from "../cleanup";
 import type { AddressKind } from "../db/schema";
 import { bucketOf, dbUsage, gbToBytes, getFilesLimitGb } from "../storage";
@@ -48,16 +48,19 @@ export const storageRoutes = new Hono<AppEnv>()
         ORDER BY bytes DESC`),
     ]);
     const rawBytes = rows.reduce((total, row) => total + row.rawBytes, 0);
+    const bucket = bucketOf(c.env);
+    /** 管理员给这个程序定的额度（字节）。超过只提醒，不会停 */
+    const limitBytes = gbToBytes(limitGb);
     return c.json({
       db: usage,
       files: {
         /** 附件存储接上了没有 */
-        enabled: bucketOf(c.env) !== null,
+        enabled: bucket !== null,
         /** 存过原文、现在却没接上：多半是哪次部署没带上它，重新部署一次就好 */
-        lost: bucketOf(c.env) === null && rawBytes > 0,
+        lost: bucket === null && rawBytes > 0,
         used: rawBytes,
-        /** 管理员给这个程序定的额度（字节）。超过只提醒，不会停 */
-        limit: gbToBytes(limitGb),
+        limit: limitBytes,
+        percent: percentOf(rawBytes, limitBytes),
       },
       top: rows.slice(0, TOP_ROWS).map(({ kind, id, address, count, bytes }) => ({ kind, id, address, count, bytes })),
       /** 开发和验收用的入口开没开（见下面的 /cleanup） */
@@ -70,6 +73,5 @@ export const storageRoutes = new Hono<AppEnv>()
    */
   .post("/cleanup", async (c) => {
     if (c.env.DEV_TOOLS !== "1") return c.json({ error: "not_found" as const }, 404);
-    const removed = await runCleanup(c.env);
-    return c.json({ removed: CLEANUP_RULES.map((rule) => ({ rule, count: removed[rule] })) });
+    return c.json({ removed: await runCleanup(c.env) });
   });

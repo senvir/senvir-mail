@@ -3,6 +3,8 @@ import { ImageOff } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { settingsLink } from "@/lib/settings-tabs";
+
 /**
  * 邮件正文的安全显示。
  *
@@ -122,7 +124,7 @@ const MIN_ZOOM = 0.4;
 function HtmlBody({
   html,
   blockImages,
-  settingsLink,
+  isAdmin,
   title,
   column,
   embedded,
@@ -130,7 +132,7 @@ function HtmlBody({
 }: {
   html: string;
   blockImages: boolean;
-  settingsLink: boolean;
+  isAdmin: boolean;
   title: string;
   column: RefObject<HTMLElement | null>;
   embedded: EmbeddedImages | null;
@@ -264,11 +266,9 @@ function HtmlBody({
           >
             {t("read.loadImages")}
           </button>
-          {settingsLink ? (
+          {isAdmin ? (
             <Link
-              to="/admin/settings"
-              search={{ tab: "general" }}
-              hash="reading"
+              {...settingsLink("reading")}
               className="ml-auto rounded-sm text-muted-foreground text-xs underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {t("read.imagesSettingsLink")}
@@ -334,7 +334,7 @@ export function MailBody({
   text,
   truncatedNote,
   blockImages,
-  settingsLink = true,
+  isAdmin = true,
   title,
   column,
   embedded,
@@ -345,8 +345,8 @@ export function MailBody({
   /** 正文被截断过时，正文上方的那句说明；没截断是 null */
   truncatedNote: string | null;
   blockImages: boolean;
-  /** 屏蔽图片的提示条上要不要带"去设置里关掉屏蔽"的链接。匿名页的访客进不了设置，不带 */
-  settingsLink?: boolean;
+  /** 看信的是不是后台里登录的管理员：屏蔽图片的提示条上只有管理员才有"去设置里关掉"的链接 */
+  isAdmin?: boolean;
   /** 给读屏软件的框名字，一般用邮件主题 */
   title: string;
   /** 读信区里装着主题、正文、附件的那一栏：HTML 邮件比它宽时，会把它加宽 */
@@ -366,7 +366,7 @@ export function MailBody({
         <HtmlBody
           html={html}
           blockImages={blockImages}
-          settingsLink={settingsLink}
+          isAdmin={isAdmin}
           title={title}
           column={column}
           embedded={embedded}

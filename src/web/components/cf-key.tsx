@@ -228,17 +228,16 @@ export function CloudflareKeySettings() {
   const { t, i18n } = useTranslation();
   const key = useCfKey();
   const remove = useDeleteCfKey();
-  const [saving, setSaving] = useState(false);
-  /** 弹窗是"存一把"还是"换一把"：打开那一刻定下来，存成功后状态变了、弹窗还在淡出时标题也不跟着跳 */
-  const [replacing, setReplacing] = useState(false);
+  /** 弹窗开着没有、开的时候是"存一把"还是"换一把"：都在打开那一刻定下来，存成功后状态变了、弹窗还在淡出时标题也不跟着跳 */
+  const [editor, setEditor] = useState({ open: false, replace: false });
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const saved = key.data?.saved ?? null;
+  const closeEditor = () => setEditor((current) => ({ ...current, open: false }));
   const openSave = () => {
     setError(null);
-    setReplacing(saved !== null);
-    setSaving(true);
+    setEditor({ open: true, replace: saved !== null });
   };
 
   return (
@@ -293,14 +292,14 @@ export function CloudflareKeySettings() {
         </div>
       )}
 
-      <Dialog open={saving} onOpenChange={setSaving}>
+      <Dialog open={editor.open} onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{replacing ? t("cfkey.replaceTitle") : t("cfkey.saveTitle")}</DialogTitle>
-            <DialogDescription>{replacing ? t("cfkey.replaceIntro") : t("cfkey.saveIntro")}</DialogDescription>
+            <DialogTitle>{editor.replace ? t("cfkey.replaceTitle") : t("cfkey.saveTitle")}</DialogTitle>
+            <DialogDescription>{editor.replace ? t("cfkey.replaceIntro") : t("cfkey.saveIntro")}</DialogDescription>
           </DialogHeader>
           {/* 表单放在里面一层：每次打开都是一张新的空表 */}
-          <SaveKeyForm onClose={() => setSaving(false)} />
+          <SaveKeyForm onClose={closeEditor} />
         </DialogContent>
       </Dialog>
 

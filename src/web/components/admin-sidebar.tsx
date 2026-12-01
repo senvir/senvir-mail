@@ -18,6 +18,7 @@ import { Brand } from "@/components/brand";
 import { IconAction } from "@/components/icon-action";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { ThemeToggle } from "@/components/prefs";
+import { AlertBadge, type StorageAlert, useStorageAlert } from "@/components/storage-alert";
 import { splitAddress } from "@/lib/format";
 import { type Mailbox, useCounts, useLogout, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -29,30 +30,6 @@ const navActiveClass =
 
 /** 邮箱超过这么多个时，标题行换成筛选框，列表限高、自己滚动 */
 const FILTER_FROM = 8;
-
-/** 导航项右边红色的提醒：text 是显示的字，label 是念给读屏软件的整句话，strong 是更醒目的那种（已满） */
-export interface StorageAlert {
-  text: string;
-  label: string;
-  strong: boolean;
-}
-
-/** 那个红色的提醒本身。侧边栏的导航项和设置页的页签长得一样 */
-export function AlertBadge({ alert }: { alert: StorageAlert }) {
-  return (
-    <span
-      role="img"
-      aria-label={alert.label}
-      title={alert.label}
-      className={cn(
-        "shrink-0 text-destructive",
-        alert.strong ? "rounded-sm bg-destructive/10 px-1 text-[11px] leading-4" : "meta-text text-xs",
-      )}
-    >
-      {alert.text}
-    </span>
-  );
-}
 
 function NavItem({
   to,
@@ -226,18 +203,6 @@ function MailboxSection({ onNavigate }: { onNavigate?: () => void }) {
       <NewMailboxDialog open={creating} onOpenChange={setCreating} onLeave={onNavigate} />
     </>
   );
-}
-
-/** 数据库用到八成起的红色提醒：快满时是百分比，写满了是"已满"。侧边栏的"设置"和设置里的"存储与清理"页签都挂它 */
-export function useStorageAlert(): StorageAlert | null {
-  const { t } = useTranslation();
-  const usage = useCounts().data?.storage;
-  if (!usage || usage.level === "ok") return null;
-  return {
-    text: usage.level === "full" ? t("nav.storageFull") : `${usage.percent}%`,
-    label: t("nav.storageUsed", { percent: usage.percent }),
-    strong: usage.level === "full",
-  };
 }
 
 /** 后台侧边栏：顶上是名字和深浅色切换，下面是导航和邮箱列表。手机里放进抽屉，内容不变。 */

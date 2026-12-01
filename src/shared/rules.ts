@@ -83,6 +83,9 @@ export const STORAGE_WARN_RATIO = 0.8;
 export const STORAGE_FULL_RATIO = 0.98;
 export type StorageLevel = "ok" | "warn" | "full";
 
+/** 用了百分之几（0–100，封顶 100）。数据库和附件存储的用量条都用它，取整的办法只此一份 */
+export const percentOf = (used: number, limit: number) => Math.min(100, Math.round((used / limit) * 100));
+
 /** 回收站里的邮件放满几天后清空：可设范围和默认值 */
 export const TRASH_DAYS = { min: 1, max: 365, fallback: 30 } as const;
 

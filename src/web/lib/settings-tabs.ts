@@ -5,6 +5,22 @@
 export const SETTINGS_TABS = ["domains", "anon", "storage", "account", "general"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
+/** 设置页里带 # 的那几块各在哪个页签下。挪块的时候只改这一张表，别处带锚点的链接都跟着对 */
+export const SETTINGS_BLOCKS = {
+  domains: "domains",
+  forward: "domains",
+  cloudflare: "domains",
+  files: "storage",
+  cleanup: "storage",
+  reading: "general",
+} as const satisfies Record<string, SettingsTab>;
+export type SettingsBlockId = keyof typeof SETTINGS_BLOCKS;
+
+/** 跳到设置页某一块：页签和 # 一起给，调用处只写块名 */
+export function settingsLink(block: SettingsBlockId) {
+  return { to: "/admin/settings" as const, search: { tab: SETTINGS_BLOCKS[block] }, hash: block };
+}
+
 export interface SettingsSearch {
   tab?: SettingsTab;
 }

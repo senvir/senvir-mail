@@ -58,7 +58,7 @@ export function AnonReading({
       </div>
 
       {mail ? (
-        <MailArticle key={mail.id} mail={mail} files={anonFiles} blockImages settingsLink={false} />
+        <MailArticle key={mail.id} mail={mail} files={anonFiles} blockImages isAdmin={false} />
       ) : detail.isError ? (
         <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (

@@ -5,9 +5,9 @@ import { z } from "zod";
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses } from "../anon";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
+import { mailOfKind } from "../mail/kind";
 import { dbUsage } from "../storage";
 import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
-import { mailOfKind } from "./messages";
 
 const memo = z.string().trim().max(MEMO_MAX);
 
@@ -64,8 +64,8 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({
       pool: pool[0]?.n ?? 0,
       unclaimed: unclaimed[0]?.n ?? 0,
-      /** 数据库用了百分之几、快满了没有：侧栏"存储"旁边的提示和写满时的横幅用 */
-      storage: { level: usage.level, percent: Math.min(100, Math.round((usage.used / usage.limit) * 100)) },
+      /** 数据库用了百分之几、快满了没有：侧栏"设置"旁边的提示和写满时的横幅用 */
+      storage: { level: usage.level, percent: usage.percent },
     });
   })
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
+import { LoadFailed } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatSize } from "@/lib/format";
@@ -96,12 +97,7 @@ function RawDialog({
             {raw.data}
           </pre>
         ) : raw.isError ? (
-          <div className="flex flex-col items-center gap-3 py-6 text-center text-muted-foreground text-sm">
-            <p>{t("inbox.rawFailed")}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void raw.refetch()}>
-              {t("common.retry")}
-            </Button>
-          </div>
+          <LoadFailed text={t("inbox.rawFailed")} onRetry={() => void raw.refetch()} />
         ) : (
           <p className="py-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
         )}

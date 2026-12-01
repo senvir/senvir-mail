@@ -124,7 +124,8 @@ export function useServerSettings() {
 }
 
 export function useStorage() {
-  return useQuery({ queryKey: keys.storage, queryFn: fetchStorage });
+  // 用量要按邮件总数扫一遍索引，页签切来切去时别每次都重新算
+  return useQuery({ queryKey: keys.storage, queryFn: fetchStorage, staleTime: 30_000 });
 }
 
 /** 立即跑一轮自动清理（只在开发和验收时有这个入口）。删掉的邮件可能在任何列表里，所以跑完全部重新拉 */
@@ -392,10 +393,13 @@ export function useUpdateSettings() {
       trashDays?: number;
       filesLimitGb?: number;
     }) => call(api.settings.$patch({ json: patch })),
-    // 开关类的设置点了就该立刻变，先改页面上的，等服务器回来再对一遍
-    onMutate: ({ anon: _anon, cleanup, ...rest }) => {
-      // 匿名页那一组要点"保存"、等服务器说行才算数，不在这里先改
-      const simple = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
+    // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
+    // 白名单：以后新加一组"点保存才生效"的设置（像匿名页那样）不会被顺手先改到页面上
+    onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, cleanup }) => {
+      const simple: Partial<ServerSettings> = {};
+      if (blockRemoteImages !== undefined) simple.blockRemoteImages = blockRemoteImages;
+      if (trashDays !== undefined) simple.trashDays = trashDays;
+      if (filesLimitGb !== undefined) simple.filesLimitGb = filesLimitGb;
       if (Object.keys(simple).length === 0 && !cleanup) return;
       qc.setQueryData<ServerSettings>(keys.settings, (current) =>
         current ? { ...current, ...simple, cleanup: { ...current.cleanup, ...cleanup } } : current,
