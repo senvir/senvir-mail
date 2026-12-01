@@ -14,7 +14,7 @@ export const settings = sqliteTable("settings", {
 export const DOMAIN_PURPOSES = ["long", "anon", "both"] as const;
 export type DomainPurpose = (typeof DOMAIN_PURPOSES)[number];
 
-/** 没建过的地址来信时怎么办：拒收，或者收进"未认领"（第四步开放）。 */
+/** 没建过的地址来信时怎么办：拒收，或者收进"未认领"。只用于匿名的域名一律拒收，不看这一项。 */
 export const UNKNOWN_POLICIES = ["reject", "unclaimed"] as const;
 export type UnknownPolicy = (typeof UNKNOWN_POLICIES)[number];
 
@@ -47,14 +47,29 @@ export const addresses = sqliteTable(
     memo: text("memo").notNull().default(""),
     /** 暂停收信：来信直接拒收，发件人会收到退信 */
     paused: integer("paused", { mode: "boolean" }).notNull().default(false),
+    /** 匿名地址：管理员登录着生成的，记在账号下，换设备登录也看得到 */
+    ownerAdmin: integer("owner_admin", { mode: "boolean" }).notNull().default(false),
+    /** 匿名地址：访客生成的，记在那台设备的"钥匙"下。这里只存钥匙的 SHA-256，拿到数据库也冒充不了 */
+    ownerKeyHash: text("owner_key_hash"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
   },
-  (t) => [index("addresses_kind_idx").on(t.kind), index("addresses_domain_idx").on(t.domainId)],
+  (t) => [
+    index("addresses_kind_idx").on(t.kind),
+    index("addresses_domain_idx").on(t.domainId),
+    index("addresses_owner_key_idx").on(t.ownerKeyHash),
+  ],
 );
 
-/** 用过的匿名地址名单：删掉的匿名地址记在这里，永不再分配，来信一律拒收（第四步开始写入）。 */
+/** 匿名页生成地址的计数（按 IP、按小时），用来限制一个 IP 一小时能生成几个地址。 */
+export const anonRate = sqliteTable("anon_rate", {
+  ip: text("ip").primaryKey(),
+  count: integer("count").notNull().default(0),
+  windowStart: integer("window_start", { mode: "timestamp_ms" }).notNull(),
+});
+
+/** 用过的匿名地址名单：删掉的匿名地址记在这里，永不再分配，来信一律拒收。 */
 export const usedAddresses = sqliteTable("used_addresses", {
   address: text("address").primaryKey(),
   usedAt: integer("used_at", { mode: "timestamp_ms" })

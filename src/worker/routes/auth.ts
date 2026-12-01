@@ -9,9 +9,8 @@ import {
   deleteSession,
   getPasswordRecord,
   LOGIN_WINDOW_MS,
-  lockedFor,
-  recordLoginFailure,
   savePasswordIfUnset,
+  takeLoginAttempt,
   throttleKey,
 } from "../auth";
 import { hub } from "../realtime";
@@ -46,17 +45,18 @@ export const authRoutes = new Hono<AppEnv>()
   .post("/login", jsonBody(z.object({ password: z.string().min(1).max(256) })), async (c) => {
     const db = c.var.db;
     const key = throttleKey(c.req.header("cf-connecting-ip"));
-    // 被限制期间直接拒绝，不去算哈希
-    const wait = await lockedFor(db, key);
-    if (wait > 0) return c.json({ error: "locked" as const, retryAfter: wait }, 429);
-
     const record = await getPasswordRecord(db);
     if (!record) return c.json({ error: "not_set_up" as const }, 409);
 
+    // 先领一次机会再核对：被限制期间直接拒绝，不去算哈希
+    const attempt = await takeLoginAttempt(db, key);
+    if (!attempt.allowed) return c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429);
+
     if (!(await hub(c.env).verifyPassword(c.req.valid("json").password, record))) {
-      const remaining = await recordLoginFailure(db, key);
-      if (remaining === 0) return c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429);
-      return c.json({ error: "wrong_password" as const, remaining }, 401);
+      if (attempt.remaining === 0) {
+        return c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429);
+      }
+      return c.json({ error: "wrong_password" as const, remaining: attempt.remaining }, 401);
     }
 
     await clearLoginFailures(db, key);

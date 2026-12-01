@@ -1,22 +1,34 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
+import { retireAddresses } from "../anon";
 import { addresses, domains, messages } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
+
+/**
+ * 一个地址的未读数（放在查 addresses 表的语句里用）。
+ * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
+ * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
+ * （D1 按读了多少行计费）。条件要写成字面量、和索引的定义一模一样，SQLite 才认。
+ */
+export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL)`;
+
+/** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
+export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
+export const lastMailAt = sql<
+  number | null
+>`(SELECT max(m.received_at) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
 
 const mailboxColumns = {
   id: addresses.id,
   address: addresses.address,
   memo: addresses.memo,
   paused: addresses.paused,
-  // 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
-  // 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
-  // （D1 按读了多少行计费）。条件要写成字面量、和索引的定义一模一样，SQLite 才认。
-  unread: sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL)`,
+  unread: unreadCount,
 };
 
 const isLongMailbox = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "long"));
@@ -32,6 +44,27 @@ export const mailboxRoutes = new Hono<AppEnv>()
       .where(eq(addresses.kind, "long"))
       .orderBy(asc(addresses.address));
     return c.json({ mailboxes: rows });
+  })
+
+  /** 侧栏上两个入口旁边的数字：匿名池里有几个地址、"未认领"里有几封邮件 */
+  .get("/counts", async (c) => {
+    const db = c.var.db;
+    const [pool, unclaimed] = await db.batch([
+      db.select({ n: count() }).from(addresses).where(eq(addresses.kind, "anon")),
+      db
+        .select({ n: count() })
+        .from(messages)
+        .where(
+          and(
+            isNull(messages.deletedAt),
+            inArray(
+              messages.addressId,
+              db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, "unclaimed")),
+            ),
+          ),
+        ),
+    ]);
+    return c.json({ pool: pool[0]?.n ?? 0, unclaimed: unclaimed[0]?.n ?? 0 });
   })
 
   .post(
@@ -88,11 +121,13 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  /** 删除邮箱：里面的邮件一起彻底删除（数据库的级联删除） */
+  /**
+   * 删除邮箱：里面的邮件一起彻底删除（数据库的级联删除），地址记进"已用过"名单。
+   * 之后发给它的信拒收，匿名页也不会把它分给访客；管理员自己想要的话可以原样再建一个。
+   */
   .delete("/:id", async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const row = await c.var.db.delete(addresses).where(isLongMailbox(id)).returning({ id: addresses.id }).get();
-    if (!row) return c.json({ error: "not_found" as const }, 404);
+    if ((await retireAddresses(c.var.db, isLongMailbox(id))) === 0) return c.json({ error: "not_found" as const }, 404);
     return c.json({ ok: true });
   });

@@ -50,6 +50,8 @@
   --keycap-shadow-lg: inset 0 1px 0 #ffffff, 0 2px 0 #d4d4d8, 0 6px 12px rgb(0 0 0 / 0.06);
   /* 文字的中间一档：比正文浅、比说明文字深，用在已读邮件的发件人和主题上 */
   --foreground-2: #525252;
+  /* "实时"指示灯的绿：整个界面唯一的彩色，只在实时连接通着的时候出现 */
+  --live: #16a34a;
 }
 
 .dark {
@@ -86,12 +88,14 @@
   --keycap-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 0 #09090a;
   --keycap-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 #09090a, 0 6px 12px rgb(0 0 0 / 0.35);
   --foreground-2: #a1a1a6;
+  --live: #4cc38a;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-foreground-2: var(--foreground-2);
+  --color-live: var(--live);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);

@@ -100,11 +100,13 @@ const MIN_ZOOM = 0.4;
 function HtmlBody({
   html,
   blockImages,
+  settingsLink,
   title,
   column,
 }: {
   html: string;
   blockImages: boolean;
+  settingsLink: boolean;
   title: string;
   column: RefObject<HTMLElement | null>;
 }) {
@@ -220,13 +222,15 @@ function HtmlBody({
           >
             {t("read.loadImages")}
           </button>
-          <Link
-            to="/admin/settings"
-            hash="reading"
-            className="ml-auto rounded-sm text-muted-foreground text-xs underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {t("read.imagesSettingsLink")}
-          </Link>
+          {settingsLink ? (
+            <Link
+              to="/admin/settings"
+              hash="reading"
+              className="ml-auto rounded-sm text-muted-foreground text-xs underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {t("read.imagesSettingsLink")}
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {/* 随信附带的图片现在显示不了：说一声，免得图片悄悄不见了 */}
@@ -284,6 +288,7 @@ export function MailBody({
   text,
   truncated,
   blockImages,
+  settingsLink = true,
   title,
   column,
 }: {
@@ -291,6 +296,8 @@ export function MailBody({
   text: string | null;
   truncated: boolean;
   blockImages: boolean;
+  /** 屏蔽图片的提示条上要不要带"去设置里关掉屏蔽"的链接。匿名页的访客进不了设置，不带 */
+  settingsLink?: boolean;
   /** 给读屏软件的框名字，一般用邮件主题 */
   title: string;
   /** 读信区里装着主题、正文、附件的那一栏：HTML 邮件比它宽时，会把它加宽 */
@@ -303,7 +310,7 @@ export function MailBody({
         <p className="mb-4 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-2">{t("read.truncated")}</p>
       ) : null}
       {html ? (
-        <HtmlBody html={html} blockImages={blockImages} title={title} column={column} />
+        <HtmlBody html={html} blockImages={blockImages} settingsLink={settingsLink} title={title} column={column} />
       ) : text ? (
         <TextBody text={text} />
       ) : (

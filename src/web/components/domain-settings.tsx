@@ -5,7 +5,14 @@ import { ErrorText, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, errorCode, fallbackErrorKey } from "@/lib/api";
-import { type DomainPurpose, useCreateDomain, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
+import {
+  type DomainPurpose,
+  type UnknownPolicy,
+  useCreateDomain,
+  useDeleteDomain,
+  useDomains,
+  useUpdateDomain,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { DOMAIN_NAME } from "../../shared/rules";
 
@@ -15,6 +22,9 @@ const PURPOSE_LABEL = {
   anon: "settings.purposeAnon",
   both: "settings.purposeBoth",
 } as const;
+
+/** 域名列表里"没建过的地址怎么处理"那一格的宽度 */
+const UNKNOWN_WIDTH = "min-w-0 flex-1 basis-52 md:w-52 md:flex-none";
 
 function PurposeSelect({
   value,
@@ -117,7 +127,7 @@ export function DomainSettings() {
         <ul className="divide-y rounded-md border bg-card">
           {domains.data.map((domain) => (
             <li key={domain.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-              <span className="meta-text min-w-0 flex-1 basis-40 truncate text-sm">{domain.name}</span>
+              <span className="meta-text min-w-0 flex-1 basis-32 truncate text-sm">{domain.name}</span>
               <PurposeSelect
                 value={domain.purpose}
                 label={t("settings.purposeOf", { domain: domain.name })}
@@ -125,8 +135,31 @@ export function DomainSettings() {
                   setListError(null);
                   update.mutate({ id: domain.id, purpose: next }, { onError: (cause) => setListError(generic(cause)) });
                 }}
-                className="h-8 w-36 shrink-0 md:text-[13px]"
+                className="h-8 w-32 shrink-0 md:text-[13px]"
               />
+              {/* 手机上这一项单独占一行、能多宽就多宽（字号大，定宽会把选项的字截掉）；宽屏上定宽，各行对齐 */}
+              {domain.purpose === "anon" ? (
+                <span className={cn(UNKNOWN_WIDTH, "text-muted-foreground text-xs")}>
+                  {t("settings.unknownAnonOnly")}
+                </span>
+              ) : (
+                <select
+                  aria-label={t("settings.unknownOf", { domain: domain.name })}
+                  title={t("settings.unknownOf", { domain: domain.name })}
+                  value={domain.unknownPolicy}
+                  onChange={(event) => {
+                    setListError(null);
+                    update.mutate(
+                      { id: domain.id, unknownPolicy: event.target.value as UnknownPolicy },
+                      { onError: (cause) => setListError(generic(cause)) },
+                    );
+                  }}
+                  className={cn(selectClass, UNKNOWN_WIDTH, "h-8 md:text-[13px]")}
+                >
+                  <option value="reject">{t("settings.unknownReject")}</option>
+                  <option value="unclaimed">{t("settings.unknownCollect")}</option>
+                </select>
+              )}
               <Button
                 type="button"
                 variant="ghost"

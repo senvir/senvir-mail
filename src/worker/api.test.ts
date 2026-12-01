@@ -2,7 +2,8 @@ import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { MAX_LOGIN_FAILS } from "./auth";
+import { LOGIN_WINDOW_MS, MAX_LOGIN_FAILS, takeLoginAttempt } from "./auth";
+import { getDb } from "./db";
 import { handleEmail } from "./email";
 import { adminClient, clearData, client, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
 
@@ -83,6 +84,28 @@ describe("登录", () => {
     expect((await other.send("POST", "/auth/login", { password: PASSWORD })).status).toBe(200);
   });
 
+  it("限制到期后重新给满次数；隔了一轮的错误不累计", async () => {
+    const db = getDb(env);
+    const start = Date.UTC(2026, 0, 1);
+    const at = (ms: number) => new Date(start + ms);
+    const fresh = { allowed: true, remaining: MAX_LOGIN_FAILS - 1 };
+
+    for (let i = 1; i <= MAX_LOGIN_FAILS; i++) {
+      expect(await takeLoginAttempt(db, "a", at(i))).toEqual({ allowed: true, remaining: MAX_LOGIN_FAILS - i });
+    }
+    // 第 5 次起算的 15 分钟内都不放行，到点后重新从头数
+    expect(await takeLoginAttempt(db, "a", at(MAX_LOGIN_FAILS + 1))).toMatchObject({ allowed: false });
+    expect(await takeLoginAttempt(db, "a", at(MAX_LOGIN_FAILS + LOGIN_WINDOW_MS - 1000))).toEqual({
+      allowed: false,
+      retryAfter: 1,
+    });
+    expect(await takeLoginAttempt(db, "a", at(MAX_LOGIN_FAILS + LOGIN_WINDOW_MS + 1))).toEqual(fresh);
+
+    await takeLoginAttempt(db, "b", at(0));
+    await takeLoginAttempt(db, "b", at(1));
+    expect(await takeLoginAttempt(db, "b", at(LOGIN_WINDOW_MS + 1))).toEqual(fresh);
+  });
+
   it("输对密码会清掉之前的错误次数；退出后要重新登录", async () => {
     await adminClient();
     const c = client("198.51.100.9");
@@ -107,8 +130,9 @@ describe("域名和长期邮箱", () => {
 
     expect((await c.send("PATCH", `/domains/${domainId}`, { purpose: "both" })).status).toBe(200);
     expect(await (await c.get("/domains")).json()).toEqual({
-      domains: [{ id: domainId, name: "example.com", purpose: "both" }],
+      domains: [{ id: domainId, name: "example.com", purpose: "both", unknownPolicy: "reject" }],
     });
+    expect((await c.send("PATCH", `/domains/${domainId}`, {})).status).toBe(400);
 
     const blocked = await c.send("DELETE", `/domains/${domainId}`);
     expect(blocked.status).toBe(409);
@@ -247,8 +271,8 @@ describe("邮件", () => {
 
   it("阅读设置：默认屏蔽远程图片，可以关掉", async () => {
     const c = await adminClient();
-    expect(await (await c.get("/settings")).json()).toEqual({ blockRemoteImages: true });
+    expect(await (await c.get("/settings")).json()).toMatchObject({ blockRemoteImages: true });
     await c.send("PATCH", "/settings", { blockRemoteImages: false });
-    expect(await (await c.get("/settings")).json()).toEqual({ blockRemoteImages: false });
+    expect(await (await c.get("/settings")).json()).toMatchObject({ blockRemoteImages: false });
   });
 });

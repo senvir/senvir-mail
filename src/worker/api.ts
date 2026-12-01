@@ -1,12 +1,16 @@
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 
+import { anonRoutes } from "./routes/anon";
 import { authRoutes } from "./routes/auth";
 import { type AppEnv, withDb } from "./routes/common";
 import { domainRoutes } from "./routes/domains";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
+import { poolRoutes } from "./routes/pool";
+import { realtimeRoutes } from "./routes/realtime";
 import { settingsRoutes } from "./routes/settings";
+import { unclaimedRoutes } from "./routes/unclaimed";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -28,7 +32,11 @@ const routes = app
   .route("/domains", domainRoutes)
   .route("/mailboxes", mailboxRoutes)
   .route("/messages", messageRoutes)
-  .route("/settings", settingsRoutes);
+  .route("/settings", settingsRoutes)
+  .route("/anon", anonRoutes)
+  .route("/pool", poolRoutes)
+  .route("/unclaimed", unclaimedRoutes)
+  .route("/realtime", realtimeRoutes);
 
 /** 前端用 hono/client 拿到的接口类型 */
 export type AppType = typeof routes;

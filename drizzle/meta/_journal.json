@@ -15,6 +15,13 @@
       "when": 1796018580985,
       "tag": "0001_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796026351977,
+      "tag": "0002_anon",
+      "breakpoints": true
     }
   ]
 }

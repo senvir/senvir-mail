@@ -7,14 +7,20 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import "./index.css";
 import "./theme";
+import { anonKeys } from "./lib/anon";
 import { ApiError } from "./lib/api";
 import { keys } from "./lib/queries";
 import { routeTree } from "./routeTree.gen";
 
-/** 登录过期（接口回 401）时重新问一遍登录状态，后台会自己换成登录页 */
+/**
+ * 登录过期、匿名页的口令失效（接口回 401）、或者管理员把匿名页关了（anon_closed）时，重新问一遍现在的状态：
+ * 后台会自己换成登录页，匿名页会自己换成输口令的页面或"没有对外开放"。
+ */
 function onApiError(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) {
-    void queryClient.invalidateQueries({ queryKey: keys.auth });
+  if (!(error instanceof ApiError)) return;
+  if (error.status === 401) void queryClient.invalidateQueries({ queryKey: keys.auth });
+  if (error.status === 401 || error.code === "anon_closed") {
+    void queryClient.invalidateQueries({ queryKey: anonKeys.state });
   }
 }
 

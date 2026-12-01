@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AnonSettingsSection } from "@/components/anon-settings";
 import { DomainSettings } from "@/components/domain-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
@@ -39,6 +40,10 @@ function SettingsPage() {
       <div className="mx-auto w-full max-w-2xl px-4 py-6 md:px-6">
         <Section id="domains" title={t("settings.domains")} hint={t("settings.domainsHint")}>
           <DomainSettings />
+        </Section>
+
+        <Section id="anon" title={t("settings.anonPage")} hint={t("settings.anonPageHint")}>
+          <AnonSettingsSection />
         </Section>
 
         <Section id="reading" title={t("settings.reading")}>

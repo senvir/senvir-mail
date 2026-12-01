@@ -20,7 +20,7 @@ import { IconAction } from "@/components/icon-action";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { PrefsFields } from "@/components/prefs";
 import { splitAddress } from "@/lib/format";
-import { type Mailbox, useLogout, useMailboxes } from "@/lib/queries";
+import { type Mailbox, useCounts, useLogout, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const navItemClass =
@@ -43,7 +43,7 @@ function NavItem({
   exact?: boolean;
   icon: LucideIcon;
   label: string;
-  /** 右边的数字（未读数），0 不显示 */
+  /** 右边的数字（未读数、地址数之类），0 不显示 */
   count?: number;
   onNavigate?: () => void;
 }) {
@@ -205,6 +205,8 @@ function MailboxSection({ onNavigate }: { onNavigate?: () => void }) {
 export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
   const mailboxes = useMailboxes();
+  // 未认领旁边是邮件数，匿名池旁边是地址数
+  const counts = useCounts();
   const logout = useLogout();
   const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
 
@@ -220,8 +222,20 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
         <div className="mt-5 mb-1 flex h-6 shrink-0 items-center px-2 text-muted-foreground text-xs">
           {t("nav.other")}
         </div>
-        <NavItem to="/admin/unclaimed" icon={UserRoundX} label={t("nav.unclaimed")} onNavigate={onNavigate} />
-        <NavItem to="/admin/pool" icon={Ghost} label={t("nav.pool")} onNavigate={onNavigate} />
+        <NavItem
+          to="/admin/unclaimed"
+          icon={UserRoundX}
+          label={t("nav.unclaimed")}
+          count={counts.data?.unclaimed}
+          onNavigate={onNavigate}
+        />
+        <NavItem
+          to="/admin/pool"
+          icon={Ghost}
+          label={t("nav.pool")}
+          count={counts.data?.pool}
+          onNavigate={onNavigate}
+        />
         <NavItem to="/admin/trash" icon={Trash2} label={t("nav.trash")} onNavigate={onNavigate} />
 
         <div className="mt-4 grid shrink-0 gap-0.5">

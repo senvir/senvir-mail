@@ -14,8 +14,9 @@ export const withDb = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
-export function setSessionCookie(c: Context<AppEnv>, token: string, expiresAt: Date) {
-  setCookie(c, SESSION_COOKIE, token, {
+/** 发一个只有服务端能读的 cookie（登录状态、"输过口令了"都用它） */
+export function setHttpOnlyCookie(c: Context, name: string, value: string, expiresAt: Date) {
+  setCookie(c, name, value, {
     path: "/",
     httpOnly: true,
     // 本地开发是 http，带 Secure 的 cookie 有的浏览器不收
@@ -25,11 +26,15 @@ export function setSessionCookie(c: Context<AppEnv>, token: string, expiresAt: D
   });
 }
 
-export function clearSessionCookie(c: Context<AppEnv>) {
+export function setSessionCookie(c: Context, token: string, expiresAt: Date) {
+  setHttpOnlyCookie(c, SESSION_COOKIE, token, expiresAt);
+}
+
+export function clearSessionCookie(c: Context) {
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }
 
-export function sessionToken(c: Context<AppEnv>): string | undefined {
+export function sessionToken(c: Context): string | undefined {
   return getCookie(c, SESSION_COOKIE);
 }
 

@@ -30,8 +30,8 @@ import { cn } from "@/lib/utils";
  * 阅读栏宽度跟着内容走，不跟着屏幕走：平时是适合阅读的 680 宽（再宽一行字太长，读着累）；
  * 邮件自己排得更宽时，正文会把下面那一栏加宽到邮件要的宽度（见 MailBody）。屏幕比它宽多少，多出来的就平分在两边。
  */
-const PANE_PADDING = "px-4 md:px-10";
-const COLUMN = "mx-auto max-w-[680px]";
+export const PANE_PADDING = "px-4 md:px-10";
+export const COLUMN = "mx-auto max-w-[680px]";
 
 /**
  * 读信区：上面一排图标是对这封信的操作，下面是主题、发件人、验证码、正文、附件。
@@ -197,7 +197,19 @@ export function ReadingPane({
   );
 }
 
-function MailArticle({ mail, blockImages }: { mail: MailDetail; blockImages: boolean }) {
+/**
+ * 一封邮件的内容：主题、发件人、验证码、正文、附件。后台的读信区和匿名页的读信页共用。
+ * settingsLink：屏蔽图片的提示条上带不带"去设置里关掉屏蔽"（匿名页不带）。
+ */
+export function MailArticle({
+  mail,
+  blockImages,
+  settingsLink = true,
+}: {
+  mail: MailDetail;
+  blockImages: boolean;
+  settingsLink?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const subject = mail.subject || t("inbox.noSubject");
   const from = mail.fromName || mail.fromAddr;
@@ -235,6 +247,7 @@ function MailArticle({ mail, blockImages }: { mail: MailDetail; blockImages: boo
           text={mail.textBody}
           truncated={mail.truncated}
           blockImages={blockImages}
+          settingsLink={settingsLink}
           title={subject}
           column={column}
         />

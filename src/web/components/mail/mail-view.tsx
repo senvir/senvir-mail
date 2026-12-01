@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IconAction } from "@/components/icon-action";
+import { LiveDot } from "@/components/live-dot";
 import { MailRow } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState } from "@/components/page";
@@ -101,6 +102,8 @@ export function MailView({
         <header className="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4">
           {title}
           <span className="flex-1" />
+          {/* 回收站不会自己多出邮件，不挂"实时" */}
+          {inTrash ? null : <LiveDot className="mr-1" />}
           {actions}
           <IconAction
             icon={RefreshCw}

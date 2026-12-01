@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import * as schema from "./schema";
@@ -19,10 +19,29 @@ export async function getSetting<T>(db: Db, key: string, fallback: T): Promise<T
   return row ? (JSON.parse(row.value) as T) : fallback;
 }
 
-export async function setSetting(db: Db, key: string, value: unknown): Promise<void> {
+/** 一次读出好几项设置，只查一次数据库。返回"键 → 值"，没存过的键不在里面 */
+export async function getSettings(db: Db, keys: readonly string[]): Promise<Map<string, unknown>> {
+  const rows = await db
+    .select({ key: schema.settings.key, value: schema.settings.value })
+    .from(schema.settings)
+    .where(inArray(schema.settings.key, [...keys]));
+  return new Map(rows.map((row) => [row.key, JSON.parse(row.value) as unknown]));
+}
+
+function upsertSetting(db: Db, key: string, value: unknown) {
   const json = JSON.stringify(value);
-  await db
+  return db
     .insert(schema.settings)
     .values({ key, value: json })
     .onConflictDoUpdate({ target: schema.settings.key, set: { value: json, updatedAt: new Date() } });
+}
+
+export async function setSetting(db: Db, key: string, value: unknown): Promise<void> {
+  await upsertSetting(db, key, value);
+}
+
+/** 一次存好几项设置：要么都存上，要么都不存 */
+export async function setSettings(db: Db, entries: readonly (readonly [key: string, value: unknown])[]): Promise<void> {
+  const [first, ...rest] = entries.map(([key, value]) => upsertSetting(db, key, value));
+  if (first) await db.batch([first, ...rest]);
 }

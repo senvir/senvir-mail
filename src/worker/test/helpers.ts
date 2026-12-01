@@ -3,8 +3,8 @@ import { env, exports } from "cloudflare:workers";
 /** 每个测试开始前清空业务数据（不动迁移记录），测试之间互不影响 */
 export async function clearData(): Promise<void> {
   await env.DB.batch(
-    ["messages", "addresses", "domains", "used_addresses", "sessions", "login_throttle", "settings"].map((table) =>
-      env.DB.prepare(`DELETE FROM ${table}`),
+    ["messages", "addresses", "domains", "used_addresses", "anon_rate", "sessions", "login_throttle", "settings"].map(
+      (table) => env.DB.prepare(`DELETE FROM ${table}`),
     ),
   );
 }
@@ -12,21 +12,26 @@ export async function clearData(): Promise<void> {
 export interface Client {
   get(path: string): Promise<Response>;
   send(method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<Response>;
+  /** 自己拼请求（比如连 WebSocket），cookie 和来源 IP 照样带上 */
+  call(path: string, init?: RequestInit): Promise<Response>;
 }
 
-/** 一个会记住登录 cookie 的简易客户端 */
-export function client(ip = "203.0.113.1"): Client {
+export const ORIGIN = "https://mail.test";
+
+/** 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头（比如匿名页的设备钥匙） */
+export function client(ip = "203.0.113.1", headers: Record<string, string> = {}): Client {
   let cookie = "";
   const call = async (path: string, init: RequestInit = {}) => {
-    const res = await exports.default.fetch(`https://mail.test/api${path}`, {
+    const res = await exports.default.fetch(`${ORIGIN}/api${path}`, {
       ...init,
-      headers: { ...init.headers, "cf-connecting-ip": ip, ...(cookie ? { cookie } : {}) },
+      headers: { ...headers, ...init.headers, "cf-connecting-ip": ip, ...(cookie ? { cookie } : {}) },
     });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0] ?? "";
     return res;
   };
   return {
+    call,
     get: (path) => call(path),
     send: (method, path, body) =>
       call(path, {

@@ -14,7 +14,13 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, _c
     return;
   }
   await hub(env).ingest(
-    { addressId: decision.addressId, to: decision.address, from: message.from, rawSize: message.rawSize },
+    {
+      addressId: decision.addressId,
+      to: decision.address,
+      from: message.from,
+      rawSize: message.rawSize,
+      ownerKeyHash: decision.ownerKeyHash,
+    },
     message.raw,
   );
 }

@@ -1,0 +1,233 @@
+import { and, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
+
+import { ANON_HOURLY_LIMIT, ANON_KEY, ANON_KEYS_MAX, ANON_PREFIX_LENGTH } from "../shared/rules";
+import { hmacHex, randomToken, safeEqual, sha256Hex } from "./crypto";
+import { type Db, getSettings, setSettings } from "./db";
+import { addresses, anonRate, settings, usedAddresses } from "./db/schema";
+
+/** 匿名页的设置，都存在 settings 表里 */
+export interface AnonConfig {
+  /** 访问口令。空着表示匿名页只有登录的管理员能用 */
+  passphrase: string;
+  /** 给"已经输过口令"的 cookie 签名用的密钥，第一次用到时自动生成 */
+  cookieSecret: string;
+  defaultDomainId: number | null;
+  prefixLength: number;
+  hourlyLimit: number;
+  turnstileEnabled: boolean;
+  turnstileSiteKey: string;
+  turnstileSecret: string;
+}
+
+const KEYS = {
+  passphrase: "anon.passphrase",
+  cookieSecret: "anon.cookieSecret",
+  defaultDomainId: "anon.defaultDomainId",
+  prefixLength: "anon.prefixLength",
+  hourlyLimit: "anon.hourlyLimit",
+  turnstileEnabled: "anon.turnstile.enabled",
+  turnstileSiteKey: "anon.turnstile.siteKey",
+  turnstileSecret: "anon.turnstile.secret",
+} as const satisfies Record<keyof AnonConfig, string>;
+
+const DEFAULTS: AnonConfig = {
+  passphrase: "",
+  cookieSecret: "",
+  defaultDomainId: null,
+  prefixLength: ANON_PREFIX_LENGTH.fallback,
+  hourlyLimit: ANON_HOURLY_LIMIT.fallback,
+  turnstileEnabled: false,
+  turnstileSiteKey: "",
+  turnstileSecret: "",
+};
+
+const FIELDS = Object.keys(KEYS) as (keyof AnonConfig)[];
+
+export async function getAnonConfig(db: Db): Promise<AnonConfig> {
+  const stored = await getSettings(db, Object.values(KEYS));
+  const config: Record<string, unknown> = { ...DEFAULTS };
+  for (const field of FIELDS) {
+    if (stored.has(KEYS[field])) config[field] = stored.get(KEYS[field]);
+  }
+  return config as unknown as AnonConfig;
+}
+
+export async function saveAnonConfig(db: Db, patch: Partial<AnonConfig>): Promise<void> {
+  await setSettings(
+    db,
+    FIELDS.filter((field) => patch[field] !== undefined).map((field) => [KEYS[field], patch[field]] as const),
+  );
+}
+
+/** 人机验证真的在起作用：开关开着，而且两个密钥都填了 */
+export const turnstileActive = (config: AnonConfig) =>
+  config.turnstileEnabled && config.turnstileSiteKey !== "" && config.turnstileSecret !== "";
+
+// ---------- 口令 ----------
+
+/** 记着"这个浏览器输过口令了"的 cookie */
+export const ANON_COOKIE = "sm_anon";
+/** 输过一次口令后 30 天内不用再输 */
+export const ANON_PASS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export async function passphraseMatches(config: AnonConfig, input: string): Promise<boolean> {
+  return config.passphrase !== "" && (await safeEqual(config.passphrase, input));
+}
+
+/** 签名用的密钥；还没有就生成一个存起来。两个请求同时来时，以先存进去的那个为准 */
+async function cookieSecret(db: Db, config: AnonConfig): Promise<string> {
+  if (config.cookieSecret) return config.cookieSecret;
+  await db
+    .insert(settings)
+    .values({ key: KEYS.cookieSecret, value: JSON.stringify(randomToken()) })
+    .onConflictDoNothing();
+  return (await getAnonConfig(db)).cookieSecret;
+}
+
+const passSignature = (secret: string, passphrase: string, expiresAt: number) =>
+  hmacHex(secret, `${expiresAt}|${passphrase}`);
+
+/**
+ * 口令输对后发给浏览器的凭据："到期时间.签名"。
+ * 签名里带着口令本身，所以管理员一改口令，以前发出去的凭据全部作废。
+ */
+export async function issuePass(db: Db, config: AnonConfig, now = Date.now()) {
+  const expiresAt = now + ANON_PASS_TTL_MS;
+  const secret = await cookieSecret(db, config);
+  return { value: `${expiresAt}.${await passSignature(secret, config.passphrase, expiresAt)}`, expiresAt };
+}
+
+export async function passValid(config: AnonConfig, value: string | undefined, now = Date.now()): Promise<boolean> {
+  if (!value || !config.passphrase || !config.cookieSecret) return false;
+  const [expires = "", signature = ""] = value.split(".");
+  const expiresAt = Number(expires);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return false;
+  return safeEqual(signature, await passSignature(config.cookieSecret, config.passphrase, expiresAt));
+}
+
+// ---------- 设备钥匙 ----------
+
+/** 从请求里带的一串钥匙（用点隔开）里挑出格式对的，去重，最多留 ANON_KEYS_MAX 把 */
+export function parseKeys(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  return [...new Set(raw.split(".").filter((key) => ANON_KEY.test(key)))].slice(0, ANON_KEYS_MAX);
+}
+
+/** 接口请求把钥匙放在 Authorization 头里：`Keys 钥匙1.钥匙2` */
+export function keysFromHeader(header: string | undefined): string[] {
+  const match = /^Keys\s+(\S+)$/i.exec(header?.trim() ?? "");
+  return parseKeys(match?.[1]);
+}
+
+/** 库里只存钥匙的摘要 */
+export const hashKeys = (keys: readonly string[]) => Promise.all(keys.map((key) => sha256Hex(key)));
+
+// ---------- 生成地址 ----------
+
+/** 随机前缀用的字符：小写字母和数字，去掉了容易看混的 0、1、i、l、o */
+const PREFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+/** 只收小于这个数的随机字节，每个字符出现的机会才一样 */
+const PREFIX_BYTE_LIMIT = Math.floor(256 / PREFIX_CHARS.length) * PREFIX_CHARS.length;
+
+export function randomLocalPart(length: number): string {
+  let out = "";
+  while (out.length < length) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(length * 2))) {
+      if (byte < PREFIX_BYTE_LIMIT && out.length < length) out += PREFIX_CHARS[byte % PREFIX_CHARS.length];
+    }
+  }
+  return out;
+}
+
+/** 这个地址能不能分配出去：taken = 现在有人在用；used = 以前用过（永不再分配） */
+export async function addressStatus(db: Db, address: string): Promise<"free" | "taken" | "used"> {
+  const [taken, used] = await db.batch([
+    db.select({ id: addresses.id }).from(addresses).where(eq(addresses.address, address)),
+    db.select({ address: usedAddresses.address }).from(usedAddresses).where(eq(usedAddresses.address, address)),
+  ]);
+  return taken.length > 0 ? "taken" : used.length > 0 ? "used" : "free";
+}
+
+/** 每个 IP 的生成次数按一小时算 */
+export const RATE_WINDOW_MS = 60 * 60 * 1000;
+
+/** 这个 IP 这一小时还能不能生成地址。不能时返回还要等多少秒 */
+export async function rateWait(db: Db, ip: string, limit: number, now = Date.now()): Promise<number> {
+  const row = await db.select().from(anonRate).where(eq(anonRate.ip, ip)).get();
+  if (!row) return 0;
+  const resetsAt = row.windowStart.getTime() + RATE_WINDOW_MS;
+  return resetsAt > now && row.count >= limit ? Math.ceil((resetsAt - now) / 1000) : 0;
+}
+
+/**
+ * 记一次生成，返回这个 IP 这一小时一共生成了几次（含这次）。
+ * 计数加一和读回来是同一条语句，同时来一堆请求也不会多放行。
+ * 顺手清掉已经过了一小时的旧计数，所以表里留下的都是这一小时内的。
+ */
+export async function rateTake(db: Db, ip: string, now = Date.now()): Promise<{ count: number; retryAfter: number }> {
+  const [, rows] = await db.batch([
+    db.delete(anonRate).where(lte(anonRate.windowStart, new Date(now - RATE_WINDOW_MS))),
+    db
+      .insert(anonRate)
+      .values({ ip, count: 1, windowStart: new Date(now) })
+      .onConflictDoUpdate({ target: anonRate.ip, set: { count: sql`${anonRate.count} + 1` } })
+      .returning({ count: anonRate.count, windowStart: anonRate.windowStart }),
+  ]);
+  const row = rows[0];
+  if (!row) return { count: 1, retryAfter: RATE_WINDOW_MS / 1000 };
+  return { count: row.count, retryAfter: Math.ceil((row.windowStart.getTime() + RATE_WINDOW_MS - now) / 1000) };
+}
+
+/** 拿页面上人机验证给的凭据去 Cloudflare 核对。核对不了（网络不通等）一律算没通过 */
+export async function verifyTurnstile(secret: string, token: string, ip: string | undefined): Promise<boolean> {
+  try {
+    const body = new FormData();
+    body.append("secret", secret);
+    body.append("response", token);
+    if (ip) body.append("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+    return (await res.json<{ success?: boolean }>()).success === true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- 删除 ----------
+
+/** D1 一条语句最多 100 个参数，按这个数分批 */
+const IDS_PER_STATEMENT = 90;
+
+/**
+ * 把符合条件的地址"退役"：地址记进"已用过"名单（匿名页永不再把它分给别人，来信拒收），地址和它的邮件一起删掉。
+ * 匿名地址和长期邮箱删除时都走这里——长期邮箱也要记：不然在"两者都用"的域名上，
+ * 删掉的邮箱地址可以被访客在匿名页重新领走，收到本来发给原主人的信。返回删掉了几个。
+ */
+export async function retireAddresses(db: Db, where: SQL | undefined, now = Date.now()): Promise<number> {
+  // 两条语句放在一个事务里：不会出现"地址删了、却没记进已用名单"
+  const [, removed] = await db.batch([
+    db
+      .insert(usedAddresses)
+      .select(
+        db
+          .select({ address: addresses.address, usedAt: sql<Date>`${now}`.as("used_at") })
+          .from(addresses)
+          .where(where),
+      )
+      .onConflictDoNothing(),
+    db.delete(addresses).where(where).returning({ id: addresses.id }),
+  ]);
+  return removed.length;
+}
+
+/** 删除匿名地址。只动匿名地址，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
+export async function deleteAnonAddresses(db: Db, ids: readonly number[], now = Date.now()): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
+    deleted += await retireAddresses(
+      db,
+      and(inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT)), eq(addresses.kind, "anon")),
+      now,
+    );
+  }
+  return deleted;
+}

@@ -1,24 +1,82 @@
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { getSetting, setSetting } from "../db";
+import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, PASSPHRASE_MAX } from "../../shared/rules";
+import { type AnonConfig, getAnonConfig, saveAnonConfig } from "../anon";
+import { type Db, getSetting, setSetting } from "../db";
+import { domains } from "../db/schema";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
+
+/** 人机验证的两个密钥都不长，上限只是防止乱填 */
+const TURNSTILE_KEY_MAX = 200;
+
+const anonPatch = z.object({
+  /** 留空 = 匿名页不对外开放，只有登录的管理员能用 */
+  passphrase: z.string().trim().max(PASSPHRASE_MAX).optional(),
+  defaultDomainId: z.number().int().positive().nullable().optional(),
+  prefixLength: z.number().int().min(ANON_PREFIX_LENGTH.min).max(ANON_PREFIX_LENGTH.max).optional(),
+  hourlyLimit: z.number().int().min(ANON_HOURLY_LIMIT.min).max(ANON_HOURLY_LIMIT.max).optional(),
+  turnstileEnabled: z.boolean().optional(),
+  turnstileSiteKey: z.string().trim().max(TURNSTILE_KEY_MAX).optional(),
+  turnstileSecret: z.string().trim().max(TURNSTILE_KEY_MAX).optional(),
+});
+
+/** 给页面看的匿名页设置。口令原样给（管理员要能看、能改、能发给别人）；人机验证的私钥只说填没填 */
+function anonView(config: AnonConfig) {
+  return {
+    passphrase: config.passphrase,
+    defaultDomainId: config.defaultDomainId,
+    prefixLength: config.prefixLength,
+    hourlyLimit: config.hourlyLimit,
+    turnstileEnabled: config.turnstileEnabled,
+    turnstileSiteKey: config.turnstileSiteKey,
+    turnstileHasSecret: config.turnstileSecret !== "",
+  };
+}
+
+async function readSettings(db: Db) {
+  return {
+    /** 屏蔽邮件里的远程图片，默认开 */
+    blockRemoteImages: await getSetting(db, BLOCK_REMOTE_IMAGES, true),
+    anon: anonView(await getAnonConfig(db)),
+  };
+}
 
 /** 跟着账号走的设置（存在服务端）。语言和深浅色是每台设备自己的，存在浏览器里，不在这儿 */
 export const settingsRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
-  .get("/", async (c) => {
-    return c.json({
-      /** 屏蔽邮件里的远程图片，默认开 */
-      blockRemoteImages: await getSetting(c.var.db, BLOCK_REMOTE_IMAGES, true),
-    });
-  })
+  .get("/", async (c) => c.json(await readSettings(c.var.db)))
 
-  .patch("/", jsonBody(z.object({ blockRemoteImages: z.boolean() })), async (c) => {
-    const { blockRemoteImages } = c.req.valid("json");
-    await setSetting(c.var.db, BLOCK_REMOTE_IMAGES, blockRemoteImages);
-    return c.json({ blockRemoteImages });
-  });
+  /** 只改传过来的那几项，返回改完后的全部设置 */
+  .patch(
+    "/",
+    jsonBody(z.object({ blockRemoteImages: z.boolean().optional(), anon: anonPatch.optional() })),
+    async (c) => {
+      const db = c.var.db;
+      const { blockRemoteImages, anon } = c.req.valid("json");
+
+      if (anon) {
+        const next = { ...(await getAnonConfig(db)), ...anon };
+        // 开关开着却缺密钥的话，访客那边其实没有验证，管理员还以为有。所以不让存成这样
+        if (next.turnstileEnabled && (next.turnstileSiteKey === "" || next.turnstileSecret === "")) {
+          return c.json({ error: "turnstile_keys_required" as const }, 400);
+        }
+        if (anon.defaultDomainId != null) {
+          const usable = await db
+            .select({ id: domains.id })
+            .from(domains)
+            .where(and(eq(domains.id, anon.defaultDomainId), inArray(domains.purpose, ["anon", "both"])))
+            .get();
+          if (!usable) return c.json({ error: "invalid_input" as const }, 400);
+        }
+        await saveAnonConfig(db, anon);
+      }
+      if (blockRemoteImages !== undefined) await setSetting(db, BLOCK_REMOTE_IMAGES, blockRemoteImages);
+
+      return c.json(await readSettings(db));
+    },
+  );

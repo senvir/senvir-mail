@@ -17,7 +17,7 @@ const IDS_PER_STATEMENT = 90;
 export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
 export type BatchAction = (typeof BATCH_ACTIONS)[number];
 
-const listColumns = {
+export const listColumns = {
   id: messages.id,
   addressId: messages.addressId,
   toAddr: messages.toAddr,
@@ -35,7 +35,7 @@ const listColumns = {
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number];
 
-function selectList(db: Db, where: SQL | undefined, limit: number) {
+export function selectList(db: Db, where: SQL | undefined, limit: number) {
   return db
     .select(listColumns)
     .from(messages)
@@ -44,7 +44,7 @@ function selectList(db: Db, where: SQL | undefined, limit: number) {
     .limit(limit);
 }
 
-function toListItem(row: ListRow) {
+export function toListItem(row: ListRow) {
   const files = row.attachments.filter((a) => !a.inline);
   return {
     id: row.id,
@@ -65,14 +65,51 @@ function toListItem(row: ListRow) {
   };
 }
 
+/** 一封邮件的全部内容（读信时用） */
+export function toDetail(row: typeof messages.$inferSelect) {
+  return {
+    ...toListItem(row),
+    textBody: row.textBody,
+    htmlBody: row.htmlBody,
+    attachments: row.attachments,
+    truncated: row.truncated,
+    rawSize: row.rawSize,
+    /** 原始邮件有没有存下来（要开附件存储，第六步） */
+    hasRaw: row.r2Key !== null,
+  };
+}
+
+/** 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号" */
+export function beforeCursor(before: string): SQL | undefined {
+  const [time = "0", id = "0"] = before.split("_");
+  const at = new Date(Number(time));
+  return or(lt(messages.receivedAt, at), and(eq(messages.receivedAt, at), lt(messages.id, Number(id))));
+}
+
+/** 取一页邮件（多取一封，用来判断后面还有没有），整理成接口返回的样子 */
+export async function listPage(db: Db, where: SQL | undefined) {
+  const rows = await selectList(db, where, PAGE_SIZE + 1);
+  const page = rows.slice(0, PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    items: page.map(toListItem),
+    nextBefore: rows.length > PAGE_SIZE && last ? `${last.receivedAt.getTime()}_${last.id}` : null,
+  };
+}
+
+/** 翻页参数的格式："时间_编号" */
+export const BEFORE_CURSOR = /^\d{1,16}_\d{1,16}$/;
+
+/** 把搜索词里的英文字母转成小写。SQLite 的 lower() 只管英文字母，这里也只转英文字母，两边才对得上 */
+export const searchNeedle = (q: string) => q.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+
 /** 不分大小写（只对英文字母）的"包含"。不用 LIKE：D1 的 LIKE 匹配串最长 50 字节，中文十几个字就超了 */
-function contains(column: AnySQLiteColumn | SQL, needle: string): SQL {
+export function contains(column: AnySQLiteColumn | SQL, needle: string): SQL {
   return sql`instr(lower(${column}), ${needle}) > 0`;
 }
 
 function searchCondition(q: string): SQL | undefined {
-  // SQLite 的 lower() 只管英文字母，这里也只把英文字母转小写，两边才对得上
-  const needle = q.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  const needle = searchNeedle(q);
   return or(
     contains(messages.subject, needle),
     contains(messages.fromName, needle),
@@ -91,10 +128,7 @@ const listQuery = z.object({
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
-  before: z
-    .string()
-    .regex(/^\d{1,16}_\d{1,16}$/)
-    .optional(),
+  before: z.string().regex(BEFORE_CURSOR).optional(),
 });
 
 export const messageRoutes = new Hono<AppEnv>()
@@ -124,20 +158,9 @@ export const messageRoutes = new Hono<AppEnv>()
     if (filter === "unread") where.push(eq(messages.isRead, false));
     if (filter === "starred") where.push(eq(messages.isStarred, true));
     if (q) where.push(searchCondition(q));
-    if (before) {
-      const [time = "0", id = "0"] = before.split("_");
-      const at = new Date(Number(time));
-      where.push(or(lt(messages.receivedAt, at), and(eq(messages.receivedAt, at), lt(messages.id, Number(id)))));
-    }
+    if (before) where.push(beforeCursor(before));
 
-    // 多取一封，用来判断后面还有没有
-    const rows = await selectList(db, and(...where), PAGE_SIZE + 1);
-    const page = rows.slice(0, PAGE_SIZE);
-    const last = page.at(-1);
-    return c.json({
-      items: page.map(toListItem),
-      nextBefore: rows.length > PAGE_SIZE && last ? `${last.receivedAt.getTime()}_${last.id}` : null,
-    });
+    return c.json(await listPage(db, and(...where)));
   })
 
   /** 一封邮件的全部内容。只是读，不会顺手标成已读（标已读由页面单独发请求） */
@@ -146,18 +169,7 @@ export const messageRoutes = new Hono<AppEnv>()
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     const row = await c.var.db.select().from(messages).where(eq(messages.id, id)).get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
-    return c.json({
-      message: {
-        ...toListItem(row),
-        textBody: row.textBody,
-        htmlBody: row.htmlBody,
-        attachments: row.attachments,
-        truncated: row.truncated,
-        rawSize: row.rawSize,
-        /** 原始邮件有没有存下来（要开附件存储，第六步） */
-        hasRaw: row.r2Key !== null,
-      },
-    });
+    return c.json({ message: toDetail(row) });
   })
 
   /** 对一批邮件做同一个操作；单封操作也走这里 */
