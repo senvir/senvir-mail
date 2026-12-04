@@ -1,6 +1,6 @@
 {
-  "name": "senvir-mail",
-  "short_name": "senvir-mail",
+  "name": "SenvirMail",
+  "short_name": "SenvirMail",
   "start_url": "/admin",
   "scope": "/",
   "display": "standalone",

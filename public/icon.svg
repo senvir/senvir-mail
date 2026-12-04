@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <title>senvir-mail</title>
+  <title>SenvirMail</title>
   <!-- App 图标的源文件：深色底上一颗键帽，"@" 是 Geist Mono 500 的字形轮廓（和侧边栏的 logo 同一个字）。
        主屏幕用的 PNG 都从这里转出来，键帽留在中间 80% 的安全区里，系统裁成圆角或圆形都不会切到。 -->
   <defs>

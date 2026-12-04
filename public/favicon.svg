@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <title>senvir-mail</title>
+  <title>SenvirMail</title>
   <!-- 标签页小图标：和侧边栏的 logo 一样是一颗键帽，浅色系统下是白键帽、深色系统下是黑键帽。字形同 icon.svg。 -->
   <style>
     .edge { fill: rgb(23 23 23 / 0.22); }

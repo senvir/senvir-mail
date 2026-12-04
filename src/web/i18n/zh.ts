@@ -1,7 +1,7 @@
 /** 中文词条。这份是形状的来源：英文词条必须和它结构一致，缺 key 时 typecheck 会报错。 */
 export const zh = {
   app: {
-    name: "senvir-mail",
+    name: "SenvirMail",
   },
   common: {
     cancel: "取消",
@@ -29,7 +29,7 @@ export const zh = {
     passwordMismatch: "两次输入的密码不一样。",
     setupSubmit: "保存并进入后台",
     alreadySetUp: "密码已经设置过了，请直接登录。",
-    loginTitle: "登录 senvir-mail",
+    loginTitle: "登录 SenvirMail",
     loginSubmit: "登录",
     wrongPassword: "密码不对。还可以再试 {{count}} 次。",
     locked: "输错次数太多，请 {{minutes}} 分钟后再试。",
@@ -461,7 +461,7 @@ export const zh = {
     totpCodeMissing: "先输入验证器 App 里显示的 6 位数字。现在不想开两步验证的话，把那一栏收起来。",
     totpLater: "先不开两步验证",
     keyTitle: "连接 Cloudflare",
-    keyIntro: "senvir-mail 要替你在 Cloudflare 上把收信配好，为此需要一把密钥。",
+    keyIntro: "SenvirMail 要替你在 Cloudflare 上把收信配好，为此需要一把密钥。",
     keyConnected: "密钥已经检查通过，接下来的步骤可以直接用。",
     keyReplace: "换一把密钥",
     keyStep2: "在打开的页面里，把“区域资源”选成你要用的域名，然后一路点“继续”和“创建令牌”。",
@@ -587,12 +587,11 @@ export const zh = {
       bad: "没成功",
       idle: "还没做",
     },
-    inUseForward:
-      "{{domain}} 现在把没有单独规则的来信转发到 {{value}}。改成交给 senvir-mail 之后，那条转发就不再生效。",
+    inUseForward: "{{domain}} 现在把没有单独规则的来信转发到 {{value}}。改成交给 SenvirMail 之后，那条转发就不再生效。",
     inUseWorker:
-      "{{domain}} 现在把没有单独规则的来信交给另一个程序（{{value}}）。改成交给 senvir-mail 之后，那个程序就收不到了。",
-    inUseOther: "{{domain}} 的“任意前缀都收”现在另有安排。改成交给 senvir-mail 之后，原来的安排就不再生效。",
-    overwrite: "改成交给 senvir-mail",
+      "{{domain}} 现在把没有单独规则的来信交给另一个程序（{{value}}）。改成交给 SenvirMail 之后，那个程序就收不到了。",
+    inUseOther: "{{domain}} 的“任意前缀都收”现在另有安排。改成交给 SenvirMail 之后，原来的安排就不再生效。",
+    overwrite: "改成交给 SenvirMail",
     skip: "跳过这个域名",
     failed: "{{domain}} 的自动配置没有成功：",
     reasonForbidden: "密钥没有开通邮件路由的权限。",

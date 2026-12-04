@@ -8,7 +8,7 @@ import { Secret, TOTP } from "otpauth";
 import { type Db, deleteSettings, getSetting, setSetting } from "./db";
 
 export const TOTP_KEY = "admin.totp";
-const ISSUER = "Senvir Mail";
+const ISSUER = "SenvirMail";
 
 export interface TotpRecord {
   /** 和验证器 App 共用的那串密钥（base32） */

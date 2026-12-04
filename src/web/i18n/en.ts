@@ -3,7 +3,7 @@ import type { Messages } from "./zh";
 /** 英文词条：结构和中文完全一致。 */
 export const en: Messages = {
   app: {
-    name: "senvir-mail",
+    name: "SenvirMail",
   },
   common: {
     cancel: "Cancel",
@@ -30,7 +30,7 @@ export const en: Messages = {
     passwordMismatch: "The two passwords don't match.",
     setupSubmit: "Save and open admin",
     alreadySetUp: "A password is already set. Sign in instead.",
-    loginTitle: "Sign in to senvir-mail",
+    loginTitle: "Sign in to SenvirMail",
     loginSubmit: "Sign in",
     wrongPassword: "Wrong password. Tries left: {{count}}.",
     locked: "Too many wrong tries. Try again in {{minutes}} min.",
@@ -484,7 +484,7 @@ export const en: Messages = {
       "Enter the 6 digits your authenticator app shows first. To leave two-step verification off for now, collapse that section.",
     totpLater: "Leave two-step off for now",
     keyTitle: "Connect Cloudflare",
-    keyIntro: "senvir-mail sets up receiving in Cloudflare for you. It needs an API token to do that.",
+    keyIntro: "SenvirMail sets up receiving in Cloudflare for you. It needs an API token to do that.",
     keyConnected: "The token checked out. The next steps can use it.",
     keyReplace: "Use a different token",
     keyStep2:
@@ -625,12 +625,12 @@ export const en: Messages = {
       idle: "not done yet",
     },
     inUseForward:
-      "{{domain}} now forwards mail without its own rule to {{value}}. Once it goes to senvir-mail, that forwarding stops.",
+      "{{domain}} now forwards mail without its own rule to {{value}}. Once it goes to SenvirMail, that forwarding stops.",
     inUseWorker:
-      "{{domain}} now hands mail without its own rule to another app ({{value}}). Once it goes to senvir-mail, that app stops getting it.",
+      "{{domain}} now hands mail without its own rule to another app ({{value}}). Once it goes to SenvirMail, that app stops getting it.",
     inUseOther:
-      "The catch-all rule of {{domain}} is already in use. Once it goes to senvir-mail, the current setup stops working.",
-    overwrite: "Send it to senvir-mail",
+      "The catch-all rule of {{domain}} is already in use. Once it goes to SenvirMail, the current setup stops working.",
+    overwrite: "Send it to SenvirMail",
     skip: "Skip this domain",
     failed: "Automatic setup of {{domain}} didn't work:",
     reasonForbidden: "the token isn't allowed to turn on Email Routing.",
