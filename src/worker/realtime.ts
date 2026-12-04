@@ -45,7 +45,7 @@ const MAX_VISITOR_SOCKETS = 200;
 
 /**
  * 后台唯一的常驻服务（Durable Object），全站只用一个实例（名字见 hub()）。干三件事：
- * - 解析收到的邮件、算管理员密码的哈希：这两件"费 CPU"，免费套餐的普通 Worker 每次只有 10 ms，会超（见 docs/pm/mvp/poc-report.md）；
+ * - 解析收到的邮件、算管理员密码的哈希：这两件"费 CPU"，免费套餐的普通 Worker 每次只有 10 ms，会超；
  * - 实时推送：页面连上来的 WebSocket 都挂在这里。用的是"可休眠"的连接，没有消息时这个服务可以睡着，连接不断，也不计费。
  */
 export class RealtimeHub extends DurableObject<Env> {

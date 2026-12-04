@@ -99,8 +99,6 @@ pnpm run deploy
 
 Cloudflare Workers、D1、Durable Objects、Email Routing、R2；页面是 React + Vite + Tailwind，接口用 Hono，数据库用 Drizzle。
 
-功能清单和开发计划在 [docs/pm/mvp](docs/pm/mvp/readme.md)。
-
 ## 许可
 
 [MIT](LICENSE)

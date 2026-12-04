@@ -8,7 +8,6 @@
       "!worker-configuration.d.ts",
       "!src/web/routeTree.gen.ts",
       "!drizzle/meta",
-      "!poc",
       "!docs",
       "!**/*.md"
     ]

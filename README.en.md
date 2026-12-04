@@ -50,8 +50,6 @@ Roughly three steps: click the button above to deploy → open the URL Cloudflar
 - [FAQ](docs/guide/faq.en.md): what to check when mail doesn't arrive, what to do if you forget the password, whether the free plan is enough, how to uninstall
 - [Upgrade to a new version](docs/guide/upgrade.en.md)
 
-The feature list and development plan are in [docs/pm/mvp](docs/pm/mvp/readme.md) (in Chinese only).
-
 ## Roadmap
 
 What's planned next. Version numbers and order may change. Features that aren't built yet are only listed here; the app doesn't show buttons that do nothing.

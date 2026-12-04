@@ -1,6 +1,6 @@
 /**
  * 管理员密码的哈希（PBKDF2-SHA256，10 万次）。
- * 只在 Durable Object 里调用：普通 Worker 免费套餐每次只有 10 ms CPU，算一次约 17 ms 会超（见 docs/pm/mvp/poc-report.md）。
+ * 只在 Durable Object 里调用：普通 Worker 免费套餐每次只有 10 ms CPU，实测算一次约 17 ms，会超。
  */
 
 import { fromBase64, toBase64 } from "./crypto";

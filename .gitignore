@@ -21,6 +21,9 @@ coverage/
 # 本地数据备份（可能含真实邮件内容）
 backups/
 
-# 第一步实测：日志和合成样本不进仓库（含真实邮件内容 / 体积大）
-poc/logs/
-poc/samples/
+# 需求讨论、开发计划和记录、早期实测代码只留在本机，不进仓库（实测日志里有真实邮件内容）
+docs/pm/
+docs/feature-list.md
+docs/research.md
+docs/tech-selection.md
+poc/

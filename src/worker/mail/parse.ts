@@ -31,7 +31,7 @@ export type RawMail = ReadableStream<Uint8Array> | ArrayBuffer | Uint8Array | st
 
 /**
  * 解析一封原始邮件，整理成要入库的样子。
- * 跑在 Durable Object 里：免费套餐的收信入口只有 10 ms CPU，解析大邮件会超（见 docs/pm/mvp/poc-report.md）。
+ * 跑在 Durable Object 里：免费套餐的收信入口只有 10 ms CPU，实测解析大邮件会超。
  */
 export async function parseMail(raw: RawMail, envelopeFrom: string): Promise<ParsedMail> {
   const email = await PostalMime.parse(raw);

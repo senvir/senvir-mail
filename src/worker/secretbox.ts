@@ -1,7 +1,7 @@
 /**
  * 用管理员密码给一小段机密（Cloudflare 密钥）加锁 / 开锁。
  * 密码先经 PBKDF2-SHA256（10 万次）变成一把加密钥匙，再用 AES-GCM 加密；库里只存加密后的内容。
- * 只在 Durable Object 里调用：算一次约 17 ms CPU，普通 Worker 免费套餐会超（见 docs/pm/mvp/poc-report.md）。
+ * 只在 Durable Object 里调用：实测算一次约 17 ms CPU，普通 Worker 免费套餐会超。
  */
 
 import { fromBase64, toBase64 } from "./crypto";
