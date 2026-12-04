@@ -27,7 +27,7 @@ export const domainRoutes = new Hono<AppEnv>()
 
   /**
    * 手动添加域名：只是在程序里登记"这个域名归我收"。
-   * 把域名的来信指到程序上，要在 Cloudflare 后台手动设一次（页面上有步骤）；第五步的引导页会自动做。
+   * 把域名的来信指到程序上，要在 Cloudflare 后台手动设一次（页面上有步骤）；首次引导时给了 Cloudflare 密钥的话会自动做。
    */
   .post("/", jsonBody(z.object({ name: domainName, purpose })), async (c) => {
     const input = c.req.valid("json");

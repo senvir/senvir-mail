@@ -123,7 +123,7 @@ export function getRouting(token: string, zoneId: string): Promise<CfRouting> {
 
 /**
  * 给域名开通邮件路由，并加上收信需要的 DNS 记录（MX、SPF、DKIM）。
- * 主域名要发空的请求体：带上域名反而会报"必须是子域名"（第一步实测）。
+ * 主域名要发空的请求体：带上域名反而会报"必须是子域名"（实测）。
  */
 export function enableRouting(token: string, zoneId: string): Promise<CfRouting> {
   return call<CfRouting>(token, `/zones/${zoneId}/email/routing/dns`, { method: "POST" });

@@ -103,7 +103,7 @@ export interface AttachmentMeta {
   size: number;
   /** 嵌在正文里的图片（cid:）不算"附件"，列表里不显示回形针 */
   inline: boolean;
-  /** 正文里用 cid: 引用它时写的那个名字（不带尖括号）。第六步之前收的邮件没有这一项 */
+  /** 正文里用 cid: 引用它时写的那个名字（不带尖括号）。早期版本收的邮件没有这一项 */
   cid?: string;
 }
 
@@ -123,7 +123,7 @@ export const messages = sqliteTable(
     preview: text("preview").notNull().default(""),
     /** 提取到的验证码，没有就是 null */
     code: text("code"),
-    /** 认出来的"点击验证 / 登录"链接（只有 http / https），没有就是 null。第七步之前收的邮件都没有 */
+    /** 认出来的"点击验证 / 登录"链接（只有 http / https），没有就是 null。早期版本收的邮件都没有 */
     link: text("link"),
     /** 纯文本正文；邮件只有 HTML 时是从 HTML 里取出的文字。可能被截断 */
     textBody: text("text_body").notNull().default(""),
