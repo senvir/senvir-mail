@@ -14,7 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { CodeKeys } from "@/components/code-keys";
+import { CodeKeys, VerifyLink } from "@/components/code-keys";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
@@ -312,6 +312,7 @@ export function MailArticle({
         </header>
 
         {mail.code ? <CodeKeys code={mail.code} from={from} /> : null}
+        {mail.link ? <VerifyLink link={mail.link} from={from} /> : null}
 
         <MailBody
           html={mail.htmlBody}

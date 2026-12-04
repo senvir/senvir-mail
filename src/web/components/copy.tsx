@@ -70,14 +70,24 @@ export function CopyIcon({ text, label, className }: { text: string; label: stri
   );
 }
 
-/** 带文字的复制按钮（验证码那排键帽旁边用） */
-export function CopyButton({ text, className }: { text: string; className?: string }) {
+/** 带文字的复制按钮（验证码那排键帽、验证链接旁边用） */
+export function CopyButton({
+  text,
+  label,
+  variant,
+  className,
+}: {
+  text: string;
+  label?: string;
+  variant?: "outline";
+  className?: string;
+}) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
   return (
-    <Button type="button" onClick={() => void copy(text)} className={cn("min-w-20", className)}>
+    <Button type="button" variant={variant} onClick={() => void copy(text)} className={cn("min-w-20", className)}>
       {copied ? <Check /> : <Copy />}
-      <span aria-live="polite">{copied ? t("common.copied") : t("common.copy")}</span>
+      <span aria-live="polite">{copied ? t("common.copied") : (label ?? t("common.copy"))}</span>
     </Button>
   );
 }

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, Field, linkClass, selectClass } from "@/components/form";
+import { ErrorText, Field, linkClass, Summary, selectClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -233,9 +233,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
           </Field>
         </div>
         <details className="text-sm">
-          <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            {t("settings.turnstileHowTitle")}
-          </summary>
+          <Summary>{t("settings.turnstileHowTitle")}</Summary>
           <ol className="grid list-decimal gap-1.5 pt-3 pb-1 pl-5 text-foreground-2">
             <li>
               <a href={TURNSTILE_URL} target="_blank" rel="noreferrer" className={linkClass}>

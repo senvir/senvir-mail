@@ -22,6 +22,7 @@ describe("extractCode", () => {
     ["年份不是验证码", "Verify your email", "Click the button below to verify.\n\n© 2026 Example Inc."],
     ["金额不是验证码", "账单", "验证码登录后可查看：本期应还 ¥2318 元"],
     ["链接里的数字不算", "Reset", "Your code link: https://example.com/verify/884213/go"],
+    ["邮箱地址里的数字不算", "验证码", "验证码已发送到 135790@example.com，请查收"],
     ["促销码不算", "Sale", "Use code SAVE20 at checkout for 20% off"],
     ["日期不算", "Code of conduct", "Updated code of conduct effective 2026-11-30"],
     ["离关键词太远不算", "Welcome", `Your code is on the way. ${"blah ".repeat(30)} Order 558821`],

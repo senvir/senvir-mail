@@ -388,7 +388,7 @@ function Checklist({ state }: { state: JobState }) {
               {mark === "ok" ? (
                 <Check className="size-4" />
               ) : mark === "busy" ? (
-                <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+                <Loader2 className="size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none" />
               ) : mark === "bad" ? (
                 <X className="size-4 text-destructive" />
               ) : (

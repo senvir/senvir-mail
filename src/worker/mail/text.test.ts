@@ -13,6 +13,13 @@ describe("htmlToText", () => {
   it("removes invisible padding characters", () => {
     expect(htmlToText("<p>Hi&zwnj;&#847;&shy;&#8203;&#xFEFF; there</p>")).toBe("Hi there");
   });
+
+  it("stays fast on deliberately broken HTML", () => {
+    // 原来的写法遇到这几种（每种 5 万字、都没有结尾）要好几秒，越长越慢；现在每种不到 1 毫秒
+    const start = performance.now();
+    for (const piece of ["<", "<!--", "<style", "<br"]) htmlToText(piece.padEnd(50_000, piece));
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 
 describe("makePreview", () => {

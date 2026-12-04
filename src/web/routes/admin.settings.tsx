@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AnonSettingsSection } from "@/components/anon-settings";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
-import { SwitchRow } from "@/components/form";
+import { linkClass, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
@@ -85,13 +85,24 @@ function SettingsPage() {
   );
 }
 
-/** 通用：语言和外观（只存在这台设备上）、读信时要不要屏蔽远程图片、服务状态 */
+/** 上游项目的仓库。不链到用户自己的：一键部署建的是一份独立的仓库，那里没有 Issues，文档也不会跟着更新 */
+const UPSTREAM = "https://github.com/senvir/senvir-mail";
+
+/** 通用：语言和外观（只存在这台设备上）、读信时要不要屏蔽远程图片、版本号和帮助链接、服务状态 */
 function GeneralSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useServerSettings();
   const updateSettings = useUpdateSettings();
   const health = useHealth();
   const schema = health.data?.migrations.join(", ") || t("settings.serviceNone");
+  // 英文界面链到英文 README；"#…"是两份 README 里那一节的标题，改标题时要跟着改
+  const en = i18n.language === "en";
+  const readme = en ? `${UPSTREAM}/blob/main/README.en.md` : UPSTREAM;
+  const links = [
+    { label: t("settings.docs"), href: `${readme}#${en ? "docs" : "文档"}` },
+    { label: t("settings.roadmap"), href: `${readme}#${en ? "roadmap" : "路线图"}` },
+    { label: t("settings.feedback"), href: `${UPSTREAM}/issues` },
+  ];
 
   return (
     <>
@@ -120,14 +131,24 @@ function GeneralSettings() {
         />
       </SettingsBlock>
 
-      <SettingsBlock title={t("settings.service")}>
-        <p className="meta-text break-all text-muted-foreground text-xs">
-          {health.isPending
-            ? t("settings.servicePending")
-            : health.isError
-              ? t("settings.serviceError", { message: health.error.message })
-              : t("settings.serviceOk", { schema })}
-        </p>
+      <SettingsBlock title={t("settings.about")}>
+        <div className="grid gap-3 text-sm">
+          <p>{t("settings.version", { version: __APP_VERSION__ })}</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {links.map(({ label, href }) => (
+              <a key={label} href={href} target="_blank" rel="noreferrer" className={linkClass}>
+                {label}
+              </a>
+            ))}
+          </div>
+          <p className="meta-text break-all text-muted-foreground text-xs">
+            {health.isPending
+              ? t("settings.servicePending")
+              : health.isError
+                ? t("settings.serviceError", { message: health.error.message })
+                : t("settings.serviceOk", { schema })}
+          </p>
+        </div>
       </SettingsBlock>
     </>
   );

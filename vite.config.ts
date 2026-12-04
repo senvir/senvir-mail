@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
@@ -10,6 +11,9 @@ import { unstable_readConfig } from "wrangler";
 // 一键部署时用户可以改名（改的就是 wrangler 配置里的 name），所以在构建这一刻把名字读出来写进代码。
 const workerName = unstable_readConfig({ config: "./wrangler.jsonc" }).name;
 if (!workerName) throw new Error("wrangler.jsonc 里没有 name");
+
+// "设置 → 通用"里显示的版本号。发版时 release-please 会改 package.json 里的 version
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
 export default defineConfig(({ command, isPreview }) => {
   const dev = command === "serve" && !isPreview;
@@ -36,7 +40,7 @@ export default defineConfig(({ command, isPreview }) => {
         },
       }),
     ],
-    define: { __WORKER_NAME__: JSON.stringify(workerName) },
+    define: { __WORKER_NAME__: JSON.stringify(workerName), __APP_VERSION__: JSON.stringify(version) },
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) },
     },

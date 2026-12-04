@@ -2,6 +2,7 @@ import PostalMime, { type Email } from "postal-mime";
 
 import type { AttachmentMeta } from "../db/schema";
 import { extractCode } from "./code";
+import { extractVerifyLink } from "./link";
 import { htmlToText, makePreview, truncateUtf8 } from "./text";
 
 /**
@@ -19,6 +20,7 @@ export interface ParsedMail {
   subject: string;
   preview: string;
   code: string | null;
+  link: string | null;
   textBody: string;
   htmlBody: string | null;
   attachments: AttachmentMeta[];
@@ -39,6 +41,7 @@ export async function parseMail(raw: RawMail, envelopeFrom: string): Promise<Par
 
   // 不少邮件的纯文本部分只是一句"请用支持 HTML 的客户端查看"，所以纯文本里找不到验证码时再看 HTML
   const code = extractCode(subject, plain ?? fromHtml) ?? (plain && fromHtml ? extractCode(subject, fromHtml) : null);
+  const link = extractVerifyLink(subject, plain, html);
 
   const text = truncateUtf8(plain ?? fromHtml, BODY_LIMITS.text);
   const htmlCut = html ? truncateUtf8(html, BODY_LIMITS.html) : null;
@@ -60,6 +63,7 @@ export async function parseMail(raw: RawMail, envelopeFrom: string): Promise<Par
     subject,
     preview: makePreview(text.value),
     code,
+    link,
     textBody: text.value,
     htmlBody: htmlCut?.value ?? null,
     attachments,

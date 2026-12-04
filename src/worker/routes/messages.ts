@@ -26,6 +26,7 @@ export const listColumns = {
   subject: messages.subject,
   preview: messages.preview,
   code: messages.code,
+  link: messages.link,
   attachments: messages.attachments,
   isRead: messages.isRead,
   isStarred: messages.isStarred,
@@ -55,6 +56,7 @@ export function toListItem(row: ListRow) {
     subject: row.subject,
     preview: row.preview,
     code: row.code,
+    link: row.link,
     /** 第一个附件的文件名和附件总数，列表里只显示这些 */
     attachment: files[0]?.filename || null,
     attachmentCount: files.length,

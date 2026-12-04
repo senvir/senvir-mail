@@ -27,6 +27,9 @@ function apply() {
   const dark = isDark();
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  // 手机状态栏跟顶栏同色：直接读 index.css 里的 --sidebar（上面刚切好深浅色），改配色时这里不用跟着改
+  const sidebar = getComputedStyle(document.documentElement).getPropertyValue("--sidebar").trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sidebar);
 }
 
 function emit() {

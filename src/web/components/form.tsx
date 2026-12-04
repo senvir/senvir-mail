@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { Switch } from "@/components/ui/switch";
@@ -133,10 +134,24 @@ export function Disclosure({
       onToggle={onToggle ? (event) => onToggle(event.currentTarget.open) : undefined}
       className={cn("rounded-md border bg-card px-3 py-2 text-sm", className)}
     >
-      <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        {title}
-      </summary>
+      <Summary>{title}</Summary>
       <div className="grid gap-3 pt-3 pb-1">{children}</div>
     </details>
+  );
+}
+
+/**
+ * 折叠块（<details>）的标题行：不用浏览器自带的实心小三角，换成全站同款的线条箭头，展开时转向下。
+ * 箭头只看自己所在的那个 <details> 开没开，外层不用加 group，套在别的折叠块里也不会跟着转。
+ */
+export function Summary({ children }: { children: ReactNode }) {
+  return (
+    <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none [details[open]>summary>&]:rotate-90"
+      />
+      {children}
+    </summary>
   );
 }

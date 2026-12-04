@@ -29,7 +29,7 @@ const ENTITIES: Record<string, string> = {
   rsquo: "’",
 };
 
-function decodeEntities(value: string): string {
+export function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
     if (body[0] === "#") {
       const code = body[1] === "x" || body[1] === "X" ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1));
@@ -45,17 +45,19 @@ const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 /**
  * 把 HTML 正文变成纯文字：用于邮件只有 HTML 时的搜索、摘要和验证码提取。
  * 不追求排版，只要文字顺序对、块之间有换行。
+ * 每条规则都不跨过下一个同样的开头（"<!--"、同名的 <style> 这类、"<"）：
+ * 故意写坏的 HTML（一大串没有结尾的 "<"）也只扫一遍，不会越扫越慢。
  */
 export function htmlToText(html: string): string {
   const stripped = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(style|script|head|title|svg|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--(?:(?!<!--)[\s\S])*?-->/g, " ")
+    .replace(/<(style|script|head|title|svg|noscript|template)\b(?:(?!<\1\b)[\s\S])*?<\/\1\s*>/gi, " ")
     .replace(
-      /<(?:br|hr)\b[^>]*>|<\/(?:p|div|tr|li|h[1-6]|table|blockquote|section|article|ul|ol|dd|dt|pre)\s*>/gi,
+      /<(?:br|hr)\b[^<>]*>|<\/(?:p|div|tr|li|h[1-6]|table|blockquote|section|article|ul|ol|dd|dt|pre)\s*>/gi,
       "\n",
     )
     .replace(/<\/t[dh]\s*>/gi, " ")
-    .replace(/<[^>]*>/g, "");
+    .replace(/<[^<>]*>/g, "");
   return decodeEntities(stripped)
     .replace(INVISIBLE, "")
     .replace(/[ \t\xA0]+/g, " ")

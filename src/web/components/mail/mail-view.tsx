@@ -192,8 +192,8 @@ export function MailView({
             )}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            <ul>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <ul className="divide-y">
               {items.map((mail) => (
                 <MailRow
                   key={mail.id}

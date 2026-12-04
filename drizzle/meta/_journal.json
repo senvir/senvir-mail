@@ -36,6 +36,13 @@
       "when": 1796102663897,
       "tag": "0004_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796349074625,
+      "tag": "0005_verify_link",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,8 @@ const SPLIT_DIGITS = /(?<![A-Za-z0-9])(\d{3,4})[ -](\d{3,4})(?![A-Za-z0-9])/g;
 /** 大写字母和数字混合：X7K9Q2 */
 const ALNUM = /(?<![A-Za-z0-9])(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,8}(?![A-Za-z0-9])/g;
 
-const LINKS = /https?:\/\/[^\s<>"')]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+// 邮箱只从一串字的开头试（前面那个 (?<!…)）：一长串字母后面没有 @ 时只扫一遍，找到的和不加时一样
+const LINKS = /https?:\/\/[^\s<>"')]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const MONEY_BEFORE = /[$¥€£#＃＄￥]$/;
 const PART_OF_NUMBER_BEFORE = /\d[-/.:,]$/;
 const PART_OF_NUMBER_AFTER = /^[-/.:,]\d/;
