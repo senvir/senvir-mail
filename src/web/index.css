@@ -140,6 +140,11 @@
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-ui);
   }
+  /* Tailwind 4 把按钮的光标改成了箭头；能点的都换回手指 */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
   /* 图标统一用细一档的线条 */
   .lucide {
     stroke-width: 1.5;
