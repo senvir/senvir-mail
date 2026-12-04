@@ -1,16 +1,16 @@
-# 升级到新版本
+# 升级指南
 
-中文 · [English](upgrade.en.md)
+简体中文 | [English](upgrade.en.md)
 
-升级时数据库结构会自动更新，邮箱、邮件和设置都会保留。每个版本改了什么，见 [Releases](https://github.com/senvir/senvir-mail/releases)；你现在用的是哪个版本，在后台"设置 → 通用"最下面的"关于"里。
+升级时数据库结构会自动迁移，邮箱、邮件和设置均会保留。各版本的更新内容见 [Releases](https://github.com/senvir/senvir-mail/releases)；当前运行的版本可在管理后台“设置 → 通用”页面底部的“关于”中查看。
 
-## 用按钮部署的
+## 一键部署的升级步骤
 
-点按钮部署时，Cloudflare 在你名下建了一个仓库，并且设好了"往这个仓库推送就自动部署"。升级就是把新版本的代码合进这个仓库，再推送上去。
+一键部署时，Cloudflare 会在你的账号下创建一个仓库，并配置为向该仓库推送代码后自动部署。升级即是将新版本的代码合并到该仓库并推送。
 
-这个仓库不是 fork，GitHub 网页上没有"同步"按钮，要在电脑上用 git 操作。第一次升级做全部 5 步，以后每次从第 3 步做起。
+该仓库不是 fork，GitHub 网页上没有同步上游的按钮，需要在本地使用 git 操作。首次升级需完成全部 5 个步骤，之后每次从第 3 步开始。
 
-1. 把你名下的那个仓库下载到电脑上（`<你的仓库地址>` 换成它的地址），并进入这个文件夹：
+1. 将部署时创建的仓库克隆到本地（将 `<你的仓库地址>` 替换为实际地址），并进入该目录：
 
    ```bash
    git clone <你的仓库地址> senvir-mail
@@ -20,13 +20,13 @@
    cd senvir-mail
    ```
 
-2. 加上原项目的地址：
+2. 添加上游仓库：
 
    ```bash
    git remote add upstream https://github.com/senvir/senvir-mail.git
    ```
 
-3. 打开 `wrangler.jsonc`，记下 `name`、`database_name` 和 `database_id` 这三行：部署时 Cloudflare 把它们改成了你自己的。然后把新版本合进来（两边改到同一处时用新版本的）：
+3. 打开 `wrangler.jsonc`，记下 `name`、`database_name` 和 `database_id` 三项的值（部署时 Cloudflare 已将它们改为你自己的配置）。然后合并新版本，双方修改同一处时以新版本为准：
 
    ```bash
    git fetch upstream
@@ -36,23 +36,23 @@
    git merge upstream/main --allow-unrelated-histories -X theirs --no-edit
    ```
 
-4. 再打开 `wrangler.jsonc`，确认那三行还是你自己的。被改掉了的话改回去，再提交一次：
+4. 再次打开 `wrangler.jsonc`，确认上述三项仍为你自己的值。如被覆盖，请改回后重新提交：
 
    ```bash
    git commit -am "chore: keep my deploy settings"
    ```
 
-5. 推送上去。Cloudflare 会自动重新部署：先更新数据库结构，再换上新版本，一两分钟后生效。
+5. 推送代码。Cloudflare 会自动重新部署：先迁移数据库结构，再切换到新版本，一至两分钟后生效。
 
    ```bash
    git push
    ```
 
-部署进度和结果在 Cloudflare 后台"Workers 和 Pages"→ 这个程序 →"部署"里能看到。
+部署进度和结果可在 Cloudflare 控制台的“Workers 和 Pages”→ 该应用 →“部署”中查看。
 
-## 用命令行部署的
+## 命令行部署的升级步骤
 
-拉取新代码，装好依赖，再部署一次：
+拉取最新代码并安装依赖，然后重新部署：
 
 ```bash
 git pull
@@ -66,11 +66,11 @@ pnpm install
 pnpm run deploy
 ```
 
-`wrangler.jsonc` 里的 `database_id` 保留你自己的。
+请保留 `wrangler.jsonc` 中你自己的 `database_id`。
 
-## 想先留一份备份
+## 备份数据
 
-把整个数据库导出成一个文件（要先用 `npx wrangler login` 登录 Cloudflare；数据库改过名字的话，把 `senvir-mail` 换成你的）：
+可将整个数据库导出为单个 SQL 文件。需先通过 `npx wrangler login` 登录 Cloudflare；如数据库已重命名，请将 `senvir-mail` 替换为实际名称：
 
 ```bash
 npx wrangler d1 export senvir-mail --remote --output senvir-mail-backup.sql

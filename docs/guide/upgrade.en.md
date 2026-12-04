@@ -1,16 +1,16 @@
-# Upgrade to a new version
+# Upgrade Guide
 
-[中文](upgrade.md) · English
+[简体中文](upgrade.md) | English
 
-The database schema updates automatically during an upgrade, and mailboxes, mail and settings are all kept. To see what changed in each version, go to [Releases](https://github.com/senvir/senvir-mail/releases). The version you're running is shown under "About" at the bottom of Settings → General in the admin.
+The database schema is migrated automatically during an upgrade, and all mailboxes, mail and settings are preserved. See [Releases](https://github.com/senvir/senvir-mail/releases) for the changes in each version. The version you are running is shown under “About” at the bottom of “Settings → General” in the admin console.
 
-## If you deployed with the button
+## Upgrading a one-click deployment
 
-When you deploy with the button, Cloudflare creates a repository under your account and sets it up so that pushing to that repository deploys automatically. Upgrading means merging the new version's code into that repository and pushing it.
+During one-click deployment, Cloudflare creates a repository under your account and configures it so that every push deploys automatically. To upgrade, merge the new version into that repository and push.
 
-This repository isn't a fork, so there's no “Sync” button on the GitHub website; you have to use git on your computer. Do all 5 steps the first time you upgrade; after that, start from step 3 each time.
+The repository is not a fork, so GitHub offers no button to sync it with upstream; use git on your computer instead. Complete all five steps for your first upgrade; for later upgrades, start from step 3.
 
-1. Download the repository under your account to your computer (replace `<your-repo-url>` with its address), then go into the folder:
+1. Clone your repository (replace `<your-repo-url>` with its URL) and change into its directory:
 
    ```bash
    git clone <your-repo-url> senvir-mail
@@ -20,13 +20,13 @@ This repository isn't a fork, so there's no “Sync” button on the GitHub webs
    cd senvir-mail
    ```
 
-2. Add the original project's address:
+2. Add the upstream repository:
 
    ```bash
    git remote add upstream https://github.com/senvir/senvir-mail.git
    ```
 
-3. Open `wrangler.jsonc` and note down the `name`, `database_name` and `database_id` lines: Cloudflare changed them to your own values during the deploy. Then merge the new version in (where both sides changed the same place, keep the new version's):
+3. Open `wrangler.jsonc` and note the values of `name`, `database_name` and `database_id` (Cloudflare set them to your own values during deployment). Then merge the new version; where both sides changed the same lines, the new version's changes take precedence:
 
    ```bash
    git fetch upstream
@@ -36,23 +36,23 @@ This repository isn't a fork, so there's no “Sync” button on the GitHub webs
    git merge upstream/main --allow-unrelated-histories -X theirs --no-edit
    ```
 
-4. Open `wrangler.jsonc` again and check that those three lines are still yours. If they were changed, change them back and commit again:
+4. Open `wrangler.jsonc` again and confirm that those three values are still yours. If they were overwritten, restore them and commit again:
 
    ```bash
    git commit -am "chore: keep my deploy settings"
    ```
 
-5. Push. Cloudflare redeploys automatically: it updates the database schema first, then switches to the new version, and the change takes effect a minute or two later.
+5. Push. Cloudflare redeploys automatically: it migrates the database schema first, then switches to the new version, which takes effect within a minute or two.
 
    ```bash
    git push
    ```
 
-You can follow deploy progress and results in the Cloudflare dashboard under “Workers & Pages” → this app → “Deployments”.
+You can follow the deployment's progress and results in the Cloudflare dashboard under “Workers & Pages” → the app → “Deployments”.
 
-## If you deployed from the command line
+## Upgrading a command-line deployment
 
-Pull the new code, install dependencies, then deploy again:
+Pull the latest code, install dependencies, and deploy again:
 
 ```bash
 git pull
@@ -68,9 +68,9 @@ pnpm run deploy
 
 Keep your own `database_id` in `wrangler.jsonc`.
 
-## Want a backup first?
+## Back up your data
 
-Export the whole database to a single file (first sign in to Cloudflare with `npx wrangler login`; if you renamed the database, replace `senvir-mail` with your database's name):
+You can export the entire database to a single SQL file. Sign in to Cloudflare with `npx wrangler login` first; if you renamed the database, replace `senvir-mail` with its name:
 
 ```bash
 npx wrangler d1 export senvir-mail --remote --output senvir-mail-backup.sql
