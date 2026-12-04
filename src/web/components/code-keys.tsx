@@ -1,7 +1,7 @@
-import { ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { CopyButton, CopyIcon } from "@/components/copy";
+import { CopyButton, useCopy } from "@/components/copy";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -105,13 +105,23 @@ export function LinkChip({ link, compact = false }: { link: string; compact?: bo
   );
 }
 
-/** 列表里的验证码小标签：等宽字加一个复制钮，不用点开邮件就能拿走验证码。 */
+/** 列表里的验证码小标签：整块是一个按钮，点一下就复制，不用点开邮件。复制后图标变成对勾，读屏软件念"已复制"。 */
 export function CodeChip({ code }: { code: string }) {
   const { t } = useTranslation();
+  const { copied, copy } = useCopy();
   return (
-    <span className="meta-text relative z-10 inline-flex h-6 max-w-full shrink-0 items-center gap-0.5 rounded-sm border border-(--keycap-border) bg-(image:--keycap-bg) pr-0.5 pl-2 font-medium text-[13px] tracking-[0.06em] shadow-[0_1px_0_var(--input)]">
+    <button
+      type="button"
+      title={copied ? t("common.copied") : t("inbox.copyCode")}
+      aria-label={`${t("inbox.copyCode")} ${code}`}
+      onClick={() => void copy(code)}
+      className="meta-text relative z-10 inline-flex h-6 max-w-full shrink-0 items-center gap-1.5 rounded-sm border border-(--keycap-border) bg-(image:--keycap-bg) pr-1.5 pl-2 font-medium text-[13px] tracking-[0.06em] shadow-[0_1px_0_var(--input)] outline-none hover:[&_svg]:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
       <span className="truncate">{code}</span>
-      <CopyIcon text={code} label={t("inbox.copyCode")} className="size-5" />
-    </span>
+      {copied ? <Check className="size-3.5 shrink-0" /> : <Copy className="size-3.5 shrink-0 text-muted-foreground" />}
+      <span aria-live="polite" className="sr-only">
+        {copied ? t("common.copied") : ""}
+      </span>
+    </button>
   );
 }

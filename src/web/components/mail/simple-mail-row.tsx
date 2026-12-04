@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * 不带勾选和星标的邮件行：匿名页的收件箱、后台"未认领"每个地址下面露出的那几封用它。
- * 和后台列表的行一样：每行一样高，整行是一个铺满的按钮（点哪儿都是打开），验证码的复制钮浮在它上面。
+ * 和后台列表的行一样：每行一样高（发件人和时间、主题、正文开头三行，验证码和验证链接在右下角），
+ * 整行是一个铺满的按钮（点哪儿都是打开），验证码、验证链接这些小按钮浮在它上面。
  */
 export function SimpleMailRow({
   mail,
@@ -58,11 +59,10 @@ export function SimpleMailRow({
             {formatListTime(mail.receivedAt, i18n.language, t("time.yesterday"))}
           </time>
         </div>
-        <div className="mt-0.5 flex h-6 items-center gap-2">
-          <span className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "text-foreground")}>
-            {subject}
-            {mail.preview ? <span className="ml-2 text-muted-foreground">{mail.preview}</span> : null}
-          </span>
+        <p className={cn("mt-0.5 h-5 truncate", mail.isRead ? "text-foreground-2" : "text-foreground")}>{subject}</p>
+        {/* 正文开头，右下角是验证码、验证链接。固定高 24px，正好放下验证码小块：有没有验证码，每行都一样高 */}
+        <div className="flex h-6 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{mail.preview}</span>
           {mail.code ? <CodeChip code={mail.code} /> : null}
           {mail.link ? <LinkChip link={mail.link} compact={Boolean(mail.code)} /> : null}
         </div>

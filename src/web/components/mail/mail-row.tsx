@@ -45,7 +45,8 @@ export function AttachmentMark({ files, onOpen }: { files: string; onOpen: () =>
 }
 
 /**
- * 列表里的一行邮件，每行一样高（固定两行）：验证码、验证链接在第二行右边，附件是第一行时间旁的回形针。
+ * 列表里的一行邮件，每行一样高：发件人和时间、主题、正文开头三行，"全部邮箱"和回收站里最底下再加一行收件地址。
+ * 验证码、验证链接在右下角（最底下那行原本右边是空的，放这儿主题能整行显示），附件是第一行时间旁的回形针。
  * 整行是一个铺满的按钮（点哪儿都是打开），勾选框、星标、复制验证码这些小按钮浮在它上面，各管各的。
  * 左边那一格：未读时是一个圆点；鼠标移上来、键盘走到这行、或者正在多选时，换成勾选框。触屏上一直是勾选框。
  */
@@ -78,7 +79,7 @@ export function MailRow({
   return (
     <li
       className={cn(
-        "group relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2 py-2.5 pr-4 pl-3 text-sm hover:bg-foreground/4",
+        "group relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2 py-3 pr-4 pl-3 text-sm hover:bg-foreground/4",
         selected && "md:bg-muted md:shadow-[inset_0_1px_0_var(--highlight)] md:hover:bg-muted",
       )}
     >
@@ -122,17 +123,11 @@ export function MailRow({
             />
           )}
           <span
-            className={cn("min-w-0 shrink truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}
+            className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}
           >
             {from}
           </span>
-          {showTo ? (
-            <span className="meta-text flex min-w-0 flex-1 basis-0 items-center gap-1 text-muted-foreground text-xs">
-              <ArrowRight className="size-3 shrink-0" />
-              <span className="truncate">{mail.toAddr}</span>
-            </span>
-          ) : null}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span className="flex shrink-0 items-center gap-1.5">
             {files ? <AttachmentMark files={files} onOpen={onOpen} /> : null}
             <time
               dateTime={new Date(mail.receivedAt).toISOString()}
@@ -143,14 +138,10 @@ export function MailRow({
           </span>
         </div>
 
-        {/* 固定高 24px，正好放下验证码小块：有没有验证码，每行都一样高 */}
-        <div className="mt-0.5 flex h-6 items-center gap-2">
+        <div className="mt-0.5 flex h-5 items-center gap-2">
           <span className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "text-foreground")}>
             {subject}
-            {mail.preview ? <span className="ml-2 text-muted-foreground">{mail.preview}</span> : null}
           </span>
-          {mail.code ? <CodeChip code={mail.code} /> : null}
-          {mail.link ? <LinkChip link={mail.link} compact={Boolean(mail.code)} /> : null}
           {canStar ? (
             <button
               type="button"
@@ -163,6 +154,21 @@ export function MailRow({
               <Star className="size-4" />
             </button>
           ) : null}
+        </div>
+        {/* 正文开头（"全部邮箱"和回收站里单占一行，别处在最底下那行）；没有正文时空着，每封信还是一样高 */}
+        {showTo ? <p className="h-5 truncate text-[13px] text-muted-foreground leading-5">{mail.preview}</p> : null}
+        {/* 最底下一行：收件地址或正文开头，右下角是验证码、验证链接。固定高 24px，正好放下验证码小块 */}
+        <div className="flex h-6 items-center gap-2">
+          {showTo ? (
+            <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
+              <ArrowRight className="size-3 shrink-0" />
+              <span className="truncate">{mail.toAddr}</span>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{mail.preview}</span>
+          )}
+          {mail.code ? <CodeChip code={mail.code} /> : null}
+          {mail.link ? <LinkChip link={mail.link} compact={Boolean(mail.code)} /> : null}
         </div>
       </div>
     </li>
