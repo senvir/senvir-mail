@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AnonSettingsSection } from "@/components/anon-settings";
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/admin/settings")({
 });
 
 /**
- * 设置：左边一列页签，右边只显示选中那个页签的内容（屏幕窄时页签横着排在内容上面，可以左右滑）。
+ * 设置：左边一列页签（和内容并排、合起来居中），右边只显示选中那个页签的内容（屏幕窄时页签横着排在内容上面，可以左右滑）。
  * 域名与转发、匿名页、存储与清理、账号与安全都存在服务器上，跟着账号走；
  * 通用里的语言和外观只存在这台设备的浏览器里，最下面是服务状态。
  */
@@ -51,34 +51,44 @@ function SettingsPage() {
     general: <GeneralSettings />,
   };
 
+  // 换页签时内容区回到顶上。页签和内容在同一个滚动区里，不能靠换 key 重建（那样键盘焦点会从页签上丢掉）
+  const scroller = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 就是要在换页签的时候才滚
+  useLayoutEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+  }, [tab]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("settings.title")} />
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <nav
-          aria-label={t("settings.jump")}
-          // 横着排时可以左右滑，但不画滚动条（它会压在页签下面，像一条多出来的线）
-          className="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5 [scrollbar-width:none] md:px-4 lg:w-48 lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-2 lg:py-4 [&::-webkit-scrollbar]:hidden"
-        >
-          {SETTINGS_TABS.map((id) => (
-            <Link
-              key={id}
-              to="/admin/settings"
-              search={{ tab: id }}
-              aria-current={id === tab ? "page" : undefined}
-              className={cn(
-                "flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-foreground-2 text-sm outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                id === tab && "bg-accent font-medium text-foreground",
-              )}
-            >
-              <span className="min-w-0 flex-1 truncate">{t(`settings.tabs.${id}`)}</span>
-              {id === "storage" && storageAlert ? <AlertBadge alert={storageAlert} /> : null}
-            </Link>
-          ))}
-        </nav>
-        {/* key：换页签时内容区回到顶上 */}
-        <div key={tab} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-4 py-6 md:px-6">{content[tab]}</div>
+      {/* 窄屏时页签条吸在顶上，scroll-pt 给它让出位置：跳到某一块（网址带 #）或键盘走到下面的控件时，不会被它盖住 */}
+      <div ref={scroller} className="min-h-0 flex-1 scroll-pt-12 overflow-y-auto lg:scroll-pt-0 lg:px-6">
+        {/* 宽屏时页签和内容并排、合起来居中，页签和内容顶端对齐，往下滚时停在顶上 */}
+        <div className="mx-auto flex w-full flex-col lg:max-w-[60.5rem] lg:flex-row lg:gap-6">
+          <nav
+            aria-label={t("settings.jump")}
+            // 窄屏时横着贴在顶上，可以左右滑，但不画滚动条（它会压在页签下面，像一条多出来的线）
+            className="sticky top-0 z-10 flex shrink-0 gap-1 overflow-x-auto border-b bg-background px-2 py-1.5 [scrollbar-width:none] md:px-4 lg:w-44 lg:flex-col lg:gap-0.5 lg:self-start lg:overflow-visible lg:border-b-0 lg:bg-transparent lg:px-0 lg:py-6 [&::-webkit-scrollbar]:hidden"
+          >
+            {SETTINGS_TABS.map((id) => (
+              <Link
+                key={id}
+                to="/admin/settings"
+                search={{ tab: id }}
+                aria-current={id === tab ? "page" : undefined}
+                className={cn(
+                  "flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-foreground-2 text-sm outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  id === tab && "bg-accent font-medium text-foreground",
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{t(`settings.tabs.${id}`)}</span>
+                {id === "storage" && storageAlert ? <AlertBadge alert={storageAlert} /> : null}
+              </Link>
+            ))}
+          </nav>
+          <div className="mx-auto w-full min-w-0 max-w-3xl px-4 py-6 md:px-6 lg:mx-0 lg:flex-1 lg:px-0">
+            {content[tab]}
+          </div>
         </div>
       </div>
     </div>
