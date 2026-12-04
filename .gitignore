@@ -17,6 +17,8 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+# Claude 应用的本机配置（预览等），里面是本机路径
+.claude/
 
 # 本地数据备份（可能含真实邮件内容）
 backups/
