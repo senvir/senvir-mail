@@ -1,75 +1,85 @@
-# senvir-mail
+<div align="center">
 
-[中文](README.md) · English
+# SenvirMail
 
-An open-source mailbox for receiving mail on your own domain. It runs entirely in your own Cloudflare account, and the free plan is enough.
+An open-source, self-hosted mailbox for your own domain, built on Cloudflare
+
+[![CI](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml/badge.svg)](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Features](#features) · [Getting Started](#getting-started) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Local Development](#local-development)
+
+[简体中文](README.md) | English
+
+</div>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.en.webp">
-  <img src="docs/images/inbox-light.en.webp" alt="Admin inbox: the mailbox list on the left, the email list in the middle, and a verification-code email open on the right with the code shown as a row of keycaps">
+  <img src="docs/images/inbox-light.en.webp" alt="Admin console inbox: the mailbox list on the left, the message list in the middle, and a verification code email open on the right, with the code displayed as keycaps">
 </picture>
 
-Whoever deploys it is the admin. The admin manages your long-term mailboxes, such as `me@your-domain`; the anonymous page creates a random address in one click to use for signing up on websites and receiving verification codes. Verification codes are picked out separately, ready to copy with one click.
+SenvirMail is a self-hosted mailbox for receiving email on your own domain, built on Cloudflare Workers. The application and all of its data live in your own Cloudflare account, and the free plan is sufficient for personal use. Whoever deploys it is the administrator: create long-term mailboxes such as `me@example.com` in the admin console, or generate temporary addresses in one click on the anonymous page for website sign-ups and verification codes.
 
-## What it does
+## Features
 
-- **Long-term mailboxes**: create as many addresses as you like in the admin, browse mail by mailbox, unread or starred, and forward it to a mailbox you already use
-- **Temporary addresses**: the anonymous page creates a random address in one click; set a passphrase and you can share it with friends
-- **Verification codes and verification links**: codes in emails are detected and shown separately, ready to copy with one click; when a site sends a click-to-verify link, the email offers a button to open it and says which site the link points to
-- **Addresses you haven't created**: choose per domain whether to bounce such mail, or keep it as “Unclaimed” first and decide later
-- **Attachments and original emails**: turn on Cloudflare R2 to download attachments and view or download the original email (optional)
-- **Auto cleanup**: the trash, anonymous mail and old mail are cleaned up on a schedule, and you're warned when the database is nearly full
-- **Works well on your phone**: mobile-friendly and can be added to your home screen; dark mode; Chinese and English
-- **Live**: new mail appears without a refresh
+- **Long-term mailboxes**: create any number of addresses in the admin console, browse mail by mailbox, unread or starred, and forward mail to an existing mailbox.
+- **Temporary addresses**: generate a random address in one click on the anonymous page; set a passphrase to share the page with others.
+- **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
+- **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.
+- **Attachments and original messages**: with Cloudflare R2 enabled, download attachments and view or download original messages (optional).
+- **Automatic cleanup**: trash, anonymous mail, unclaimed mail and old read mail are cleaned up on a schedule, with a warning when the database approaches capacity.
+- **Desktop and mobile**: responsive layout, installable to the home screen as a PWA, dark mode, and an English and Chinese interface.
+- **Real-time updates**: new mail appears instantly without refreshing.
 
-Version 1 (v0.1) only receives mail; it doesn't send.
+> [!NOTE]
+> The current version is receive-only. Sending is planned for v0.3; see the [Roadmap](#roadmap).
 
-<p>
-  <img src="docs/images/anon.en.webp" alt="Anonymous page: the temporary address shown as a row of keycaps, with a verification-code email in the inbox below" width="62%">
-  &nbsp;
-  <img src="docs/images/phone-code.en.webp" alt="A verification-code email open on a phone in dark mode" width="30%">
-</p>
+## Getting Started
 
-## One-click deploy
+### Prerequisites
+
+- A Cloudflare account (the free plan is sufficient)
+- A domain whose DNS is managed by Cloudflare
+- A GitHub or GitLab account (Cloudflare creates a repository under it during deployment, which is later used for upgrades)
+
+### Deployment
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/senvir/senvir-mail)
 
-Before you start, you need:
+1. Click the **Deploy to Cloudflare** button above and follow the prompts.
+2. Open the URL Cloudflare assigns to the app (`*.workers.dev`).
+3. Complete the setup wizard: set the admin password, connect Cloudflare, select domains, and send a test email to confirm that mail is received.
 
-- A Cloudflare account (the free one is fine)
-- A domain already set up on Cloudflare (Cloudflare manages the domain's DNS)
-- A GitHub or GitLab account (Cloudflare copies the code into a repository under your account, which you'll need for upgrades later)
+> [!IMPORTANT]
+> The first person to open the URL becomes the administrator. Open it and set the password immediately after deployment.
 
-Roughly three steps: click the button above to deploy → open the URL Cloudflare gives you → follow first-time setup to the end: set a password, connect Cloudflare, pick a domain, and finally send a test email to confirm mail arrives. For each step, see the [deployment guide](docs/guide/deploy.en.md).
+See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instructions.
 
-**The first person to open that URL becomes the admin**, so open it and set the password right after deploying.
+## Documentation
 
-## Docs
-
-- [Deployment guide](docs/guide/deploy.en.md): from clicking the button to receiving your first email, and how to move the app to your own address
-- [FAQ](docs/guide/faq.en.md): what to check when mail doesn't arrive, what to do if you forget the password, whether the free plan is enough, how to uninstall
-- [Upgrade to a new version](docs/guide/upgrade.en.md)
+- [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
+- [Upgrade Guide](docs/guide/upgrade.en.md): upgrading to a new version and backing up data
+- [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
 
 ## Roadmap
 
-What's planned next. Version numbers and order may change. Features that aren't built yet are only listed here; the app doesn't show buttons that do nothing.
+The following is planned for upcoming releases; version numbers and order may change. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
-- **v0.2**: Telegram notifications for new mail, an open API, a notice when a new version is out with one-click upgrade, easy-to-remember word prefixes for temporary addresses (such as `blue.tiger42`)
+- **v0.2**: Telegram notifications for new mail, a public API, update notifications with one-click upgrade, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
 - **v0.3**: sending and replying, signatures, templates, auto-reply
 - **v0.4**:
-  - Organizing mail: archive, folders, labels (mostly applied automatically by scripts and mail rules), remind me later, advanced search
-  - Mail rules, spam handling (block a sender, mark as spam), showing sender authentication results (SPF / DKIM / DMARC)
-  - Managing mailboxes: groups, pinning, a table-style management page; a deleted mailbox can be restored for a while; forwarding one mailbox to several addresses
-  - Exporting and importing mail; more cleanup periods you can set yourself (today only the trash's can be changed); an expiry time for temporary addresses
-- **v0.5**: multiple users, invite codes, login history and session management
-- **Later**: browser push notifications, webhooks, one-off addresses (no inbox of their own; mail goes straight into a long-term mailbox you choose), more themes and custom styles, stats and logs, a public demo site, showing small images sent with a message even without attachment storage, resizable columns and keyboard shortcuts
-- **Long term**: connecting from mail clients (IMAP / SMTP); bringing in mail from external mailboxes such as Gmail or QQ Mail (for now, use those mailboxes' auto-forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-move-mail-from-gmail-or-qq-mail))
+  - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search
+  - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
+  - Mailbox management: groups, pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
+  - Mail export and import; more configurable cleanup periods (currently only the trash period is adjustable); expiry times for temporary addresses
+- **v0.5**: multiple users, invitation codes, login history and session management
+- **Later**: browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen long-term mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
+- **Long term**: mail client access (IMAP / SMTP); fetching mail from external mailboxes such as Gmail or QQ Mail (for now, use their automatic forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-forward-mail-from-gmail-or-qq-mail))
 
-If what you want isn't listed, or something doesn't work, please [open an issue](https://github.com/senvir/senvir-mail/issues).
+Feature requests and bug reports are welcome via [GitHub Issues](https://github.com/senvir/senvir-mail/issues).
 
-## Local development
+## Local Development
 
-Needs Node.js 22 or later and pnpm.
+Requires Node.js 22 or later and pnpm.
 
 ```bash
 pnpm install
@@ -83,22 +93,25 @@ pnpm db:migrate:local
 pnpm dev
 ```
 
-Run the checks before committing (code style, types, tests):
+Run the full check suite (code style, type checking and unit tests) before committing:
 
 ```bash
 pnpm check
 ```
 
-To deploy to your own Cloudflare account from the command line (first replace `database_id` in `wrangler.jsonc` with your own database's):
+To deploy to your own Cloudflare account from the command line, first replace `database_id` in `wrangler.jsonc` with the ID of your own D1 database:
 
 ```bash
 pnpm run deploy
 ```
 
-## Built with
+## Tech Stack
 
-Cloudflare Workers, D1, Durable Objects, Email Routing and R2; the pages use React + Vite + Tailwind, the API uses Hono, and the database uses Drizzle.
+- **Platform**: Cloudflare Workers, D1, Durable Objects, Email Routing, R2
+- **Backend**: Hono, Drizzle ORM, Zod, postal-mime
+- **Frontend**: React, TanStack Router, TanStack Query, Tailwind CSS, Radix UI
+- **Tooling**: TypeScript, Vite, Vitest, Biome
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE).
