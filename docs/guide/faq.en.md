@@ -85,7 +85,7 @@ Without attachment storage, you can still receive and read mail, with the follow
 R2 is Cloudflare's object storage service. The first 10 GB each month are free, but Cloudflare requires a payment method when you enable it. To enable it:
 
 1. Open the R2 Object Storage page in the Cloudflare dashboard and follow the prompts.
-2. Redeploy the app: in the Cloudflare dashboard, go to “Workers & Pages” → the app → “Deployments”, and click “Retry build” on the latest build. If you deploy from the command line, run `pnpm run deploy` again.
+2. Redeploy the app: in the Cloudflare dashboard, go to “Workers & Pages” → the app → “Deployments”, open the “…” menu on the latest build, and click “Retry build”. If you deploy from the command line, run `pnpm run deploy` again.
 3. When the deployment finishes, go to “Settings → Storage & cleanup” in the admin console and click “Check again”.
 
 The deployment creates the bucket for original messages and connects it automatically; no manual configuration is needed. Messages received before R2 was enabled have no stored original, so their attachments still cannot be downloaded.

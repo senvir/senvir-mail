@@ -417,7 +417,7 @@ export const zh = {
     storageHow1Link: "打开 Cloudflare 的 R2 对象存储页面",
     storageHow1: "（在新标签页打开），按提示开通。开通时要绑定付款方式，每月 10 GB 以内免费。",
     storageHow2:
-      "重新部署一次这个程序：Cloudflare 后台 →“Workers 和 Pages”→ 选中这个程序 →“部署”里最近一次构建点“重试构建”（Retry build）。自己用命令行部署的，再运行一次 pnpm run deploy。",
+      "重新部署一次这个程序：Cloudflare 后台 →“Workers 和 Pages”→ 选中这个程序 →“部署”里点最近一次构建行尾的“…”，再点“重试构建”（Retry build）。自己用命令行部署的，再运行一次 pnpm run deploy。",
     storageHow3: "部署完成后回到这里，点“重新检查”。",
     storageHowNote:
       "部署时会自动建好存放邮件原文的存储桶并接上，不用手动配置。开启之前收到的邮件没有保存原文，它们的附件仍然不能下载。",
@@ -464,7 +464,8 @@ export const zh = {
     keyIntro: "SenvirMail 要替你在 Cloudflare 上把收信配好，为此需要一把密钥。",
     keyConnected: "密钥已经检查通过，接下来的步骤可以直接用。",
     keyReplace: "换一把密钥",
-    keyStep2: "在打开的页面里，把“区域资源”选成你要用的域名，然后一路点“继续”和“创建令牌”。",
+    keyStep2:
+      "在打开的页面里，域名范围保持“所有域名”就行（只想授权部分域名，就改成“指定域名”再选），然后点“审核令牌”，再点“创建令牌”。",
     keyStep3: "复制生成的密钥，粘贴到这里：",
     keyPasswordAgain: "页面刷新过，要再输一次：记住密钥时用它加锁。",
     keyAboutTitle: "这把密钥能做什么？记住它安全吗？",
@@ -559,7 +560,7 @@ export const zh = {
   },
   zones: {
     loading: "正在向 Cloudflare 要域名列表…",
-    none: "这把密钥看不到任何域名。创建密钥时，“区域资源”要选上你想用的域名。",
+    none: "这把密钥看不到任何域名。创建密钥时，域名范围选“所有域名”，或在“指定域名”里选上你想用的域名。",
     use: "使用 {{domain}}",
     added: "已添加",
     inactive: "还没在 Cloudflare 生效",

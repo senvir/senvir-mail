@@ -437,7 +437,7 @@ export const en: Messages = {
     storageHow1:
       " (opens in a new tab) and follow the prompts to turn it on. Cloudflare asks for a payment method. The first 10 GB a month are free.",
     storageHow2:
-      "Deploy this app again: Cloudflare dashboard → “Workers & Pages” → this app → “Deployments”, then “Retry build” on the latest build. If you deploy from the command line, run pnpm run deploy again.",
+      "Deploy this app again: Cloudflare dashboard → “Workers & Pages” → this app → “Deployments”, open the “…” menu on the latest build and choose “Retry build”. If you deploy from the command line, run pnpm run deploy again.",
     storageHow3: "When the deploy finishes, come back here and choose “Check again”.",
     storageHowNote:
       "The deploy creates the bucket for original emails and connects it for you. Mail that arrived before this has no saved original, so its attachments still can't be downloaded.",
@@ -488,7 +488,7 @@ export const en: Messages = {
     keyConnected: "The token checked out. The next steps can use it.",
     keyReplace: "Use a different token",
     keyStep2:
-      "On the page that opens, set “Zone Resources” to the domains you want to use, then click “Continue” and “Create Token”.",
+      "On the page that opens, keep the scope at “All Domains” (or choose “Specified Domains” to cover only some), then click “Review token” and “Create token”.",
     keyStep3: "Copy the token and paste it here:",
     keyPasswordAgain: "The page was reloaded, so enter it again. It locks the token when you remember it.",
     keyAboutTitle: "What can this token do? Is it safe to remember it?",
@@ -593,7 +593,7 @@ export const en: Messages = {
   },
   zones: {
     loading: "Asking Cloudflare for your domains…",
-    none: "This token can't see any domain. When creating it, “Zone Resources” must include the domains you want.",
+    none: "This token can't see any domain. When creating it, set the scope to “All Domains”, or pick the domains you want under “Specified Domains”.",
     use: "Use {{domain}}",
     added: "Added",
     inactive: "Not active in Cloudflare yet",

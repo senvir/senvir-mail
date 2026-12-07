@@ -16,9 +16,9 @@ This guide covers the full process, from one-click deployment to receiving your 
 ## 1. One-click deployment
 
 1. Click the **Deploy to Cloudflare** button in the [README](../../README.en.md#deployment) and sign in to Cloudflare when prompted.
-2. Connect your GitHub or GitLab account. Cloudflare creates a new repository under it and copies the code into it; every push to that repository triggers a redeployment (this is also how [upgrades](upgrade.en.md) work).
-3. Keep the default names: both the app and the database are named `senvir-mail`. You can rename the app; if you do, substitute your name wherever `senvir-mail` appears below.
-4. Click “Create and deploy” and wait a minute or two.
+2. Connect your GitHub or GitLab account. Cloudflare creates a new repository under it and copies the code into it; every push to that repository triggers a redeployment (this is also how [upgrades](upgrade.en.md) work). The first time, GitHub asks you to authorize Cloudflare's app; if you then land on a page asking you to select a repository, click the deploy button in the README again.
+3. Keep the default names: both the app and the database are named `senvir-mail`. You can rename the app; if you do, substitute your name wherever `senvir-mail` appears below. Leave the other options on the page at their defaults.
+4. Click “Deploy” at the bottom of the page and wait a minute or two.
 
 If R2 (Cloudflare's object storage) is enabled on your account, the deployment automatically creates the `senvir-mail-files` bucket for attachments. Deployment also succeeds without R2; attachments simply cannot be downloaded. You can enable R2 at any time; see the [FAQ](faq.en.md#do-i-need-attachment-storage-r2).
 
@@ -44,15 +44,13 @@ You can also enable two-step verification in this step: scan the QR code with an
 The app uses a Cloudflare API token to configure mail receiving for you.
 
 1. Click “Create a token in Cloudflare (permissions filled in)”.
-2. On the page that opens, set “Zone Resources” to the domains you want to use, then click “Continue” and “Create Token”.
+2. On the page that opens, the scope defaults to “All Domains”, which works as is; to cover only some domains, choose “Specified Domains” and select them. Then click “Review token” and “Create token”.
 3. Copy the generated token, paste it into the setup page, and click “Check token and continue”.
 
 If the permissions are not pre-filled, add these four manually:
 
-- Zone → Zone → Read
-- Zone → Zone Settings → Edit
-- Zone → Email Routing Rules → Edit
-- Account → Email Routing Addresses → Edit
+- In a policy scoped to “All Domains” or “Specified Domains”: Zone Read, Zone Settings Write, Email Routing Rules Write
+- In a policy scoped to “Entire Account”: Email Routing Addresses Write
 
 “Remember this token” is selected by default: the token is encrypted with your admin password before it is stored and is never displayed again. When you later add a domain or a forwarding address, you only need to enter your admin password. If you clear this option, the token is discarded when setup finishes.
 
