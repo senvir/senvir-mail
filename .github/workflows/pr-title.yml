@@ -1,8 +1,9 @@
 # PR 标题必须符合 Conventional Commits（例如 "feat: 匿名页生成地址"），release-please 靠它生成版本号和更新日志。
+# 用 pull_request 而不是 pull_request_target：GitHub 默认禁止公开仓库用后者触发；这里只读标题，只读权限就够，来自 fork 的 PR 也能跑。
 name: PR title
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
