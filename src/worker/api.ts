@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
 
 import { anonRoutes } from "./routes/anon";
 import { authRoutes } from "./routes/auth";
@@ -19,6 +20,8 @@ import { unclaimedRoutes } from "./routes/unclaimed";
 export const app = new Hono<AppEnv>().basePath("/api");
 
 app.onError((err, c) => {
+  // 中间件主动拒绝的请求（比如 csrf 回的 403）原样交出去，只有意外的错误才算 500
+  if (err instanceof HTTPException) return err.getResponse();
   console.error(err);
   return c.json({ error: "internal" as const }, 500);
 });

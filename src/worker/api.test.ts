@@ -39,6 +39,17 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("跨站提交", () => {
+  it("表单式提交没带来源时返回 403，不当成服务器出错", async () => {
+    const res = await exports.default.fetch("http://localhost/api/auth/setup", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "a=1",
+    });
+    expect(res.status).toBe(403);
+  });
+});
+
 describe("登录", () => {
   it("第一次设置密码后直接登录；之后不能再设", async () => {
     const c = client();
