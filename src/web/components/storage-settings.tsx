@@ -105,7 +105,7 @@ function StorageUsage({ info }: { info: StorageInfo }) {
         </div>
       ) : null}
 
-      <SettingsBlock title={t("storage.db")} hint={t("storage.dbHint", { limit: formatSize(db.limit) })}>
+      <SettingsBlock title={t("storage.db")} hint={t("storage.dbHint")}>
         <Meter percent={dbPercent} alert={db.level !== "ok"} />
         <p className="meta-text mt-2 text-foreground-2 text-xs">
           {t("storage.usage", { used: formatSize(db.used), limit: formatSize(db.limit), percent: dbPercent })}

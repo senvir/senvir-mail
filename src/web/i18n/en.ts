@@ -308,7 +308,7 @@ export const en: Messages = {
     enableLongRead: "Turn on cleanup of old read mail in long-term mailboxes",
     goTrash: "Empty the trash",
     db: "Database",
-    dbHint: "Mail lists and bodies live here. Cloudflare's free plan allows {{limit}} per database.",
+    dbHint: "Mail lists and bodies live here. Cloudflare's free plan allows 500 MB per database.",
     usage: "{{used}} of {{limit}}, {{percent}}% used",
     files: "Attachment storage",
     filesUsage: "Original emails (attachments included) take {{used}} of your {{limit}} limit, {{percent}}% used.",

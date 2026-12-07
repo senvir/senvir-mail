@@ -297,7 +297,7 @@ export const zh = {
     enableLongRead: "开启“长期邮箱已读旧邮件”清理",
     goTrash: "去清空回收站",
     db: "数据库",
-    dbHint: "邮件列表和正文存在这里。Cloudflare 免费套餐每个数据库最多 {{limit}}。",
+    dbHint: "邮件列表和正文存在这里。Cloudflare 免费套餐每个数据库最多 500 MB。",
     usage: "{{used}} / {{limit}}，已用 {{percent}}%",
     files: "附件存储",
     filesUsage: "邮件原文（含附件）共 {{used}}，额度 {{limit}}，已用 {{percent}}%。",
