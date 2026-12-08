@@ -139,7 +139,7 @@
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-ui);
   }
-  /* Tailwind 4 把按钮的光标改成了箭头；能点的都换回手指 */
+  /* Tailwind 4 把按钮的光标改成了箭头；能点的都换回手指（邮件行里铺满整行的按钮例外，见 ROW_BUTTON） */
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;

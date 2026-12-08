@@ -6,6 +6,10 @@ import { formatListTime } from "@/lib/format";
 import type { MailItem } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
+/** 两种邮件行里铺满整行的那个按钮：点哪儿都是打开，所以光标用普通箭头，不用全局给按钮的手型 */
+export const ROW_BUTTON =
+  "absolute inset-0 cursor-default outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset";
+
 /**
  * 两种邮件行共用的字：发件人、主题、附件说明（第一个文件名，多的写"等 N 个附件"，没有附件是 null），
  * 以及整行按钮给读屏软件念的那句话。
@@ -48,6 +52,7 @@ export function AttachmentMark({ files, onOpen }: { files: string; onOpen: () =>
  * 列表里的一行邮件，每行一样高：发件人和时间、主题、正文开头三行，"全部邮箱"和回收站里最底下再加一行收件地址。
  * 验证码、验证链接在右下角（最底下那行原本右边是空的，放这儿主题能整行显示），附件是第一行时间旁的回形针。
  * 整行是一个铺满的按钮（点哪儿都是打开），勾选框、星标、复制验证码这些小按钮浮在它上面，各管各的。
+ * 行上的光标是普通箭头，只有这些小按钮是手型：鼠标停在哪个按钮上一眼就分得清。
  * 左边那一格：未读时是一个圆点；鼠标移上来、键盘走到这行、或者正在多选时，换成勾选框。触屏上一直是勾选框。
  */
 export function MailRow({
@@ -88,7 +93,7 @@ export function MailRow({
         aria-label={label}
         aria-current={selected || undefined}
         onClick={onOpen}
-        className="absolute inset-0 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className={ROW_BUTTON}
       />
 
       <div className="flex justify-center pt-1.5">
