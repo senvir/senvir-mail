@@ -1,4 +1,4 @@
-import { ArrowRight, Paperclip, Star } from "lucide-react";
+import { ArrowRight, Check, Minus, Paperclip, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { CodeChip, LinkChip } from "@/components/code-keys";
@@ -30,7 +30,7 @@ export function useRowText(
 }
 
 /**
- * 第一行时间旁的回形针：鼠标停上去看文件名，点它和点这一行一样是打开邮件。
+ * 第一行时间旁的回形针：鼠标停上去看文件名，点它和点这一行一样（平时是打开，多选时是选上）。
  * 读屏软件跳过它，文件名在整行按钮的说明里念。
  */
 export function AttachmentMark({ files, onOpen }: { files: string; onOpen: () => void }) {
@@ -48,18 +48,33 @@ export function AttachmentMark({ files, onOpen }: { files: string; onOpen: () =>
   );
 }
 
+/** 多选时的圆圈：选中是实心打勾，选了一部分（只用在"全选"上）是一道横线 */
+export function PickMark({ on, partial = false }: { on: boolean; partial?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid size-4 shrink-0 place-items-center rounded-full border",
+        on || partial ? "border-primary bg-primary text-primary-foreground" : "border-foreground/30 bg-card",
+      )}
+    >
+      {on ? <Check className="size-3 stroke-[2.5]" /> : partial ? <Minus className="size-3 stroke-[2.5]" /> : null}
+    </span>
+  );
+}
+
 /**
  * 列表里的一行邮件，每行一样高：发件人和时间、主题、正文开头三行，"全部邮箱"和回收站里最底下再加一行收件地址。
  * 验证码、验证链接在右下角（最底下那行原本右边是空的，放这儿主题能整行显示），附件是第一行时间旁的回形针。
- * 整行是一个铺满的按钮（点哪儿都是打开），勾选框、星标、复制验证码这些小按钮浮在它上面，各管各的。
+ * 整行是一个铺满的按钮，星标、复制验证码这些小按钮浮在它上面，各管各的。
  * 行上的光标是普通箭头，只有这些小按钮是手型：鼠标停在哪个按钮上一眼就分得清。
- * 左边那一格：未读时是一个圆点；鼠标移上来、键盘走到这行、或者正在多选时，换成勾选框。触屏上一直是勾选框。
+ * 平时点一下是打开；多选时点一下是选上或取消，左边多出一个圆圈，选上的整行变色、圆圈里打勾。
  */
 export function MailRow({
   mail,
   selected,
   picked,
-  picking,
+  selecting,
   showTo,
   canStar,
   onOpen,
@@ -69,8 +84,8 @@ export function MailRow({
   mail: MailItem;
   selected: boolean;
   picked: boolean;
-  /** 已经勾了至少一封：所有行都亮出勾选框 */
-  picking: boolean;
+  /** 正在多选：点这一行是选上或取消，不是打开 */
+  selecting: boolean;
   /** 在"全部邮箱"和回收站里，显示这封信是发给哪个地址的 */
   showTo: boolean;
   canStar: boolean;
@@ -80,60 +95,43 @@ export function MailRow({
 }) {
   const { t, i18n } = useTranslation();
   const { from, subject, files, label } = useRowText(mail);
+  const activate = selecting ? onPick : onOpen;
 
   return (
     <li
       className={cn(
-        "group relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2 py-3 pr-4 pl-3 text-sm hover:bg-foreground/4",
-        selected && "md:bg-muted md:shadow-[inset_0_1px_0_var(--highlight)] md:hover:bg-muted",
+        "group relative grid gap-x-3 py-3 pr-4 pl-4 text-sm hover:bg-foreground/4",
+        selecting ? "grid-cols-[16px_minmax(0,1fr)]" : "grid-cols-1",
+        selecting
+          ? picked && "bg-foreground/8 hover:bg-foreground/8"
+          : selected && "md:bg-muted md:shadow-[inset_0_1px_0_var(--highlight)] md:hover:bg-muted",
       )}
     >
       <button
         type="button"
-        aria-label={label}
-        aria-current={selected || undefined}
-        onClick={onOpen}
+        aria-label={selecting ? t("inbox.selectOne", { subject }) : label}
+        aria-pressed={selecting ? picked : undefined}
+        aria-current={(!selecting && selected) || undefined}
+        onClick={activate}
         className={ROW_BUTTON}
       />
 
-      <div className="flex justify-center pt-1.5">
-        {mail.isRead ? null : (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-2 rounded-full bg-foreground group-focus-within:hidden group-hover:hidden [@media(hover:none)]:hidden",
-              picking && "hidden",
-            )}
-          />
-        )}
-        <input
-          type="checkbox"
-          checked={picked}
-          onChange={onPick}
-          aria-label={t("inbox.selectOne", { subject })}
-          className={cn(
-            "relative z-10 -mt-[3px] hidden size-3.5 cursor-pointer accent-primary group-focus-within:block group-hover:block [@media(hover:none)]:block",
-            picking && "block",
-          )}
-        />
-      </div>
+      {selecting ? (
+        <div className="pt-0.5">
+          <PickMark on={picked} />
+        </div>
+      ) : null}
 
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          {/* 触屏上左边那格一直是勾选框，未读的圆点挪到发件人前面 */}
-          {mail.isRead ? null : (
-            <span
-              aria-hidden="true"
-              className="-mr-0.5 hidden size-1.5 shrink-0 rounded-full bg-foreground [@media(hover:none)]:block"
-            />
-          )}
+          {mail.isRead ? null : <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-foreground" />}
           <span
             className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}
           >
             {from}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
-            {files ? <AttachmentMark files={files} onOpen={onOpen} /> : null}
+            {files ? <AttachmentMark files={files} onOpen={activate} /> : null}
             <time
               dateTime={new Date(mail.receivedAt).toISOString()}
               className="meta-text text-muted-foreground text-xs"

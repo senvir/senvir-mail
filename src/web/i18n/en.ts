@@ -100,6 +100,8 @@ export const en: Messages = {
     filterAll: "All",
     filterUnread: "Unread",
     filterStarred: "Starred",
+    selectMode: "Select",
+    selectDone: "Done",
     selectAll: "Select all",
     selectOne: "Select: {{subject}}",
     selected: "{{count}} selected",

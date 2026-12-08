@@ -99,6 +99,8 @@ export const zh = {
     filterAll: "全部",
     filterUnread: "未读",
     filterStarred: "星标",
+    selectMode: "多选",
+    selectDone: "完成",
     selectAll: "全选",
     selectOne: "选择：{{subject}}",
     selected: "已选 {{count}} 封",
