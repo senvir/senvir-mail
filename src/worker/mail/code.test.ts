@@ -13,6 +13,10 @@ describe("extractCode", () => {
     ["Google", "G-551872 is your Google verification code.", "551872"],
     ["安全验证", "动态码 X7K9Q2 仅用于本次登录。", "X7K9Q2"],
     ["Verify your email", "Enter this OTP: 0042", "0042"],
+    ["登录验证", "你的验证码是: a7k2xq", "a7k2xq"],
+    ["安全验证", "动态码 3f9a2c，十分钟内有效", "3f9a2c"],
+    // 离关键词更近的 john99 是"单词加数字"，跳过它，取后面那个
+    ["Sign in", "Your one-time passcode for account john99 is: k3m9q2", "k3m9q2"],
   ])("finds the code in %j", (subject, text, expected) => {
     expect(extractCode(subject, text)).toBe(expected);
   });
@@ -26,6 +30,10 @@ describe("extractCode", () => {
     ["促销码不算", "Sale", "Use code SAVE20 at checkout for 20% off"],
     ["日期不算", "Code of conduct", "Updated code of conduct effective 2026-11-30"],
     ["离关键词太远不算", "Welcome", `Your code is on the way. ${"blah ".repeat(30)} Order 558821`],
+    ["小写的单词加数字不算", "Verify", "Verification email sent to user123"],
+    ["小写的数字加单位不算", "登录提醒", "验证链接 30mins 内有效"],
+    ["小写的域名片段不算", "Verify", "Verify your account at a2z9.io today"],
+    ["大小写混着的不算", "安全验证", "验证码 Ab3dE9，十分钟内有效"],
   ])("%s", (_name, subject, text) => {
     expect(extractCode(subject, text)).toBeNull();
   });

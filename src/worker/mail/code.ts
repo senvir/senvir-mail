@@ -1,6 +1,6 @@
 /**
  * 从主题和正文里找验证码。
- * 做法：先找"验证码 / code / OTP"这类关键词，再在它附近找 4–8 位的数字（或大写字母加数字）。
+ * 做法：先找"验证码 / code / OTP"这类关键词，再在它附近找 4–8 位的数字（或字母加数字：全大写或全小写）。
  * 没有关键词就不提取：宁可漏掉，也不要把订单号、金额、年份当成验证码显示出来。
  */
 
@@ -13,8 +13,12 @@ const WEAK = /\b(?:code|pin)\b/gi;
 const DIGITS = /(?<![A-Za-z0-9])\d{4,8}(?![A-Za-z0-9])/g;
 /** 分成两段写的：123 456、123-456 */
 const SPLIT_DIGITS = /(?<![A-Za-z0-9])(\d{3,4})[ -](\d{3,4})(?![A-Za-z0-9])/g;
-/** 大写字母和数字混合：X7K9Q2 */
-const ALNUM = /(?<![A-Za-z0-9])(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,8}(?![A-Za-z0-9])/g;
+/** 字母和数字混合：全大写（X7K9Q2）或全小写（a7k2xq） */
+const ALNUM = /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{4,8}(?![A-Za-z0-9])/g;
+/** 字母和数字没交错开的小写串：单词加数字（john99、h264）、数字加单位（10min），多半不是验证码 */
+const WORD_NUMBER = /^(?:[a-z]+\d+|\d+[a-z]+)$/;
+/** 后面紧跟 .io 这种：是域名的一截 */
+const DOMAIN_AFTER = /^\.[a-z]/i;
 
 // 邮箱只从一串字的开头试（前面那个 (?<!…)）：一长串字母后面没有 @ 时只扫一遍，找到的和不加时一样
 const LINKS = /https?:\/\/[^\s<>"')]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
@@ -74,10 +78,16 @@ function collect(hay: string): Candidate[] {
     out.push({ start, end, value: m[0], alnum: false });
   }
   for (const m of hay.matchAll(ALNUM)) {
+    const value = m[0];
     const start = m.index;
-    const end = start + m[0].length;
+    const end = start + value.length;
+    const lower = value === value.toLowerCase();
+    // 大小写混着的不算
+    if (!lower && value !== value.toUpperCase()) continue;
+    // 小写的串在普通文字里常见得多，比大写的多过两道关
+    if (lower && (WORD_NUMBER.test(value) || DOMAIN_AFTER.test(hay.slice(end, end + 2)))) continue;
     if (noisy(start, end)) continue;
-    out.push({ start, end, value: m[0], alnum: true });
+    out.push({ start, end, value, alnum: true });
   }
   return out;
 }
