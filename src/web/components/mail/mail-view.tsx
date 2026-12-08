@@ -59,6 +59,7 @@ export function MailView({
   // 多选是一个单独的状态：点"多选"进入，一封都没选时也还在多选里，点"完成"或按 Esc 才退出。null 就是没在多选
   const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
   const selecting = picked !== null;
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
@@ -179,7 +180,7 @@ export function MailView({
                     icon={Trash2}
                     label={t("inbox.delete")}
                     disabled={!picking}
-                    onClick={() => runBatch("trash")}
+                    onClick={() => setConfirmTrash(true)}
                   />
                 </>
               )}
@@ -291,6 +292,17 @@ export function MailView({
         />
       </section>
 
+      <ConfirmDialog
+        open={confirmTrash}
+        onOpenChange={setConfirmTrash}
+        title={t("inbox.trashConfirmTitle", { count: pickedIds.length })}
+        body={t("inbox.trashConfirmBody")}
+        confirmLabel={t("inbox.delete")}
+        onConfirm={() => {
+          setConfirmTrash(false);
+          runBatch("trash");
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

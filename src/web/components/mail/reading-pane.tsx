@@ -59,6 +59,7 @@ export function ReadingPane({
   const detail = useMailDetail(mailId);
   const settings = useServerSettings();
   const action = useMailAction();
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mail = mailId === null ? undefined : detail.data;
 
@@ -113,14 +114,7 @@ export function ReadingPane({
                     label={mail.isRead ? t("inbox.markUnread") : t("inbox.markRead")}
                     onClick={() => action.mutate({ ids: [mail.id], action: mail.isRead ? "unread" : "read" })}
                   />
-                  <IconAction
-                    icon={Trash2}
-                    label={t("inbox.delete")}
-                    onClick={() => {
-                      action.mutate({ ids: [mail.id], action: "trash" });
-                      onRemoved();
-                    }}
-                  />
+                  <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
                 </>
               )
             ) : null}
@@ -180,6 +174,19 @@ export function ReadingPane({
         </div>
       )}
 
+      <ConfirmDialog
+        open={confirmTrash}
+        onOpenChange={setConfirmTrash}
+        title={t("inbox.trashOneConfirmTitle")}
+        body={t("inbox.trashConfirmBody")}
+        confirmLabel={t("inbox.delete")}
+        onConfirm={() => {
+          setConfirmTrash(false);
+          if (!mail) return;
+          action.mutate({ ids: [mail.id], action: "trash" });
+          onRemoved();
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
