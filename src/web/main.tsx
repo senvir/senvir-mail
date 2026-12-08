@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import "./index.css";
 import "./theme";
+import { PagePending } from "./components/page-pending";
 import { anonKeys } from "./lib/anon";
 import { ApiError } from "./lib/api";
 import { keys, needsKey } from "./lib/queries";
@@ -37,7 +38,17 @@ const queryClient: QueryClient = new QueryClient({
     },
   },
 });
-const router = createRouter({ routeTree, context: { queryClient } });
+const router = createRouter({
+  routeTree,
+  context: { queryClient },
+  // 网速慢时点了就切过去：目标页 150ms 内还没准备好，就先在那一页的位置上显示"加载中"，不停在原来的页面上。
+  // 等待画面自己会晚一点才出字，所以不用再强留它多久
+  defaultPendingComponent: PagePending,
+  defaultPendingMs: 150,
+  defaultPendingMinMs: 0,
+  // 鼠标停到链接上（手机上是手指按下）就先把那一页下载好，真点下去时多半已经好了
+  defaultPreload: "intent",
+});
 
 declare module "@tanstack/react-router" {
   interface Register {
