@@ -69,6 +69,7 @@ export const en: Messages = {
     storageUsed: "Database {{percent}}% full",
     storageFull: "Full",
     settings: "Settings",
+    admin: "Admin",
     openAnon: "Open anonymous page",
     newMailbox: "New mailbox",
     newMailboxNeedsDomain: "Add a domain for long-term mailboxes in Settings first",
@@ -432,8 +433,6 @@ export const en: Messages = {
     cleanupLongReadHint: "Unread mail is kept.",
     cleanupNote:
       "Starred mail is never deleted automatically (unless it is already in the trash), and neither is unread mail in long-term mailboxes.",
-    session: "Sign-in",
-    accountHint: "You stay signed in on this device for 30 days.",
     storageOn:
       "On. New mail keeps its original, so you can download attachments, view the original and download .eml files.",
     storageOff:

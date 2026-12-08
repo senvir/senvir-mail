@@ -68,6 +68,7 @@ export const zh = {
     storageUsed: "数据库已用 {{percent}}%",
     storageFull: "已满",
     settings: "设置",
+    admin: "管理员",
     openAnon: "打开匿名页",
     newMailbox: "新建邮箱",
     newMailboxNeedsDomain: "先去设置里添加一个能用于长期邮箱的域名",
@@ -415,8 +416,6 @@ export const zh = {
     cleanupLongRead: "长期邮箱里超过 {{days}} 天的已读邮件",
     cleanupLongReadHint: "没读过的不删。",
     cleanupNote: "加了星标的邮件不会被自动删除（已经在回收站里的除外）；长期邮箱里没读过的邮件也不会。",
-    session: "登录状态",
-    accountHint: "登录后在这台设备上保持 30 天。",
     storageOn: "已开启。新收到的邮件会保存原文，可以下载附件、查看原始邮件、下载 .eml。",
     storageOff: "还没开启。邮件照常收、照常看，只是附件不能下载，也看不了原始邮件。",
     storageLost:

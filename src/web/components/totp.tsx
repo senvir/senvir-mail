@@ -17,7 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { passwordErrorText } from "@/lib/errors";
-import { fetchTotpSecret, useAuthState, useDisableTotp, useEnableTotp, useLogout } from "@/lib/queries";
+import { fetchTotpSecret, useAuthState, useDisableTotp, useEnableTotp } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { TOTP_CODE } from "../../shared/rules";
 
@@ -141,11 +141,10 @@ export function ResetSteps() {
   );
 }
 
-/** 设置里的"账号与安全"：两步验证（开和关都在弹窗里）、重置办法、退出登录 */
+/** 设置里的"账号与安全"：两步验证（开和关都在弹窗里）、重置办法。退出登录在侧栏最底下的账号菜单里 */
 export function SecuritySettings() {
   const { t } = useTranslation();
   const auth = useAuthState();
-  const logout = useLogout();
   /** 弹窗开着没有、开的时候是哪种（开还是关）：都在打开那一刻定下来，做成之后状态变了、弹窗还在淡出时内容也不跟着跳 */
   const [editor, setEditor] = useState({ open: false, on: false });
   const on = auth.data?.totp ?? false;
@@ -176,12 +175,6 @@ export function SecuritySettings() {
             <ResetSteps />
           </Disclosure>
         </div>
-      </SettingsBlock>
-
-      <SettingsBlock title={t("settings.session")} hint={t("settings.accountHint")}>
-        <Button type="button" variant="outline" size="sm" disabled={logout.isPending} onClick={() => logout.mutate()}>
-          {t("auth.logout")}
-        </Button>
       </SettingsBlock>
 
       <Dialog open={editor.open} onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}>
