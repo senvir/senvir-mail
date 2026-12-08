@@ -9,3 +9,19 @@ export function randomToken(bytes = 32): string {
     .replaceAll("/", "_")
     .replaceAll("=", "");
 }
+
+/** 随机前缀用的字符：小写字母和数字，去掉了容易看混的 0、1、i、l、o */
+const PREFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+/** 只收小于这个数的随机字节，每个字符出现的机会才一样 */
+const PREFIX_BYTE_LIMIT = Math.floor(256 / PREFIX_CHARS.length) * PREFIX_CHARS.length;
+
+/** 随机的邮箱前缀：匿名页生成地址、后台新建邮箱时点"随机"都用它 */
+export function randomLocalPart(length: number): string {
+  let out = "";
+  while (out.length < length) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(length * 2))) {
+      if (byte < PREFIX_BYTE_LIMIT && out.length < length) out += PREFIX_CHARS[byte % PREFIX_CHARS.length];
+    }
+  }
+  return out;
+}

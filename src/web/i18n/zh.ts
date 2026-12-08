@@ -188,6 +188,7 @@ export const zh = {
   mailbox: {
     newTitle: "新建长期邮箱",
     address: "地址",
+    randomPrefix: "随机生成前缀",
     domain: "域名",
     domainHint: "只列出用途包含“长期”的域名。",
     memo: "备注",

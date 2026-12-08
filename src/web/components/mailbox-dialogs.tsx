@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { Shuffle } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorText, selectClass } from "@/components/form";
+import { IconAction } from "@/components/icon-action";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,9 +28,16 @@ import {
   useUpdateMailbox,
 } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
+import { randomLocalPart } from "../../shared/random";
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 
-/** 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。 */
+/** 点"随机"填进去的前缀长度：够长不撞，又短到能记 */
+const RANDOM_PREFIX_LENGTH = 8;
+
+/**
+ * 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。
+ * 前缀旁边的按钮随机填一个，填好了照样能改。
+ */
 export function NewMailboxDialog({
   open,
   onOpenChange,
@@ -125,17 +134,29 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
           {t("mailbox.address")}
         </label>
         <div className="flex items-center gap-1.5">
-          <Input
-            id={prefixId}
-            value={localPart}
-            onChange={(event) => setLocalPart(event.target.value)}
-            placeholder="hello"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            aria-invalid={error ? true : undefined}
-            className="meta-text min-w-0 flex-1 bg-card"
-          />
+          {/* 随机按钮放在输入框里面的右端：一看就是管这一格的，也不把"前缀@域名"断开 */}
+          <div className="relative min-w-0 flex-1">
+            <Input
+              id={prefixId}
+              value={localPart}
+              onChange={(event) => setLocalPart(event.target.value)}
+              placeholder="hello"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={error ? true : undefined}
+              className="meta-text bg-card pr-9"
+            />
+            <IconAction
+              icon={Shuffle}
+              label={t("mailbox.randomPrefix")}
+              onClick={() => {
+                setLocalPart(randomLocalPart(RANDOM_PREFIX_LENGTH));
+                setError(null);
+              }}
+              className="absolute top-1/2 right-0.5 -translate-y-1/2"
+            />
+          </div>
           <span aria-hidden="true" className="meta-text text-muted-foreground">
             @
           </span>

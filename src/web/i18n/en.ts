@@ -188,6 +188,7 @@ export const en: Messages = {
   mailbox: {
     newTitle: "New long-term mailbox",
     address: "Address",
+    randomPrefix: "Random prefix",
     domain: "Domain",
     domainHint: "Only domains used for long-term mailboxes are listed.",
     memo: "Note",
