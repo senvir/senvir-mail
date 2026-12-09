@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, selectClass } from "@/components/form";
+import { ErrorText } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import {
@@ -139,18 +140,18 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
           <span aria-hidden="true" className="meta-text text-muted-foreground">
             @
           </span>
-          <select
-            aria-label={t("mailbox.domain")}
-            value={chosen.id}
-            onChange={(event) => setDomainId(Number(event.target.value))}
-            className={`${selectClass} meta-text flex-1`}
-          >
-            {usable.map((domain) => (
-              <option key={domain.id} value={domain.id}>
-                {domain.name}
-              </option>
-            ))}
-          </select>
+          <Select value={String(chosen.id)} onValueChange={(next) => setDomainId(Number(next))}>
+            <SelectTrigger aria-label={t("mailbox.domain")} className="meta-text flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="meta-text">
+              {usable.map((domain) => (
+                <SelectItem key={domain.id} value={String(domain.id)}>
+                  {domain.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <p className="text-muted-foreground text-xs">{t("mailbox.domainHint")}</p>
       </div>
@@ -308,19 +309,23 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
           <label htmlFor={forwardId} className="font-medium text-sm">
             {t("mailbox.forwardTo")}
           </label>
-          <select
-            id={forwardId}
-            value={forwardTargetId ?? ""}
-            onChange={(event) => setForwardTargetId(event.target.value ? Number(event.target.value) : null)}
-            className={selectClass}
+          {/* 选项的值不能是空字符串，"不转发"用 none 代替 */}
+          <Select
+            value={String(forwardTargetId ?? "none")}
+            onValueChange={(next) => setForwardTargetId(next === "none" ? null : Number(next))}
           >
-            <option value="">{t("mailbox.forwardNone")}</option>
-            {choices.map((target) => (
-              <option key={target.id} value={target.id}>
-                {target.email}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id={forwardId}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
+              {choices.map((target) => (
+                <SelectItem key={target.id} value={String(target.id)}>
+                  {target.email}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <p className="text-muted-foreground text-xs">
             {t("mailbox.forwardHint")}
             {t("common.gap")}

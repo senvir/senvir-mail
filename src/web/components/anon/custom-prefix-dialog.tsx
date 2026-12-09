@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { GenerateResult } from "@/components/anon/use-generate";
-import { ErrorText, Field, selectClass } from "@/components/form";
+import { ErrorText, Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,8 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AnonState } from "@/lib/anon";
-import { cn } from "@/lib/utils";
 import { LOCAL_PART } from "../../../shared/rules";
 
 type AnonDomain = AnonState["domains"][number];
@@ -116,18 +116,18 @@ function PrefixForm({
                 <span aria-hidden="true" className="meta-text text-muted-foreground">
                   @
                 </span>
-                <select
-                  aria-label={t("anon.domainLabel")}
-                  value={domain?.id}
-                  onChange={(event) => onDomainChange(Number(event.target.value))}
-                  className={cn(selectClass, "meta-text w-auto max-w-[50%] shrink-0")}
-                >
-                  {domains.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                <Select value={domain && String(domain.id)} onValueChange={(next) => onDomainChange(Number(next))}>
+                  <SelectTrigger aria-label={t("anon.domainLabel")} className="meta-text w-auto max-w-[50%] shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="meta-text">
+                    {domains.map((item) => (
+                      <SelectItem key={item.id} value={String(item.id)}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </>
             ) : (
               <span className="meta-text min-w-0 shrink truncate text-foreground-2 text-sm">@{domain?.name}</span>

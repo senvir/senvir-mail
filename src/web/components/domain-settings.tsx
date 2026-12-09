@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 
 import { KeyFields, useKeyField } from "@/components/cf-key";
 import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
-import { ErrorText, linkClass, selectClass } from "@/components/form";
+import { ErrorText, linkClass } from "@/components/form";
 import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
 import { type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
@@ -97,22 +98,28 @@ export function DomainSettings() {
                           {t("settings.unknownAnonOnly")}
                         </span>
                       ) : (
-                        <select
-                          aria-label={t("settings.unknownOf", { domain: domain.name })}
-                          title={t("settings.unknownOf", { domain: domain.name })}
+                        <Select
                           value={domain.unknownPolicy}
-                          onChange={(event) => {
+                          onValueChange={(next) => {
                             setListError(null);
                             update.mutate(
-                              { id: domain.id, unknownPolicy: event.target.value as UnknownPolicy },
+                              { id: domain.id, unknownPolicy: next as UnknownPolicy },
                               { onError: (cause) => setListError(generic(cause)) },
                             );
                           }}
-                          className={cn(selectClass, "h-8 w-36 md:text-[13px]")}
                         >
-                          <option value="reject">{t("settings.unknownReject")}</option>
-                          <option value="unclaimed">{t("settings.unknownCollect")}</option>
-                        </select>
+                          <SelectTrigger
+                            aria-label={t("settings.unknownOf", { domain: domain.name })}
+                            title={t("settings.unknownOf", { domain: domain.name })}
+                            className="h-8 w-36 md:text-[13px]"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="reject">{t("settings.unknownReject")}</SelectItem>
+                            <SelectItem value="unclaimed">{t("settings.unknownCollect")}</SelectItem>
+                          </SelectContent>
+                        </Select>
                       )}
                     </td>
                     <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>

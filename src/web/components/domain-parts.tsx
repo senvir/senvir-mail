@@ -1,12 +1,12 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Disclosure, ErrorText, selectClass } from "@/components/form";
+import { Disclosure, ErrorText } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { type DomainPurpose, useCreateDomain } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 import { DOMAIN_NAME } from "../../shared/rules";
 
 const PURPOSES = ["long", "anon", "both"] as const;
@@ -32,19 +32,18 @@ export function PurposeSelect({
 }) {
   const { t } = useTranslation();
   return (
-    <select
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value as DomainPurpose)}
-      className={cn(selectClass, className)}
-    >
-      {PURPOSES.map((purpose) => (
-        <option key={purpose} value={purpose}>
-          {t(PURPOSE_LABEL[purpose])}
-        </option>
-      ))}
-    </select>
+    <Select value={value} disabled={disabled} onValueChange={(next) => onChange(next as DomainPurpose)}>
+      <SelectTrigger aria-label={label} className={className}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {PURPOSES.map((purpose) => (
+          <SelectItem key={purpose} value={purpose}>
+            {t(PURPOSE_LABEL[purpose])}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
