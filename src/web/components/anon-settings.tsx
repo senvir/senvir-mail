@@ -1,9 +1,10 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, Field, linkClass, Summary, selectClass } from "@/components/form";
+import { ErrorText, Field, linkClass, Summary } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { TURNSTILE_URL } from "@/lib/cloudflare";
@@ -136,19 +137,23 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
       >
         {(id) =>
           domains.length > 0 ? (
-            <select
-              id={id}
-              value={usable(defaultDomainId) ?? ""}
-              onChange={(event) => setDefaultDomainId(event.target.value ? Number(event.target.value) : null)}
-              className={`${selectClass} sm:max-w-sm`}
+            // 选项的值不能是空字符串，"自动"用 auto 代替
+            <Select
+              value={String(usable(defaultDomainId) ?? "auto")}
+              onValueChange={(next) => setDefaultDomainId(next === "auto" ? null : Number(next))}
             >
-              <option value="">{t("settings.defaultDomainAuto")}</option>
-              {domains.map((domain) => (
-                <option key={domain.id} value={domain.id}>
-                  {domain.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id={id} className="sm:max-w-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{t("settings.defaultDomainAuto")}</SelectItem>
+                {domains.map((domain) => (
+                  <SelectItem key={domain.id} value={String(domain.id)}>
+                    {domain.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <p id={id} className="text-muted-foreground text-sm">
               {t("settings.noAnonDomain")}
