@@ -4,10 +4,6 @@ import { type ReactNode, useId } from "react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-/** 表单里的原生下拉框，和输入框配套的样子；高度、字号要不一样时由用的地方再加 */
-export const selectClass =
-  "h-9 w-full min-w-0 cursor-pointer rounded-md border border-input bg-card px-2 text-base text-foreground outline-none transition-shadow focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30";
-
 /** 多行输入框（粘贴 Cloudflare 密钥用），和单行输入框一个样子 */
 export const textareaClass =
   "meta-text block w-full min-w-0 resize-y rounded-md border border-input bg-card px-3 py-2 text-base shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30";

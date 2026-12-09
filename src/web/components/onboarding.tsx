@@ -6,11 +6,12 @@ import { AuthHeader } from "@/components/auth-screens";
 import { CreateKeyLink, KeyPasswordInput, TokenInput, useKeyField } from "@/components/cf-key";
 import { CopyButton } from "@/components/copy";
 import { ManualDomainForm, ManualRoutingSteps } from "@/components/domain-parts";
-import { CheckRow, Disclosure, ErrorText, Field, linkClass, selectClass } from "@/components/form";
+import { CheckRow, Disclosure, ErrorText, Field, linkClass } from "@/components/form";
 import { StorageGuide } from "@/components/storage-settings";
 import { TotpEnrollFields, useTotpSecret } from "@/components/totp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
@@ -546,13 +547,18 @@ function TestMailStep({
       {names.length > 1 ? (
         <Field label={t("onboarding.testDomain")} className="sm:max-w-sm">
           {(id) => (
-            <select id={id} value={domain} onChange={(event) => setPicked(event.target.value)} className={selectClass}>
-              {names.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <Select value={domain} onValueChange={setPicked}>
+              <SelectTrigger id={id}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {names.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
         </Field>
       ) : null}

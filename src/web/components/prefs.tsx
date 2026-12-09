@@ -1,8 +1,9 @@
-import { ChevronDown, Globe, type LucideIcon, Moon, Sun, SunMoon } from "lucide-react";
+import { Globe, type LucideIcon, Moon, Sun, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { type LanguagePref, setLanguagePref, useLanguagePref } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { setThemeMode, type ThemeMode, useIsDark, useThemeMode } from "@/theme";
@@ -10,15 +11,12 @@ import { setThemeMode, type ThemeMode, useIsDark, useThemeMode } from "@/theme";
 /** field：表单里带边框的选择框；ghost：顶栏里不带边框、前面有图标的紧凑样子。 */
 type PrefVariant = "field" | "ghost";
 
-const fieldClass =
-  "h-8 w-full min-w-0 cursor-pointer rounded-md border border-input bg-card px-2 text-xs text-foreground outline-none transition-shadow focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
-
 const ghostClass =
-  "h-8 w-full min-w-0 cursor-pointer appearance-none truncate rounded-md bg-transparent pr-7 pl-8 text-[13px] text-foreground/70 outline-none transition-colors hover:bg-foreground/6 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "h-8 w-auto gap-1.5 border-transparent bg-transparent px-2 text-[13px] text-foreground/70 shadow-none hover:bg-foreground/6 hover:text-foreground md:text-[13px] dark:bg-transparent";
 
-/** 窄屏上收成只有图标的方块（顶栏用）：选择框还在，只是把字藏起来，点图标照样弹出选项。 */
+/** 窄屏上收成只有图标的方块（顶栏用）：选中的字只留给读屏软件，右边的箭头藏起来，点图标照样弹出选项。 */
 const collapseClass =
-  "max-sm:w-8 max-sm:px-0 max-sm:text-transparent max-sm:hover:text-transparent [&>option]:text-foreground";
+  "max-sm:size-8 max-sm:justify-center max-sm:px-0 max-sm:*:data-[slot=select-value]:sr-only max-sm:[&>svg:last-child]:hidden";
 
 function PrefSelect({
   icon: Icon,
@@ -39,41 +37,19 @@ function PrefSelect({
   className?: string;
   children: ReactNode;
 }) {
-  if (variant === "field") {
-    return (
-      <select
-        className={cn(fieldClass, className)}
-        value={value}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {children}
-      </select>
-    );
-  }
+  const ghost = variant === "ghost";
   return (
-    <div className={cn("relative", className)}>
-      <Icon
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <select
-        className={cn(ghostClass, collapse && collapseClass)}
-        value={value}
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
         aria-label={label}
-        title={label}
-        onChange={(event) => onChange(event.target.value)}
+        title={ghost ? label : undefined}
+        className={cn(ghost && ghostClass, ghost && collapse && collapseClass, className)}
       >
-        {children}
-      </select>
-      <ChevronDown
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground",
-          collapse && "max-sm:hidden",
-        )}
-      />
-    </div>
+        {ghost ? <Icon aria-hidden="true" /> : null}
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
   );
 }
 
@@ -101,9 +77,9 @@ export function LanguageSelect({
       className={className}
       onChange={(value) => setLanguagePref(value as LanguagePref)}
     >
-      <option value="system">{t("prefs.auto")}</option>
-      <option value="zh">{t("prefs.zhLabel")}</option>
-      <option value="en">{t("prefs.enLabel")}</option>
+      <SelectItem value="system">{t("prefs.auto")}</SelectItem>
+      <SelectItem value="zh">{t("prefs.zhLabel")}</SelectItem>
+      <SelectItem value="en">{t("prefs.enLabel")}</SelectItem>
     </PrefSelect>
   );
 }
@@ -134,9 +110,9 @@ export function ThemeSelect({
       className={className}
       onChange={(value) => setThemeMode(value as ThemeMode)}
     >
-      <option value="system">{t("prefs.followSystem")}</option>
-      <option value="light">{t("prefs.light")}</option>
-      <option value="dark">{t("prefs.dark")}</option>
+      <SelectItem value="system">{t("prefs.followSystem")}</SelectItem>
+      <SelectItem value="light">{t("prefs.light")}</SelectItem>
+      <SelectItem value="dark">{t("prefs.dark")}</SelectItem>
     </PrefSelect>
   );
 }

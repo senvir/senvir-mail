@@ -10,12 +10,13 @@ import { AnonReading } from "@/components/anon/reading";
 import { type GenerateResult, useGenerate } from "@/components/anon/use-generate";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton, useCopy } from "@/components/copy";
-import { ErrorText, selectClass } from "@/components/form";
+import { ErrorText } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
 import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   type AnonAddress,
   type AnonState,
@@ -396,19 +397,22 @@ function DomainPicker({
       <label htmlFor={id} className="shrink-0">
         {t("anon.domain")}
       </label>
-      <select
-        id={id}
-        aria-label={t("anon.domainLabel")}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className={cn(selectClass, "meta-text h-8 w-auto max-w-48 text-[13px] md:text-[13px]")}
-      >
-        {domains.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </select>
+      <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}>
+        <SelectTrigger
+          id={id}
+          aria-label={t("anon.domainLabel")}
+          className="meta-text h-8 w-auto max-w-48 text-[13px] md:text-[13px]"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="meta-text">
+          {domains.map((item) => (
+            <SelectItem key={item.id} value={String(item.id)}>
+              {item.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
