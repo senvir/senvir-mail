@@ -55,7 +55,13 @@ function PoolPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("pool.title")} description={t("pool.description")} actions={<LiveDot />} />
+      {/* 地址总数跟在标题后面，下面那条工具栏只放全选和搜索：手机上不挤在一起 */}
+      <PageHeader
+        title={t("pool.title")}
+        meta={total === undefined ? null : t("pool.count", { count: total })}
+        description={t("pool.description")}
+        actions={<LiveDot />}
+      />
 
       <div className="flex h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 md:pr-4 md:pl-6">
         <input
@@ -81,19 +87,13 @@ function PoolPage() {
             <IconAction icon={X} label={t("inbox.clearSelection")} onClick={() => setPicked(new Set())} />
           </>
         ) : (
-          <>
-            <SearchField
-              value={query}
-              onChange={setQuery}
-              placeholder={t("pool.searchPlaceholder")}
-              label={t("pool.searchLabel")}
-              className="md:max-w-xs"
-            />
-            <span className="flex-1 max-md:hidden" />
-            {total === undefined ? null : (
-              <span className="mr-2 shrink-0 text-muted-foreground text-xs">{t("pool.count", { count: total })}</span>
-            )}
-          </>
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={t("pool.searchPlaceholder")}
+            label={t("pool.searchLabel")}
+            className="md:max-w-xs"
+          />
         )}
       </div>
 

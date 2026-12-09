@@ -11,7 +11,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CodeKeys, VerifyLink } from "@/components/code-keys";
@@ -59,6 +59,7 @@ export function ReadingPane({
   const detail = useMailDetail(mailId);
   const settings = useServerSettings();
   const action = useMailAction();
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mail = mailId === null ? undefined : detail.data;
 
@@ -113,14 +114,7 @@ export function ReadingPane({
                     label={mail.isRead ? t("inbox.markUnread") : t("inbox.markRead")}
                     onClick={() => action.mutate({ ids: [mail.id], action: mail.isRead ? "unread" : "read" })}
                   />
-                  <IconAction
-                    icon={Trash2}
-                    label={t("inbox.delete")}
-                    onClick={() => {
-                      action.mutate({ ids: [mail.id], action: "trash" });
-                      onRemoved();
-                    }}
-                  />
+                  <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
                 </>
               )
             ) : null}
@@ -159,8 +153,9 @@ export function ReadingPane({
       </div>
 
       {mailId === null ? (
-        <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
-          {t("inbox.panePlaceholder")}
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-muted-foreground text-sm">
+          <EnvelopeArt />
+          <p>{t("inbox.panePlaceholder")}</p>
         </div>
       ) : mail ? (
         // 两边都预留滚动条的位置：长邮件出现滚动条时内容不会横向跳一下，阅读栏也始终正对着上面的图标排
@@ -181,6 +176,19 @@ export function ReadingPane({
       )}
 
       <ConfirmDialog
+        open={confirmTrash}
+        onOpenChange={setConfirmTrash}
+        title={t("inbox.trashOneConfirmTitle")}
+        body={t("inbox.trashConfirmBody")}
+        confirmLabel={t("inbox.delete")}
+        onConfirm={() => {
+          setConfirmTrash(false);
+          if (!mail) return;
+          action.mutate({ ids: [mail.id], action: "trash" });
+          onRemoved();
+        }}
+      />
+      <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={t("trash.deleteOneConfirmTitle")}
@@ -194,6 +202,35 @@ export function ReadingPane({
         }}
       />
     </>
+  );
+}
+
+/**
+ * 还没选邮件时读信区中间的插图：一个键帽质感的信封，信抽出来一半，上面是几行空白的字。
+ * 颜色全取主题里的灰（键帽的面、厚度、描边），跟着深浅色走。
+ */
+function EnvelopeArt() {
+  const face = useId();
+  const keycap = { fill: `url(#${face})`, stroke: "var(--input)" };
+  return (
+    <svg aria-hidden="true" viewBox="0 0 120 100" className="h-24 w-auto">
+      <defs>
+        <linearGradient id={face} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" style={{ stopColor: "var(--keycap-top)" }} />
+          <stop offset="1" style={{ stopColor: "var(--keycap-bottom)" }} />
+        </linearGradient>
+      </defs>
+      {/* 键帽的厚度：信封往下错开 3 像素的一块 */}
+      <rect x="14" y="43" width="92" height="50" rx="9" style={{ fill: "var(--keycap-edge)" }} />
+      {/* 信封里面，在信的后面 */}
+      <rect x="14" y="40" width="92" height="50" rx="9" className="fill-muted stroke-input" />
+      <rect x="30" y="12" width="60" height="56" rx="4" className="fill-card stroke-input" />
+      <rect x="40" y="24" width="30" height="4" rx="2" className="fill-muted-foreground/30" />
+      <rect x="40" y="34" width="40" height="4" rx="2" className="fill-muted-foreground/30" />
+      <rect x="40" y="44" width="22" height="4" rx="2" className="fill-muted-foreground/30" />
+      {/* 信封前面的袋子，挡住信的下半截 */}
+      <path d="M14 52 L60 74 L106 52 V81 A9 9 0 0 1 97 90 H23 A9 9 0 0 1 14 81 Z" style={keycap} />
+    </svg>
   );
 }
 

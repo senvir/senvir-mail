@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  ChevronsUpDown,
   ExternalLink,
   Ghost,
   Inbox,
@@ -9,6 +10,7 @@ import {
   Search,
   Settings,
   Trash2,
+  UserRound,
   UserRoundX,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +21,14 @@ import { IconAction } from "@/components/icon-action";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { ThemeToggle } from "@/components/prefs";
 import { AlertBadge, type StorageAlert, useStorageAlert } from "@/components/storage-alert";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { splitAddress } from "@/lib/format";
 import { type Mailbox, useCounts, useLogout, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -211,7 +221,6 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const mailboxes = useMailboxes();
   // 未认领旁边是邮件数，匿名池旁边是地址数
   const counts = useCounts();
-  const logout = useLogout();
   const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
   const storageAlert = useStorageAlert();
 
@@ -255,23 +264,49 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             onNavigate={onNavigate}
           />
         </div>
-
-        <div className="mt-auto grid shrink-0 gap-0.5 pt-4">
-          <Link to="/" onClick={onNavigate} className={navItemClass}>
-            <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{t("nav.openAnon")}</span>
-          </Link>
-          <button
-            type="button"
-            disabled={logout.isPending}
-            onClick={() => logout.mutate()}
-            className={cn(navItemClass, "w-full text-left")}
-          >
-            <LogOut className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{t("auth.logout")}</span>
-          </button>
-        </div>
       </nav>
+
+      {/* 放在导航外面：邮箱多到导航要滚动时，它也一直在最底下 */}
+      <div className="shrink-0 px-2 pb-2">
+        <AccountMenu onNavigate={onNavigate} />
+      </div>
     </div>
+  );
+}
+
+/** 侧栏最底下的账号：头像和"管理员"，点开是打开匿名页、退出登录 */
+function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useTranslation();
+  const logout = useLogout();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className={cn(
+          navItemClass,
+          "h-10 w-full text-left data-[state=open]:bg-foreground/6 data-[state=open]:text-sidebar-foreground",
+        )}
+      >
+        <Avatar className="size-6">
+          <AvatarFallback className="bg-foreground/8">
+            <UserRound className="size-3.5 text-muted-foreground" />
+          </AvatarFallback>
+        </Avatar>
+        <span className="min-w-0 flex-1 truncate">{t("nav.admin")}</span>
+        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+        <DropdownMenuItem asChild>
+          <Link to="/" onClick={onNavigate}>
+            <ExternalLink />
+            {t("nav.openAnon")}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>
+          <LogOut />
+          {t("auth.logout")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

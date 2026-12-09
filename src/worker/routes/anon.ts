@@ -4,6 +4,7 @@ import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 
+import { randomLocalPart } from "../../shared/random";
 import { LOCAL_PART, PASSPHRASE_MAX, RESERVED_LOCAL_PARTS } from "../../shared/rules";
 import {
   ANON_COOKIE,
@@ -16,7 +17,6 @@ import {
   keysFromHeader,
   passphraseMatches,
   passValid,
-  randomLocalPart,
   rateTake,
   rateWait,
   turnstileActive,

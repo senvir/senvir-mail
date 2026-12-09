@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, Mail, MailOpen, RefreshCw, SearchX, Star, Trash2, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { ArchiveRestore, ListChecks, Mail, MailOpen, RefreshCw, SearchX, Star, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
-import { MailRow } from "@/components/mail/mail-row";
+import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -56,12 +56,15 @@ export function MailView({
   const q = useDebounced(query.trim(), 300);
   const list = useMailList(scope, filter, q);
   const action = useMailAction();
-  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  // 多选是一个单独的状态：点"多选"进入，一封都没选时也还在多选里，点"完成"或按 Esc 才退出。null 就是没在多选
+  const [picked, setPicked] = useState<ReadonlySet<number> | null>(null);
+  const selecting = picked !== null;
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   // 只认还在列表里的勾选（邮件被删掉或筛掉之后，它的勾选自然作废）
-  const pickedIds = useMemo(() => items.filter((mail) => picked.has(mail.id)).map((mail) => mail.id), [items, picked]);
+  const pickedIds = useMemo(() => items.filter((mail) => picked?.has(mail.id)).map((mail) => mail.id), [items, picked]);
   const picking = pickedIds.length > 0;
   const allPicked = picking && pickedIds.length === items.length;
 
@@ -77,10 +80,20 @@ export function MailView({
       return copy;
     });
 
+  // 多选时按 Esc 退出。弹窗、提示框自己用掉的那一下 Esc（它们会标记 defaultPrevented）不算
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setPicked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting]);
+
   const runBatch = (name: MailAction) => {
     action.mutate({ ids: pickedIds, action: name });
     if (movesMail(name) && selectedId !== null && pickedIds.includes(selectedId)) onSelect(null, { replace: true });
-    setPicked(new Set());
+    setPicked(null);
   };
 
   const refresh = () => {
@@ -113,41 +126,77 @@ export function MailView({
         </header>
 
         <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
-          <span className="grid w-4 shrink-0 place-items-center">
-            <input
-              type="checkbox"
-              aria-label={t("inbox.selectAll")}
-              disabled={items.length === 0}
-              checked={allPicked}
-              ref={(el) => {
-                if (el) el.indeterminate = picking && !allPicked;
-              }}
-              onChange={() => setPicked(allPicked ? new Set() : new Set(items.map((mail) => mail.id)))}
-              className="size-3.5 cursor-pointer accent-primary disabled:cursor-default"
-            />
-          </span>
-          {picking ? (
+          {selecting ? (
             <>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-2">
+              {/* 圆圈和下面每一行的圆圈对齐 */}
+              <button
+                type="button"
+                aria-pressed={allPicked}
+                onClick={() => setPicked(allPicked ? new Set() : new Set(items.map((mail) => mail.id)))}
+                className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1 text-[13px] text-foreground-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <PickMark on={allPicked} partial={picking && !allPicked} />
+                {t("inbox.selectAll")}
+              </button>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                 {t("inbox.selected", { count: pickedIds.length })}
               </span>
               {inTrash ? (
                 <>
-                  <IconAction icon={ArchiveRestore} label={t("inbox.restore")} onClick={() => runBatch("restore")} />
-                  <IconAction icon={Trash2} label={t("inbox.deleteForever")} onClick={() => setConfirmDelete(true)} />
+                  <IconAction
+                    icon={ArchiveRestore}
+                    label={t("inbox.restore")}
+                    disabled={!picking}
+                    onClick={() => runBatch("restore")}
+                  />
+                  <IconAction
+                    icon={Trash2}
+                    label={t("inbox.deleteForever")}
+                    disabled={!picking}
+                    onClick={() => setConfirmDelete(true)}
+                  />
                 </>
               ) : (
                 <>
-                  <IconAction icon={MailOpen} label={t("inbox.markRead")} onClick={() => runBatch("read")} />
-                  <IconAction icon={Mail} label={t("inbox.markUnread")} onClick={() => runBatch("unread")} />
-                  <IconAction icon={Star} label={t("inbox.star")} onClick={() => runBatch("star")} />
-                  <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => runBatch("trash")} />
+                  <IconAction
+                    icon={MailOpen}
+                    label={t("inbox.markRead")}
+                    disabled={!picking}
+                    onClick={() => runBatch("read")}
+                  />
+                  <IconAction
+                    icon={Mail}
+                    label={t("inbox.markUnread")}
+                    disabled={!picking}
+                    onClick={() => runBatch("unread")}
+                  />
+                  <IconAction
+                    icon={Star}
+                    label={t("inbox.star")}
+                    disabled={!picking}
+                    onClick={() => runBatch("star")}
+                  />
+                  <IconAction
+                    icon={Trash2}
+                    label={t("inbox.delete")}
+                    disabled={!picking}
+                    onClick={() => setConfirmTrash(true)}
+                  />
                 </>
               )}
-              <IconAction icon={X} label={t("inbox.clearSelection")} onClick={() => setPicked(new Set())} />
+              <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(null)}>
+                {t("inbox.selectDone")}
+              </Button>
             </>
           ) : (
             <>
+              <IconAction
+                icon={ListChecks}
+                label={t("inbox.selectMode")}
+                disabled={items.length === 0}
+                onClick={() => setPicked(new Set())}
+                className="-ml-1"
+              />
               <SearchField
                 value={query}
                 onChange={setQuery}
@@ -199,8 +248,8 @@ export function MailView({
                   key={mail.id}
                   mail={mail}
                   selected={mail.id === selectedId}
-                  picked={picked.has(mail.id)}
-                  picking={picking}
+                  picked={picked?.has(mail.id) ?? false}
+                  selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
                   canStar={!inTrash}
                   onOpen={() => open(mail.id)}
@@ -243,6 +292,17 @@ export function MailView({
         />
       </section>
 
+      <ConfirmDialog
+        open={confirmTrash}
+        onOpenChange={setConfirmTrash}
+        title={t("inbox.trashConfirmTitle", { count: pickedIds.length })}
+        body={t("inbox.trashConfirmBody")}
+        confirmLabel={t("inbox.delete")}
+        onConfirm={() => {
+          setConfirmTrash(false);
+          runBatch("trash");
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

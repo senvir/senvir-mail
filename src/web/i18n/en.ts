@@ -69,6 +69,7 @@ export const en: Messages = {
     storageUsed: "Database {{percent}}% full",
     storageFull: "Full",
     settings: "Settings",
+    admin: "Admin",
     openAnon: "Open anonymous page",
     newMailbox: "New mailbox",
     newMailboxNeedsDomain: "Add a domain for long-term mailboxes in Settings first",
@@ -100,6 +101,8 @@ export const en: Messages = {
     filterAll: "All",
     filterUnread: "Unread",
     filterStarred: "Starred",
+    selectMode: "Select",
+    selectDone: "Done",
     selectAll: "Select all",
     selectOne: "Select: {{subject}}",
     selected: "{{count}} selected",
@@ -137,6 +140,9 @@ export const en: Messages = {
     markRead: "Mark as read",
     markUnread: "Mark as unread",
     delete: "Delete",
+    trashConfirmTitle: "Move to trash? {{count}} selected.",
+    trashOneConfirmTitle: "Move this email to trash?",
+    trashConfirmBody: "Emails in the trash can be restored.",
     restore: "Restore",
     deleteForever: "Delete forever",
     viewRaw: "View original",
@@ -183,6 +189,7 @@ export const en: Messages = {
   mailbox: {
     newTitle: "New long-term mailbox",
     address: "Address",
+    randomPrefix: "Random prefix",
     domain: "Domain",
     domainHint: "Only domains used for long-term mailboxes are listed.",
     memo: "Note",
@@ -358,6 +365,8 @@ export const en: Messages = {
     purposeBoth: "Both",
     removeDomain: "Remove",
     removeDomainLabel: "Remove {{domain}}",
+    removeDomainConfirmTitle: "Remove {{domain}}?",
+    removeDomainConfirmBody: "Mail sent to this domain will bounce once it's removed. You can add it back later.",
     domainInUse: "{{domain}} still has mailboxes ({{count}}). Delete them before removing the domain.",
     addDomain: "Add domain",
     domainPlaceholder: "example.com",
@@ -424,8 +433,6 @@ export const en: Messages = {
     cleanupLongReadHint: "Unread mail is kept.",
     cleanupNote:
       "Starred mail is never deleted automatically (unless it is already in the trash), and neither is unread mail in long-term mailboxes.",
-    session: "Sign-in",
-    accountHint: "You stay signed in on this device for 30 days.",
     storageOn:
       "On. New mail keeps its original, so you can download attachments, view the original and download .eml files.",
     storageOff:

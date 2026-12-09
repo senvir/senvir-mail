@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { KeyFields, useKeyField } from "@/components/cf-key";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
 import { ErrorText, linkClass } from "@/components/form";
 import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
@@ -22,8 +23,25 @@ export function DomainSettings() {
   const remove = useDeleteDomain();
   const [adding, setAdding] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
+  // 要移除的域名先确认一次。关窗时只把 open 改成 false：关窗动画里标题上的域名还要在
+  const [removing, setRemoving] = useState<{ id: number; name: string; open: boolean } | null>(null);
 
   const generic = (cause: unknown) => t(fallbackErrorKey(cause));
+
+  const confirmRemove = () => {
+    if (!removing) return;
+    const { id, name } = removing;
+    setRemoving({ ...removing, open: false });
+    setListError(null);
+    remove.mutate(id, {
+      onError: (cause) =>
+        setListError(
+          cause instanceof ApiError && cause.code === "domain_in_use"
+            ? t("settings.domainInUse", { domain: name, count: Number(cause.data.addresses) || 0 })
+            : generic(cause),
+        ),
+    });
+  };
 
   return (
     <SettingsBlock
@@ -129,20 +147,7 @@ export function DomainSettings() {
                         size="sm"
                         aria-label={t("settings.removeDomainLabel", { domain: domain.name })}
                         disabled={remove.isPending}
-                        onClick={() => {
-                          setListError(null);
-                          remove.mutate(domain.id, {
-                            onError: (cause) =>
-                              setListError(
-                                cause instanceof ApiError && cause.code === "domain_in_use"
-                                  ? t("settings.domainInUse", {
-                                      domain: domain.name,
-                                      count: Number(cause.data.addresses) || 0,
-                                    })
-                                  : generic(cause),
-                              ),
-                          });
-                        }}
+                        onClick={() => setRemoving({ id: domain.id, name: domain.name, open: true })}
                         className="text-muted-foreground"
                       >
                         {t("settings.removeDomain")}
@@ -156,6 +161,15 @@ export function DomainSettings() {
         )}
         <ErrorText>{listError}</ErrorText>
       </div>
+
+      <ConfirmDialog
+        open={removing?.open ?? false}
+        onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
+        title={t("settings.removeDomainConfirmTitle", { domain: removing?.name ?? "" })}
+        body={t("settings.removeDomainConfirmBody")}
+        confirmLabel={t("settings.removeDomain")}
+        onConfirm={confirmRemove}
+      />
 
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="max-w-xl">

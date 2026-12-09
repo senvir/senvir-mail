@@ -119,21 +119,6 @@ export const hashKeys = (keys: readonly string[]) => Promise.all(keys.map((key) 
 
 // ---------- 生成地址 ----------
 
-/** 随机前缀用的字符：小写字母和数字，去掉了容易看混的 0、1、i、l、o */
-const PREFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
-/** 只收小于这个数的随机字节，每个字符出现的机会才一样 */
-const PREFIX_BYTE_LIMIT = Math.floor(256 / PREFIX_CHARS.length) * PREFIX_CHARS.length;
-
-export function randomLocalPart(length: number): string {
-  let out = "";
-  while (out.length < length) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(length * 2))) {
-      if (byte < PREFIX_BYTE_LIMIT && out.length < length) out += PREFIX_CHARS[byte % PREFIX_CHARS.length];
-    }
-  }
-  return out;
-}
-
 /** 这个地址能不能分配出去：taken = 现在有人在用；used = 以前用过（永不再分配） */
 export async function addressStatus(db: Db, address: string): Promise<"free" | "taken" | "used"> {
   const [taken, used] = await db.batch([
