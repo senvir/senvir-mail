@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/senvir/senvir-mail/compare/v0.1.0...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* 下拉框改用组件库样式 ([#20](https://github.com/senvir/senvir-mail/issues/20)) ([b286a06](https://github.com/senvir/senvir-mail/commit/b286a0634c6899a354a3865ffb6a0dd2800d5efd))
+* 后台列表、侧栏和读信区的一批界面改进 ([#22](https://github.com/senvir/senvir-mail/issues/22)) ([1f0a408](https://github.com/senvir/senvir-mail/commit/1f0a408e187fe28882d1297765ffa1881c57ea9d))
+
+
+### Bug Fixes
+
+* 窄屏上设置页签改成换行，避免最后一个被挤出屏幕 ([#19](https://github.com/senvir/senvir-mail/issues/19)) ([e0e5270](https://github.com/senvir/senvir-mail/commit/e0e5270d644c678c923c0e84258e8108865c09a7))
+
 ## 0.1.0 (2026-12-07)
 
 
