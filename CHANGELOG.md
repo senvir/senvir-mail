@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/senvir/senvir-mail/compare/v0.2.0...v0.3.0) (2026-12-10)
+
+
+### Features
+
+* 换上新标志，替换原来的 "@" 键帽 ([7ca29f8](https://github.com/senvir/senvir-mail/commit/7ca29f84526c413df24aa7b5e214ad1d59011571))
+
 ## [0.2.0](https://github.com/senvir/senvir-mail/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 
