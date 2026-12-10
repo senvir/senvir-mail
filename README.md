@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.svg" width="88" height="88" alt="SenvirMail">
+
 # SenvirMail
 
 基于 Cloudflare 的开源自托管域名邮箱

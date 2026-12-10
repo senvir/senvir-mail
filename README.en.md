@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.svg" width="88" height="88" alt="SenvirMail">
+
 # SenvirMail
 
 An open-source, self-hosted mailbox for your own domain, built on Cloudflare

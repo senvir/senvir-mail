@@ -6,7 +6,8 @@
 /* 主题：键帽（2026-11-30 用户选定，替换原来的"值班台"）
    键盘和机房的感觉：纯灰黑白，没有彩色按钮；层次靠灰度的深浅，不靠阴影。
    Geist 走西文和数字，中文回退系统字体；Geist Mono 用在地址、验证码、时间和数量上。
-   招牌细节是"键帽"（.keycap），只用在 logo、验证码、匿名地址和读信区空着时的信封插图上，别处不用。 */
+   招牌细节是"键帽"（.keycap），只用在验证码、匿名地址和读信区空着时的信封插图上，别处不用。
+   标志是藏青色块（--brand）里的白色图形，不是键帽；藏青只用在标志上。 */
 :root {
   --radius: 0.5rem;
   --font-ui:
@@ -49,12 +50,14 @@
   --keycap-bg: linear-gradient(to bottom, var(--keycap-top), var(--keycap-bottom));
   --keycap-border: rgb(0 0 0 / 0.12);
   --keycap-shadow: inset 0 1px 0 #ffffff, 0 1px 0 rgb(23 23 23 / 0.16);
-  /* 验证码那排大键帽：比 logo 上的厚一点 */
+  /* 验证码那排大键帽：比基础的键帽厚一点 */
   --keycap-shadow-lg: inset 0 1px 0 #ffffff, 0 2px 0 var(--keycap-edge), 0 6px 12px rgb(0 0 0 / 0.06);
   /* 文字的中间一档：比正文浅、比说明文字深，用在已读邮件的发件人和主题上 */
   --foreground-2: #525252;
-  /* "实时"指示灯的绿：整个界面唯一的彩色，只在实时连接通着的时候出现 */
+  /* "实时"指示灯的绿：界面里除了标志以外唯一的彩色，只在实时连接通着的时候出现 */
   --live: #16a34a;
+  /* 标志色块的藏青；深色底上换成亮一档的蓝，不然看不清 */
+  --brand: #1b3a6b;
 }
 
 .dark {
@@ -95,6 +98,7 @@
   --keycap-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 var(--keycap-edge), 0 6px 12px rgb(0 0 0 / 0.35);
   --foreground-2: #a1a1a6;
   --live: #4cc38a;
+  --brand: #4f7fd6;
 }
 
 @theme inline {
@@ -102,6 +106,7 @@
   --color-foreground: var(--foreground);
   --color-foreground-2: var(--foreground-2);
   --color-live: var(--live);
+  --color-brand: var(--brand);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
