@@ -103,7 +103,7 @@ These allowances are shared across the entire Cloudflare account, so usage by ot
 
 ## Can I send mail?
 
-The current version is receive-only; to reply, use your usual mailbox. Sending is planned for v0.3.
+The current version is receive-only; to reply, use your usual mailbox. Sending is on the [roadmap](../../README.en.md#roadmap).
 
 You can also forward mail from a long-term mailbox to your usual mailbox automatically: first add a forwarding address under “Settings → Domains & forwarding” (Cloudflare sends a verification email to it, and it can be used once you click the link), then select it under “Forward to” in that mailbox's settings.
 
