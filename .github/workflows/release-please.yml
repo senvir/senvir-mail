@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   release-please:
+    # 只在上游仓库跑：一键部署会把整个仓库复制到用户自己的 GitHub 下，不能在副本里开发版 PR
+    if: github.repository == 'senvir/senvir-mail'
     runs-on: ubuntu-latest
     steps:
       - uses: googleapis/release-please-action@v5
