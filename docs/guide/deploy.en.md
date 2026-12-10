@@ -22,6 +22,8 @@ This guide covers the full process, from one-click deployment to receiving your 
 
 If R2 (Cloudflare's object storage) is enabled on your account, the deployment automatically creates the `senvir-mail-files` bucket for attachments. Deployment also succeeds without R2; attachments simply cannot be downloaded. You can enable R2 at any time; see the [FAQ](faq.en.md#do-i-need-attachment-storage-r2).
 
+A repository created on GitHub includes a Dependabot configuration, so GitHub periodically opens dependency update pull requests in it. You don't need to merge them, because dependencies are updated with each new version. To stop receiving them, delete the configuration; see the [Upgrade Guide](upgrade.en.md#turn-off-dependency-update-pull-requests-optional).
+
 When the deployment finishes, Cloudflare assigns the app a URL of the form `https://senvir-mail.<your-subdomain>.workers.dev`. You can also find it later under “Workers & Pages” in the Cloudflare dashboard.
 
 > [!IMPORTANT]

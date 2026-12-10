@@ -33,7 +33,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 - **Real-time updates**: new mail appears instantly without refreshing.
 
 > [!NOTE]
-> The current version is receive-only. Sending is planned for v0.3; see the [Roadmap](#roadmap).
+> The current version is receive-only. Sending is on the [Roadmap](#roadmap).
 
 ## Getting Started
 
@@ -59,22 +59,22 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 ## Documentation
 
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
-- [Upgrade Guide](docs/guide/upgrade.en.md): upgrading to a new version and backing up data
+- [Upgrade Guide](docs/guide/upgrade.en.md): release notifications, upgrading, rolling back and backing up data
 - [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
 
 ## Roadmap
 
-The following is planned for upcoming releases; version numbers and order may change. Features that are not yet implemented are listed here only; the app does not show entry points for them.
+The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
-- **v0.2**: Telegram notifications for new mail, a public API, update notifications with one-click upgrade, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
-- **v0.3**: sending and replying, signatures, templates, auto-reply
-- **v0.4**:
+- **Near term**: Telegram notifications for new mail, a public API, update notifications with one-click upgrade, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
+- **Later**:
+  - Sending and replying, signatures, templates, auto-reply
   - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
   - Mailbox management: groups, pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
   - Mail export and import; more configurable cleanup periods (currently only the trash period is adjustable); expiry times for temporary addresses
-- **v0.5**: multiple users, invitation codes, login history and session management
-- **Later**: browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen long-term mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
+  - Multiple users, invitation codes, login history and session management
+  - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen long-term mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
 - **Long term**: mail client access (IMAP / SMTP); fetching mail from external mailboxes such as Gmail or QQ Mail (for now, use their automatic forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-forward-mail-from-gmail-or-qq-mail))
 
 Feature requests and bug reports are welcome via [GitHub Issues](https://github.com/senvir/senvir-mail/issues).

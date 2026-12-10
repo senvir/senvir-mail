@@ -22,6 +22,8 @@
 
 若账号已开通 R2（Cloudflare 的对象存储服务），部署时会自动创建用于存放附件的存储桶 `senvir-mail-files`。未开通 R2 同样可以部署成功，只是无法下载附件；后续可随时开通，详见[常见问题](faq.md#是否需要启用附件存储r2)。
 
+在 GitHub 上创建的仓库包含 Dependabot 配置，GitHub 会据此定期在该仓库中创建依赖升级 PR。这些 PR 无需合并，依赖会随新版本一并更新；如不希望收到，可删除该配置，详见[升级指南](upgrade.md#停用依赖升级-pr可选)。
+
 部署完成后，Cloudflare 会为应用分配访问地址，格式为 `https://senvir-mail.<你的子域>.workers.dev`。之后也可以在 Cloudflare 控制台的“Workers 和 Pages”中打开该应用查看。
 
 > [!IMPORTANT]
