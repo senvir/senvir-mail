@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/senvir/senvir-mail/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* 地址页头部精简：可输入过滤的地址切换器，操作收进“⋯”，匿名池列表收窄 ([#29](https://github.com/senvir/senvir-mail/issues/29)) ([c9817ae](https://github.com/senvir/senvir-mail/commit/c9817ae55a543ae1788180488d6bcea072a0253d))
+* 新版本提醒，站内一键更新，GitHub Action 升级 ([#31](https://github.com/senvir/senvir-mail/issues/31)) ([0138bb8](https://github.com/senvir/senvir-mail/commit/0138bb89925bfb5791b4772e8279679a4583f4cb))
+
 ## [0.3.0](https://github.com/senvir/senvir-mail/compare/v0.2.0...v0.3.0) (2026-12-10)
 
 
