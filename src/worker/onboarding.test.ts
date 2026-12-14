@@ -12,6 +12,7 @@ import {
   type Client,
   clearData,
   client,
+  errorOf,
   type FakeCloudflare,
   fakeCloudflare,
   fakeEmail,
@@ -20,7 +21,6 @@ import {
   seedMailbox,
 } from "./test/helpers";
 
-const errorOf = async (res: Response) => (await res.json<{ error?: string }>()).error;
 const stateOf = async (c: Client) => (await c.get("/auth/state")).json();
 const settingRows = () => env.DB.prepare("SELECT key, value FROM settings").all<{ key: string; value: string }>();
 const messageCount = async () =>
@@ -69,7 +69,7 @@ describe("引导进度", () => {
     expect(await anonFresh()).toBe(false);
 
     expect((await c.send("PATCH", "/setup", { step: 1 })).status).toBe(400);
-    expect((await c.send("PATCH", "/setup", { step: 8 })).status).toBe(400);
+    expect((await c.send("PATCH", "/setup", { step: 9 })).status).toBe(400);
     expect((await c.send("PATCH", "/setup", { step: 4 })).status).toBe(200);
     expect(await stateOf(c)).toMatchObject({ onboarding: 4 });
     // 没登录的人只知道"要登录"，看不到引导走到哪了

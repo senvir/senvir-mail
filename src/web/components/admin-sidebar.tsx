@@ -29,6 +29,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { NewVersionChip, useHasNewVersion } from "@/components/update";
 import { splitAddress } from "@/lib/format";
 import { type Mailbox, useCounts, useLogout, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ function NavItem({
   label,
   count,
   alert,
+  newVersion = false,
   onNavigate,
 }: {
   to: string;
@@ -58,6 +60,8 @@ function NavItem({
   count?: number;
   /** 右边红色的提醒（存储快满、已满） */
   alert?: StorageAlert | null;
+  /** 右边的"新版本"小角标（有红色提醒时让位给提醒） */
+  newVersion?: boolean;
   onNavigate?: () => void;
 }) {
   // 高亮和 aria-current 交给 Link 自己判断，只在 /admin 这一项要求精确匹配（不算网址里"正在看哪封信"的参数）
@@ -72,7 +76,7 @@ function NavItem({
       <Icon className="size-4 shrink-0 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count ? <span className="meta-text shrink-0 text-muted-foreground text-xs">{count}</span> : null}
-      {alert ? <AlertBadge alert={alert} /> : null}
+      {alert ? <AlertBadge alert={alert} /> : newVersion ? <NewVersionChip /> : null}
     </Link>
   );
 }
@@ -223,6 +227,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const counts = useCounts();
   const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
   const storageAlert = useStorageAlert();
+  const newVersion = useHasNewVersion();
 
   return (
     <div className="flex h-full flex-col">
@@ -261,6 +266,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             icon={Settings}
             label={t("nav.settings")}
             alert={storageAlert}
+            newVersion={newVersion}
             onNavigate={onNavigate}
           />
         </div>

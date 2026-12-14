@@ -31,6 +31,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 - **Automatic cleanup**: trash, anonymous mail, unclaimed mail and old read mail are cleaned up on a schedule, with a warning when the database approaches capacity.
 - **Desktop and mobile**: responsive layout, installable to the home screen as a PWA, dark mode, and an English and Chinese interface.
 - **Real-time updates**: new mail appears instantly without refreshing.
+- **Update notifications and one-click updates**: the admin console tells you when a new version is out; set it up once, and one click on “Update” upgrades the site, database migrations included.
 
 > [!NOTE]
 > The current version is receive-only. Sending is on the [Roadmap](#roadmap).
@@ -59,14 +60,14 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 ## Documentation
 
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
-- [Upgrade Guide](docs/guide/upgrade.en.md): release notifications, upgrading, rolling back and backing up data
+- [Upgrade Guide](docs/guide/upgrade.en.md): update notifications, three ways to upgrade, rolling back and backing up data
 - [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
 
 ## Roadmap
 
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
-- **Near term**: Telegram notifications for new mail, a public API, update notifications with one-click upgrade, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
+- **Near term**: Telegram notifications for new mail, a public API, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
 - **Later**:
   - Sending and replying, signatures, templates, auto-reply
   - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search

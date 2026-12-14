@@ -1,4 +1,4 @@
-import { createExecutionContext } from "cloudflare:test";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -580,7 +580,12 @@ describe("自动清理", () => {
   it("定时任务跑的就是这一轮清理", async () => {
     await seedAll();
     vi.spyOn(console, "log").mockImplementation(() => {});
-    await handleScheduled({} as ScheduledController, env, createExecutionContext());
+    // 定时任务顺带会问一次新版本：这里断网，免得测试真去连 GitHub
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    const ctx = createExecutionContext();
+    await handleScheduled({} as ScheduledController, env, ctx);
+    await waitOnExecutionContext(ctx);
     vi.restoreAllMocks();
     expect(await stored()).toHaveLength(8);
   });

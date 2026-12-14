@@ -64,7 +64,17 @@ export const cleanAnonKeys = (list: readonly unknown[]): string[] =>
   );
 
 /** 首次引导一共几步 */
-export const SETUP_STEPS = 7;
+export const SETUP_STEPS = 8;
+
+/** 定时任务多久向上游问一次有没有新版本。距上次问成功不到这么久就不问；问失败了不算，下一轮（每小时）接着问 */
+export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** 点了"更新"之后等多久：到时候还没升到新版本，页面就说"没成功"，让用户重试或取消。构建一般几分钟，免费套餐排队时更久 */
+export const UPDATE_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Cloudflare "部署钩子"的网址。只认 Cloudflare 官方的这个格式：别的网址不存，更不会去请求它 */
+export const DEPLOY_HOOK =
+  /^https:\/\/api\.cloudflare\.com\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9_-]{8,128}$/;
 
 /** 引导里"测试收信"用的专用地址前缀：发到 setup-check@你的域名 的信只用来确认收信通了，不进收件箱 */
 export const SETUP_CHECK_LOCAL = "setup-check";

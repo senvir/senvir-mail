@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { ApiError, fallbackErrorKey } from "@/lib/api";
+import { ApiError, errorCode, fallbackErrorKey } from "@/lib/api";
 import { PASSWORD_MIN } from "../../shared/rules";
 
 /** 新设的密码（要输两遍）哪里不合格；合格返回 null */
@@ -28,6 +28,30 @@ export function passwordErrorText(t: TFunction, cause: unknown): string | null {
     return t("auth.locked", { minutes: Math.max(1, Math.ceil((Number(cause.data.retryAfter) || 0) / 60)) });
   }
   return null;
+}
+
+/** 检查更新、存部署钩子、点"更新"、取消更新共用的报错说法。认不出的错误用通用的那两句 */
+export function updateErrorText(t: TFunction, cause: unknown): string {
+  switch (errorCode(cause)) {
+    case "no_hook":
+      return t("update.noHook");
+    case "no_update":
+      return t("update.noUpdate");
+    case "in_progress":
+      return t("update.inProgress");
+    case "hook_failed":
+      return t("update.hookFailed");
+    case "check_failed":
+      return t("update.checkFailed");
+    case "too_early":
+      return t("update.tooEarly");
+    case "nothing":
+      return t("update.nothing");
+    case "invalid_input":
+      return t("update.badHook");
+    default:
+      return t(fallbackErrorKey(cause));
+  }
 }
 
 /** 用到 Cloudflare 密钥的操作共用的报错说法。认不出的错误用通用的那两句 */

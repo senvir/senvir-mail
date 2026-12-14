@@ -68,6 +68,7 @@ export const en: Messages = {
     trash: "Trash",
     storageUsed: "Database {{percent}}% full",
     storageFull: "Full",
+    newVersion: "New version",
     settings: "Settings",
     admin: "Admin",
     openAnon: "Open anonymous page",
@@ -486,6 +487,7 @@ export const en: Messages = {
       passphrase: "Anonymous page",
       test: "Test email",
       storage: "Attachments",
+      upgrade: "Updates",
     },
     next: "Next",
     back: "Back",
@@ -559,7 +561,73 @@ export const en: Messages = {
     storageOnBody: "Download attachments, view the raw email and download .eml files.",
     storageLater: "Leaving it off is fine. You can turn it on in settings later.",
     storageReady: "Attachment storage is already connected. Nothing to do here.",
+    upgradeTitle: "How to update (optional)",
+    upgradeIntro:
+      "SenvirMail keeps getting new versions. Pick how you'll update now, and when a new version comes out the admin tells you and can update in one click.",
+    upgradeLater: "You can skip this and set it up later in “Settings → General → Updates”.",
     finish: "Finish and open admin",
+  },
+  update: {
+    title: "Updates",
+    check: "Check for updates",
+    checking: "Checking…",
+    upToDate: "You're on the latest version ({{version}}).",
+    neverChecked:
+      "No check for a new version has run yet. The site checks once a day, or choose “Check for updates” to check now.",
+    checkedAt: "Last checked: {{time}}",
+    available: "Version {{latest}} is available. You're on {{current}}.",
+    notes: "See what's new",
+    start: "Update to {{version}}",
+    startHint:
+      "One click, and in a few minutes the site switches to the new version. The database is upgraded too. Mail keeps arriving in the meantime.",
+    confirmTitle: "Update to {{version}}?",
+    confirmBody:
+      "This deploys the official {{version}} release and upgrades the database too. Changes you made to the code in your repository are not carried over. It takes a few minutes, and mail keeps arriving in the meantime.",
+    confirmStart: "Start update",
+    updating:
+      "Updating to {{version}}. This usually takes 2 to 5 minutes. The page will ask you to refresh when it's done.",
+    stalled:
+      "The update was started a while ago and still hasn't gone through. Most likely the Cloudflare build failed. Check this app's build history in Cloudflare for the reason, or cancel this update for now.",
+    retry: "Try again",
+    cancel: "Cancel this update",
+    refreshBanner: "The site was updated to {{version}}. Refresh to use the new version.",
+    methods: "How to update",
+    recommended: "Recommended",
+    hookTitle: "One-click update in the admin",
+    hookBody:
+      "When a new version comes out, click “Update” here. No git, no command line. Works with GitHub and GitLab repositories.",
+    hookStep1Link: "Open this app's settings in Cloudflare",
+    hookStep1: " (opens in a new tab), find “Deploy hooks” under “Builds” and click “Add”.",
+    hookStep2: "Give it any name, pick the branch you deploy from (usually main) and create it.",
+    hookStep3: "Copy the URL it gives you and paste it below.",
+    hookUrl: "Deploy hook URL",
+    hookNote:
+      "This URL can only make Cloudflare run one more build. It can't change your code or your account. After saving, the page only shows its last 6 characters.",
+    hookSaved:
+      "Deploy hook is set (…{{tail}}). When a new version comes out, click “Update” in “Settings → General → Updates”.",
+    hookRemove: "Remove",
+    hookRemoveTitle: "Stop using in-site updates?",
+    hookRemoveBody:
+      "After this, every build uses the code in your repository. If that code is older than the version running now, the next build rolls the site back. To avoid that, bring the repository up to the same version first (with the GitHub Action or by hand).",
+    hookRemoveConfirm: "Remove hook",
+    actionTitle: "GitHub Action",
+    actionBody:
+      "When a new version comes out, open the “Actions” tab of your GitHub repository and run “Upgrade SenvirMail”. It replaces the app code in the repository with the new version, and Cloudflare then builds and deploys it. GitHub repositories only.",
+    actionNote:
+      "The app code in the repository is replaced as a whole: changes you made yourself are overwritten (the commit history keeps them).",
+    actionOpen: "Open “Upgrade SenvirMail” in the repository",
+    actionFind:
+      "In your GitHub repository open the “Actions” tab, choose “Upgrade SenvirMail” and click “Run workflow”.",
+    noHook: "No deploy hook is set yet. Set one up with the steps under “How to update”.",
+    noUpdate: "You're already on the latest version. Nothing to update.",
+    inProgress: "An update is already in progress. Wait for it to finish.",
+    hookFailed:
+      "Couldn't make Cloudflare start a build: the deploy hook may have been deleted or stopped working. Create a new one in Cloudflare and paste its URL here.",
+    checkFailed: "Couldn't reach GitHub, so nothing was checked. Try again later.",
+    tooEarly: "The update is still in progress. Cancel it after it finishes or times out.",
+    nothing: "There's no update to cancel.",
+    badHook:
+      "That doesn't look like a Cloudflare deploy hook URL. It should start with https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/",
   },
   cfkey: {
     title: "Cloudflare token",

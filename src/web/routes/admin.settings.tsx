@@ -13,6 +13,7 @@ import { SettingsBlock } from "@/components/settings-parts";
 import { AlertBadge, useStorageAlert } from "@/components/storage-alert";
 import { StorageSettings } from "@/components/storage-settings";
 import { SecuritySettings } from "@/components/totp";
+import { NewVersionChip, UpdateBlock, useHasNewVersion } from "@/components/update";
 import { useHealth, useServerSettings, useUpdateSettings } from "@/lib/queries";
 import { SETTINGS_TABS, type SettingsTab, validateSettingsSearch } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ function SettingsPage() {
   const { t } = useTranslation();
   const { tab = SETTINGS_TABS[0] } = Route.useSearch();
   const storageAlert = useStorageAlert();
+  const newVersion = useHasNewVersion();
 
   // 每个页签里放什么。页签名在语言文件里（settings.tabs.<页签名>）；加页签时这里和 SETTINGS_TABS 各添一处，类型会提醒
   const content: Record<SettingsTab, ReactNode> = {
@@ -100,6 +102,7 @@ function SettingsPage() {
               >
                 <span className="min-w-0 flex-1 truncate">{t(`settings.tabs.${id}`)}</span>
                 {id === "storage" && storageAlert ? <AlertBadge alert={storageAlert} /> : null}
+                {id === "general" && newVersion ? <NewVersionChip /> : null}
               </Link>
             ))}
           </nav>
@@ -112,10 +115,10 @@ function SettingsPage() {
   );
 }
 
-/** 上游项目的仓库。不链到用户自己的：一键部署建的是一份独立的仓库，那里没有 Issues，文档也不会跟着更新 */
-const UPSTREAM = "https://github.com/senvir/senvir-mail";
+/** 上游项目的仓库（构建时读进来的 __UPSTREAM_REPO__）。不链到用户自己的：一键部署建的是一份独立的仓库，那里没有 Issues，文档也不会跟着更新 */
+const UPSTREAM = `https://github.com/${__UPSTREAM_REPO__}`;
 
-/** 通用：语言和外观（只存在这台设备上）、读信时要不要屏蔽远程图片、版本号和帮助链接、服务状态 */
+/** 通用：语言和外观（只存在这台设备上）、读信时要不要屏蔽远程图片、更新、版本号和帮助链接、服务状态 */
 function GeneralSettings() {
   const { t, i18n } = useTranslation();
   const settings = useServerSettings();
@@ -157,6 +160,8 @@ function GeneralSettings() {
           onCheckedChange={(blockRemoteImages) => updateSettings.mutate({ blockRemoteImages })}
         />
       </SettingsBlock>
+
+      <UpdateBlock />
 
       <SettingsBlock title={t("settings.about")}>
         <div className="grid gap-3 text-sm">

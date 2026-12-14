@@ -12,6 +12,7 @@ import { linkClass } from "@/components/form";
 import { Onboarding } from "@/components/onboarding";
 import { Button } from "@/components/ui/button";
 import { DialogOverlay } from "@/components/ui/dialog";
+import { RefreshBanner } from "@/components/update";
 import { DESKTOP_QUERY } from "@/lib/hooks";
 import type { MailSearch } from "@/lib/mail-search";
 import { refreshMailData, useAuthState, useCounts } from "@/lib/queries";
@@ -128,6 +129,7 @@ function AdminLayout() {
               </Link>
             </p>
           ) : null}
+          <RefreshBanner />
           <Outlet />
         </main>
       </div>

@@ -1,16 +1,21 @@
-// 部署：`pnpm run deploy`（Cloudflare 的自动部署跑的也是它）。比直接 `wrangler deploy` 多做两件事：
+// 部署：`pnpm run deploy`（Cloudflare 的自动部署跑的也是它）。比直接 `wrangler deploy` 多做三件事：
 //
 // 1. 附件存储（R2）是可选的。这里先问一下这个账号有没有开通 R2：
 //    开通了，就找到（没有就新建）放邮件原文的桶，并在这次部署里接上；没开通就不接，其他功能照常。
 //    所以 wrangler.jsonc 里故意没有写 R2——写了的话，没开通 R2 的账号根本部署不上去。
 // 2. 部署前把数据库结构更新到最新。
+// 3. 站内一键更新：管理后台点了"更新"之后，这里改去构建新版本的代码（见下面的 upgradeIfRequested）。
 //
 // 多给的参数会原样交给 `wrangler deploy`，比如 `pnpm run deploy --var DEV_TOOLS:1`。
 // 想明确不用附件存储：`MAIL_BUCKET_NAME=off pnpm run deploy`。
 
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig } from "wrangler";
+import { isNewer, parseJsonc, upstreamOf, VERSION, writeMerged } from "./upgrade-lib.mjs";
 
 const bin = (path) => fileURLToPath(new URL(`../node_modules/${path}`, import.meta.url));
 const WRANGLER = bin("wrangler/bin/wrangler.js");
@@ -94,6 +99,92 @@ function liveHasStorage() {
     // 回答读不懂就当没查出来
   }
   return false;
+}
+
+/** 读不出 update.target 时，回答里说"没有这张表"，意思是数据库还是空的（第一次部署，表还没建），没有要升的版本 */
+const NO_TABLE = /no such table/i;
+
+/** 读数据库里"要升到哪个版本"（update.target）。没有就返回 "" */
+function readTarget() {
+  const sql = "SELECT value FROM settings WHERE key = 'update.target'";
+  let last = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const answer = run(WRANGLER, ["d1", "execute", "DB", "--remote", "--json", "--command", sql], { quiet: true });
+    if (answer.ok) {
+      try {
+        const row = JSON.parse(answer.stdout.slice(answer.stdout.indexOf("[")))[0]?.results?.[0];
+        const target = row ? JSON.parse(row.value) : "";
+        return VERSION.test(target) ? target : "";
+      } catch {
+        // 回答读不懂，当作没问出来，重试
+      }
+    } else if (NO_TABLE.test(answer.output)) {
+      return "";
+    }
+    last = answer.output;
+  }
+  // 问不出来就停下，不硬着头皮部署：站点可能已经升到了比仓库更新的版本，用仓库里的旧代码部署会把它退回去
+  console.error(last.trim());
+  console.error(
+    "\n✗ 没能读到数据库里的升级设置，这次部署中止了，线上还是原来的版本。稍后再试一次。\n" +
+      "  Could not read the upgrade setting from the database, so nothing was deployed. Try again later.",
+  );
+  process.exit(1);
+}
+
+function sh(command, args, cwd, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
+  return result.status ?? 1;
+}
+
+/**
+ * 站内一键更新。管理后台点"更新"时，站点先把"要升到哪个版本"（update.target）记进数据库，再触发一次构建。
+ * 构建跑到这里时，仓库里的代码可能比 update.target 旧：这时不构建它，改成拉 update.target 那个版本的代码，在临时目录里构建、部署，
+ * 部署完这次就结束。用户的仓库不会被改动。
+ * update.target 升级成功后也不清掉：之后的每次构建（比如用户往仓库里推了别的东西）读到的还是这一版，不会把站点退回旧版本。
+ *
+ * 这一段会留在每个用户的仓库里，以后每次升级跑的都是他们手里的这一份，所以它和外界的约定不能改（要改，只能让用户手动升级一次）：
+ * - 数据库的绑定名是 DB，settings 表里 key 为 update.target 的那一行，value 是 JSON 字符串（如 "0.4.1"）；
+ * - 新版本的代码在上游仓库的 v<版本号> 标签里，部署用 `pnpm run deploy`，多给的参数原样传过去；
+ * - 环境变量 SENVIR_UPGRADE_FROM 带着用户仓库的目录，新版本的脚本据此把用户的 Worker 名字、数据库等配置合并过来（见下面）。
+ */
+function upgradeIfRequested() {
+  const target = readTarget();
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  if (!target || !isNewer(target, pkg.version)) return;
+
+  const upstream = upstreamOf(pkg);
+  say(
+    `站内更新：这次改为构建 ${target} 版本的代码（仓库里的是 ${pkg.version}）。`,
+    `In-site update: building version ${target} instead of ${pkg.version} from this repository.`,
+  );
+  const dir = mkdtempSync(join(tmpdir(), "senvir-upgrade-"));
+  const source = join(dir, "app");
+  const upgradeEnv = { ...process.env, SENVIR_UPGRADE_FROM: process.cwd() };
+  let code = sh(
+    "git",
+    ["clone", "--depth", "1", "--branch", `v${target}`, `https://github.com/${upstream}.git`, source],
+    dir,
+  );
+  if (code === 0) code = sh("pnpm", ["install", "--frozen-lockfile"], source);
+  if (code === 0) code = sh("pnpm", ["run", "deploy", ...process.argv.slice(2)], source, upgradeEnv);
+  rmSync(dir, { recursive: true, force: true });
+  if (code !== 0) {
+    console.error(
+      `\n✗ 升级到 ${target} 没成功，线上还是原来的版本。可以回到管理后台的"设置 → 通用"重试，或取消这次更新。\n` +
+        `  Upgrading to ${target} failed and the live version is unchanged. Retry or cancel the update in Settings → General.`,
+    );
+  }
+  process.exit(code);
+}
+
+const upgradeFrom = process.env.SENVIR_UPGRADE_FROM;
+if (upgradeFrom) {
+  // 新版本这一侧：这份代码是被老版本拉来构建的，先把用户仓库配置里属于他自己账号的几项（Worker 名字、数据库等）合并进来。
+  // 以后新版本要是加了"每个账号各有一份"的资源（比如新的存储），建它或接它的办法也加在这里和 scripts/upgrade-lib.mjs 里。
+  writeMerged("wrangler.jsonc", parseJsonc(readFileSync(join(upgradeFrom, "wrangler.jsonc"), "utf8")));
+} else {
+  upgradeIfRequested();
 }
 
 const workerName = unstable_readConfig({ config: "./wrangler.jsonc" }).name;
