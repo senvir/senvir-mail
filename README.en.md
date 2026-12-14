@@ -67,14 +67,15 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
-- **Near term**: Telegram notifications for new mail, a public API, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
+- **Near term**: a public API, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
 - **Later**:
-  - Sending and replying, signatures, templates, auto-reply
   - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
   - Mailbox management: groups, pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
   - Mail export and import; more configurable cleanup periods (currently only the trash period is adjustable); expiry times for temporary addresses
+  - Sending and replying, signatures, templates, auto-reply
   - Multiple users, invitation codes, login history and session management
+  - Telegram notifications for new mail
   - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen long-term mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
 - **Long term**: mail client access (IMAP / SMTP); fetching mail from external mailboxes such as Gmail or QQ Mail (for now, use their automatic forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-forward-mail-from-gmail-or-qq-mail))
 
