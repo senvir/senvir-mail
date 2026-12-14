@@ -63,38 +63,40 @@ function PoolPage() {
         actions={<LiveDot />}
       />
 
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b pr-2 pl-4 md:pr-4 md:pl-6">
-        <input
-          type="checkbox"
-          aria-label={t("pool.selectAll")}
-          disabled={items.length === 0}
-          checked={allPicked}
-          ref={(el) => {
-            if (el) el.indeterminate = picking && !allPicked;
-          }}
-          onChange={() => setPicked(allPicked ? new Set() : new Set(items.map((item) => item.id)))}
-          className="size-3.5 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
-        />
-        {picking ? (
-          <>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-2">
-              {t("pool.selected", { count: pickedItems.length })}
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => askDelete(pickedItems)}>
-              <Trash2 />
-              {t("pool.deleteManyAction", { count: pickedItems.length })}
-            </Button>
-            <IconAction icon={X} label={t("inbox.clearSelection")} onClick={() => setPicked(new Set())} />
-          </>
-        ) : (
-          <SearchField
-            value={query}
-            onChange={setQuery}
-            placeholder={t("pool.searchPlaceholder")}
-            label={t("pool.searchLabel")}
-            className="md:max-w-xs"
+      <div className="flex h-12 shrink-0 items-center border-b">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-3 pr-2 pl-4 md:pr-4 md:pl-6">
+          <input
+            type="checkbox"
+            aria-label={t("pool.selectAll")}
+            disabled={items.length === 0}
+            checked={allPicked}
+            ref={(el) => {
+              if (el) el.indeterminate = picking && !allPicked;
+            }}
+            onChange={() => setPicked(allPicked ? new Set() : new Set(items.map((item) => item.id)))}
+            className="size-3.5 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
           />
-        )}
+          {picking ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-2">
+                {t("pool.selected", { count: pickedItems.length })}
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={() => askDelete(pickedItems)}>
+                <Trash2 />
+                {t("pool.deleteManyAction", { count: pickedItems.length })}
+              </Button>
+              <IconAction icon={X} label={t("inbox.clearSelection")} onClick={() => setPicked(new Set())} />
+            </>
+          ) : (
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder={t("pool.searchPlaceholder")}
+              label={t("pool.searchLabel")}
+              className="md:max-w-xs"
+            />
+          )}
+        </div>
       </div>
 
       {list.isPending ? (
@@ -115,7 +117,7 @@ function PoolPage() {
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <ul className="divide-y border-b">
+          <ul className="mx-auto w-full max-w-3xl divide-y border-b">
             {items.map((item) => (
               <PoolRow
                 key={item.id}

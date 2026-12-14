@@ -226,6 +226,13 @@ export const en: Messages = {
     label: "Live",
     hint: "New mail shows up on its own, no refresh needed",
   },
+  address: {
+    switch: "Switch address",
+    noMatch: "No matching address",
+    capped: "Showing the first {{count}}. Use search to find the rest.",
+    more: "More actions",
+    temporary: "Temp",
+  },
   unclaimed: {
     title: "Unclaimed",
     description:

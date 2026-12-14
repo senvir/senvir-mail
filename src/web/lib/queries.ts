@@ -1,5 +1,6 @@
 import {
   type InfiniteData,
+  keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -152,30 +153,42 @@ export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
   });
 }
 
-export function usePoolList(q: string) {
+/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
+export function usePoolList(q: string, keep = false) {
   return useInfiniteQuery({
     queryKey: keys.poolList(q),
     queryFn: ({ pageParam }) => fetchPool(q, pageParam),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.nextBefore,
     refetchInterval: usePollInterval(),
+    placeholderData: keep ? keepPreviousData : undefined,
   });
 }
 
+// 在地址之间来回切换时，新地址读回来前先留着上一个，整页不会闪成"加载中"
 export function usePoolAddress(id: number) {
-  return useQuery({ queryKey: keys.poolAddress(id), queryFn: () => fetchPoolAddress(id) });
+  return useQuery({
+    queryKey: keys.poolAddress(id),
+    queryFn: () => fetchPoolAddress(id),
+    placeholderData: keepPreviousData,
+  });
 }
 
-export function useUnclaimedList(q: string) {
+export function useUnclaimedList(q: string, keep = false) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
     queryFn: () => fetchUnclaimed(q),
     refetchInterval: usePollInterval(),
+    placeholderData: keep ? keepPreviousData : undefined,
   });
 }
 
 export function useUnclaimedAddress(id: number) {
-  return useQuery({ queryKey: keys.unclaimedAddress(id), queryFn: () => fetchUnclaimedAddress(id) });
+  return useQuery({
+    queryKey: keys.unclaimedAddress(id),
+    queryFn: () => fetchUnclaimedAddress(id),
+    placeholderData: keepPreviousData,
+  });
 }
 
 /**

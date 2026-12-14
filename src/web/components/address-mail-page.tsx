@@ -1,27 +1,44 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Inbox, MailX } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { Ellipsis, Inbox, type LucideIcon, MailX } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressSwitcher, type UseAddressOptions } from "@/components/address-switcher";
 import { CopyIcon } from "@/components/copy";
 import { MailView } from "@/components/mail/mail-view";
 import { EmptyState } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
-import { splitAddress } from "@/lib/format";
 
-/** 这种页面是从哪个列表点进来的，"返回"就回哪儿 */
+/** 地址已经不在时，空状态里那个"回列表"的按钮去哪 */
 type Back = "/admin/pool" | "/admin/unclaimed";
 
+/** 头部「⋯」菜单里的一项操作 */
+export interface AddressAction {
+  icon: LucideIcon;
+  label: string;
+  onSelect: () => void;
+}
+
 /**
- * 匿名池、未认领里点进某一个地址后的整页：这个地址收到的邮件（列表 + 读信区），头部是地址和"返回"。
- * 两处只有文案、右上角的操作和弹窗不一样，那些由各自的页面给。
+ * 匿名池、未认领里点进某一个地址后的整页：这个地址收到的邮件（列表 + 读信区），
+ * 头部是地址名（点开可以换到别的地址）、一个"临时"小标记（鼠标放上去才显示说明）和一个收着各种操作的「⋯」菜单。
+ * 两处只有文案、菜单里的操作、候选地址的来源和弹窗不一样，那些由各自的页面给。
  * 地址还没读出来时显示"加载中"或报错；地址已经不在了（删掉了、转成长期邮箱了）就说明白，并给一个回列表的按钮。
  */
 export function AddressMailPage({
   address,
   mailId,
   onSelect,
+  switcher,
   back,
   backLabel,
   note,
@@ -34,14 +51,16 @@ export function AddressMailPage({
   /** 现在在读哪一封（记在网址里） */
   mailId: number | null;
   onSelect: ComponentProps<typeof MailView>["onSelect"];
+  /** 头部地址名下拉里的候选地址，以及选中后怎么切过去 */
+  switcher: { useOptions: UseAddressOptions; placeholder: string; onSwitch: (id: number) => void };
   back: Back;
   backLabel: string;
-  /** 地址下面那句"这个地址是什么情况" */
+  /** 鼠标放到头部"临时"标记上显示的那句"这个地址是什么情况" */
   note: string;
   notFoundTitle: string;
   notFoundBody: string;
-  /** 列表头部右边的操作（转成长期邮箱、删除…） */
-  actions: ReactNode;
+  /** 「⋯」菜单里的操作（转成长期邮箱、删除…） */
+  actions: AddressAction[];
 }) {
   const { t } = useTranslation();
   const target = address.data;
@@ -71,48 +90,82 @@ export function AddressMailPage({
       scope={{ kind: "mailbox", id: target.id }}
       selectedId={mailId}
       onSelect={onSelect}
-      title={<AddressHeading address={target.address} back={back} backLabel={backLabel} note={note} />}
-      actions={actions}
+      title={<AddressHeading address={target.address} currentId={target.id} switcher={switcher} />}
+      status={<Reminder note={note} />}
+      actions={<ActionsMenu actions={actions} />}
       empty={<EmptyState icon={Inbox} title={t("inbox.emptyTitle")} body={t("inbox.emptyMailboxBody")} />}
     />
   );
 }
 
-/** 邮件列表头部左边的那块：第一行是地址（可复制），第二行是"返回"和一句这个地址是什么情况的说明 */
+/** 邮件列表头部左边的那块：地址（点开能换到别的地址），旁边可复制 */
 function AddressHeading({
   address,
-  back,
-  backLabel,
-  note,
+  currentId,
+  switcher,
 }: {
   address: string;
-  back: Back;
-  backLabel: string;
-  note: string;
+  currentId: number;
+  switcher: ComponentProps<typeof AddressMailPage>["switcher"];
 }) {
   const { t } = useTranslation();
-  const [local, domain] = splitAddress(address);
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1">
-        <h1 title={address} className="meta-text min-w-0 truncate font-medium text-sm">
-          {local}
-          <span className="font-normal text-muted-foreground">{domain}</span>
-        </h1>
-        <CopyIcon text={address} label={t("inbox.copyAddress")} />
-      </div>
-      <p className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
-        <Link
-          to={back}
-          className="inline-flex shrink-0 items-center gap-1 rounded-sm text-foreground-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <ArrowLeft className="size-3" />
-          {backLabel}
-        </Link>
-        <span title={note} className="truncate">
-          {note}
-        </span>
-      </p>
+    <div className="flex min-w-0 items-center gap-1">
+      <AddressSwitcher address={address} currentId={currentId} {...switcher} />
+      <CopyIcon text={address} label={t("inbox.copyAddress")} />
     </div>
+  );
+}
+
+/** 头部右边的"临时"小标记，代替"实时"指示灯：平时只占两个字，鼠标放上去才显示那句完整的说明（读屏软件直接读出来） */
+function Reminder({ note }: { note: string }) {
+  const { t } = useTranslation();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant="outline" className="cursor-default font-normal text-muted-foreground max-sm:px-1.5">
+          {t("address.temporary")}
+          <span className="sr-only">: {note}</span>
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={4}>
+        {note}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** 头部右边的「⋯」：转成长期邮箱、删除这类不常点的操作收在这里，给地址名多留点地方 */
+function ActionsMenu({ actions }: { actions: AddressAction[] }) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t("address.more")}
+              className="size-8 text-muted-foreground"
+            >
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={4}>
+          {t("address.more")}
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end">
+        {actions.map(({ icon: Icon, label, onSelect }) => (
+          <DropdownMenuItem key={label} onSelect={onSelect}>
+            <Icon />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
