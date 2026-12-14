@@ -114,8 +114,8 @@ export function MailView({
         <header className="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4">
           {title}
           <span className="flex-1" />
-          {/* 回收站不会自己多出邮件，不挂"实时" */}
-          {inTrash ? null : <LiveDot className="mr-1" />}
+          {/* 回收站不会自己多出邮件，不挂"实时"；手机上只留绿点，把宽度让给地址（文字仍给读屏软件） */}
+          {inTrash ? null : <LiveDot className="mr-1" labelClassName="max-sm:sr-only" />}
           {actions}
           <IconAction
             icon={RefreshCw}

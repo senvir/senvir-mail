@@ -223,6 +223,12 @@ export const zh = {
     label: "实时",
     hint: "新邮件会自己出现，不用刷新",
   },
+  address: {
+    switch: "切换地址",
+    noMatch: "没有匹配的地址",
+    capped: "只列出前 {{count}} 个，其余的用搜索找。",
+    more: "更多操作",
+  },
   unclaimed: {
     title: "未认领",
     description: "发到没建过的地址的邮件收在这里，30 天后自动删除。哪些域名要这样收，在设置的“域名”里定。",
