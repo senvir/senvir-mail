@@ -228,6 +228,7 @@ export const zh = {
     noMatch: "没有匹配的地址",
     capped: "只列出前 {{count}} 个，其余的用搜索找。",
     more: "更多操作",
+    temporary: "临时",
   },
   unclaimed: {
     title: "未认领",

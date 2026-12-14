@@ -231,6 +231,7 @@ export const en: Messages = {
     noMatch: "No matching address",
     capped: "Showing the first {{count}}. Use search to find the rest.",
     more: "More actions",
+    temporary: "Temp",
   },
   unclaimed: {
     title: "Unclaimed",

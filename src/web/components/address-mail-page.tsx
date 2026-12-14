@@ -7,6 +7,7 @@ import { AddressSwitcher, type UseAddressOptions } from "@/components/address-sw
 import { CopyIcon } from "@/components/copy";
 import { MailView } from "@/components/mail/mail-view";
 import { EmptyState } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -29,7 +30,7 @@ export interface AddressAction {
 
 /**
  * 匿名池、未认领里点进某一个地址后的整页：这个地址收到的邮件（列表 + 读信区），
- * 头部是地址名（点开可以换到别的地址）和一个收着各种操作的「⋯」菜单。
+ * 头部是地址名（点开可以换到别的地址）、一个"临时"小标记（鼠标放上去才显示说明）和一个收着各种操作的「⋯」菜单。
  * 两处只有文案、菜单里的操作、候选地址的来源和弹窗不一样，那些由各自的页面给。
  * 地址还没读出来时显示"加载中"或报错；地址已经不在了（删掉了、转成长期邮箱了）就说明白，并给一个回列表的按钮。
  */
@@ -54,7 +55,7 @@ export function AddressMailPage({
   switcher: { useOptions: UseAddressOptions; placeholder: string; onSwitch: (id: number) => void };
   back: Back;
   backLabel: string;
-  /** 地址下面那句"这个地址是什么情况" */
+  /** 鼠标放到头部"临时"标记上显示的那句"这个地址是什么情况" */
   note: string;
   notFoundTitle: string;
   notFoundBody: string;
@@ -89,36 +90,48 @@ export function AddressMailPage({
       scope={{ kind: "mailbox", id: target.id }}
       selectedId={mailId}
       onSelect={onSelect}
-      title={<AddressHeading address={target.address} currentId={target.id} switcher={switcher} note={note} />}
+      title={<AddressHeading address={target.address} currentId={target.id} switcher={switcher} />}
+      status={<Reminder note={note} />}
       actions={<ActionsMenu actions={actions} />}
       empty={<EmptyState icon={Inbox} title={t("inbox.emptyTitle")} body={t("inbox.emptyMailboxBody")} />}
     />
   );
 }
 
-/** 邮件列表头部左边的那块：第一行是地址（点开能换到别的地址，旁边可复制），第二行是一句这个地址是什么情况的说明 */
+/** 邮件列表头部左边的那块：地址（点开能换到别的地址），旁边可复制 */
 function AddressHeading({
   address,
   currentId,
   switcher,
-  note,
 }: {
   address: string;
   currentId: number;
   switcher: ComponentProps<typeof AddressMailPage>["switcher"];
-  note: string;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1">
-        <AddressSwitcher address={address} currentId={currentId} {...switcher} />
-        <CopyIcon text={address} label={t("inbox.copyAddress")} />
-      </div>
-      <p title={note} className="truncate text-muted-foreground text-xs">
-        {note}
-      </p>
+    <div className="flex min-w-0 items-center gap-1">
+      <AddressSwitcher address={address} currentId={currentId} {...switcher} />
+      <CopyIcon text={address} label={t("inbox.copyAddress")} />
     </div>
+  );
+}
+
+/** 头部右边的"临时"小标记，代替"实时"指示灯：平时只占两个字，鼠标放上去才显示那句完整的说明（读屏软件直接读出来） */
+function Reminder({ note }: { note: string }) {
+  const { t } = useTranslation();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Badge variant="outline" className="cursor-default font-normal text-muted-foreground max-sm:px-1.5">
+          {t("address.temporary")}
+          <span className="sr-only">: {note}</span>
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={4}>
+        {note}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
