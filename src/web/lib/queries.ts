@@ -48,6 +48,8 @@ export const keys = {
   cfKey: ["cloudflare", "key"] as const,
   cfZones: ["cloudflare", "zones"] as const,
   forwardTargets: ["forward-targets"] as const,
+  /** 有没有新版本、部署钩子存没存、一键更新进行到哪了 */
+  update: ["update"] as const,
 };
 
 const fetchAuth = () => call(api.auth.state.$get());
@@ -75,6 +77,7 @@ const fetchSetup = () => call(api.setup.$get());
 const fetchCfKey = () => call(api.cloudflare.key.$get());
 const fetchCfZones = async () => (await call(api.cloudflare.zones.$get())).zones;
 const fetchForwardTargets = async () => (await call(api["forward-targets"].$get())).targets;
+const fetchUpdate = () => call(api.update.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
 export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
@@ -93,6 +96,7 @@ export type MailDetail = Awaited<ReturnType<typeof fetchDetail>>;
 export type PoolPage = Awaited<ReturnType<typeof fetchPool>>;
 export type PoolItem = PoolPage["items"][number];
 export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"][number];
+export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 
 export function useAuthState() {
   return useQuery({ queryKey: keys.auth, queryFn: fetchAuth, staleTime: 60_000 });
@@ -635,3 +639,39 @@ export function useRemoveForwardTarget() {
     },
   });
 }
+
+/* 版本更新：有没有新版本、部署钩子、一键更新。每个操作都回最新的状态，直接写进缓存 */
+
+export function useUpdateInfo() {
+  return useQuery({
+    queryKey: keys.update,
+    queryFn: fetchUpdate,
+    staleTime: 60 * 60_000,
+    // 点了"更新"之后每 10 秒看一眼，新版本一上线页面就知道
+    refetchInterval: (query) => (query.state.data?.status === "updating" ? 10_000 : false),
+  });
+}
+
+function useUpdateMutation<V = void>(mutationFn: (variables: V) => Promise<UpdateInfo>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: (info) => qc.setQueryData(keys.update, info),
+    // 失败时服务器那边的状态可能已经变了（比如在别处刚点过更新），重新问一次
+    onError: () => qc.invalidateQueries({ queryKey: keys.update }),
+  });
+}
+
+/** 现在就去问一次上游有没有新版本 */
+export const useCheckUpdate = () => useUpdateMutation(() => call(api.update.check.$post()));
+
+/** 存下 Cloudflare 的部署钩子网址 */
+export const useSaveHook = () => useUpdateMutation((url: string) => call(api.update.hook.$patch({ json: { url } })));
+
+export const useRemoveHook = () => useUpdateMutation(() => call(api.update.hook.$delete()));
+
+/** 点"更新"：叫 Cloudflare 按最新版本重新构建一次 */
+export const useStartUpdate = () => useUpdateMutation(() => call(api.update.$post()));
+
+/** 放弃一次没成功的更新 */
+export const useCancelUpdate = () => useUpdateMutation(() => call(api.update.cancel.$post()));

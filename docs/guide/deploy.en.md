@@ -31,7 +31,7 @@ When the deployment finishes, Cloudflare assigns the app a URL of the form `http
 
 ## 2. Initial setup
 
-The first visit opens the setup wizard, which has seven steps. Progress is saved as you go: if you close the page, the wizard resumes where you left off.
+The first visit opens the setup wizard, which has eight steps. Progress is saved as you go: if you close the page, the wizard resumes where you left off.
 
 ### 1. Admin password
 
@@ -107,6 +107,15 @@ If nothing arrives after several minutes, see [FAQ: Why am I not receiving mail?
 ### 7. Attachments
 
 If attachment storage was connected during deployment, this step shows “Attachment storage is already connected. Nothing to do here.” Otherwise, mail receiving is unaffected, and you can enable it later by following the steps in the [FAQ](faq.en.md#do-i-need-attachment-storage-r2).
+
+### 8. Updates
+
+Choose how to upgrade when a new version comes out. You can leave this unset and go straight to the admin console; you can set it up at any time under “Settings → General → Updates”:
+
+- **One-click update in the admin (recommended)**: create a “deploy hook” in Cloudflare and paste its URL here. From then on, when a new version is available, click “Update” in the admin console. The page has a direct link to the right Cloudflare settings page and explains each step.
+- **GitHub Action**: when a new version comes out, run “Upgrade SenvirMail” on the Actions tab of your GitHub repository.
+
+For how the two differ and what to watch out for, see the [Upgrade Guide](upgrade.en.md#choose-how-to-upgrade).
 
 Click “Finish and open admin” to start using the app. In the sidebar, click “New mailbox” to create a long-term mailbox such as `me@<your-domain>`.
 

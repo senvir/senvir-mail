@@ -5,7 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_LOGIN_FAILS } from "./auth";
 import { handleEmail } from "./email";
 import { REJECT_UNKNOWN } from "./mail/recipient";
-import { adminClient, type Client, clearData, client, fakeEmail, ORIGIN, PASSWORD, rawMail } from "./test/helpers";
+import {
+  adminClient,
+  type Client,
+  clearData,
+  client,
+  errorOf,
+  fakeEmail,
+  ORIGIN,
+  PASSWORD,
+  rawMail,
+} from "./test/helpers";
 
 const PASSPHRASE = "open sesame";
 
@@ -46,8 +56,6 @@ async function generate(c: Client, body: Record<string, unknown> = {}): Promise<
 
 const myAddresses = async (c: Client) =>
   (await (await c.get("/anon/addresses")).json<{ addresses: AnonAddress[] }>()).addresses;
-
-const errorOf = async (res: Response) => (await res.json<{ error: string }>()).error;
 
 let admin: Client;
 

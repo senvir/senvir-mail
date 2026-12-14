@@ -80,6 +80,9 @@ export function client(ip = "203.0.113.1", headers: Record<string, string> = {},
   };
 }
 
+/** 接口返回的错误码（响应里没有就是 undefined） */
+export const errorOf = async (res: Response) => (await res.json<{ error?: string }>()).error;
+
 export const PASSWORD = "correct horse battery";
 
 /** 设好密码并登录的客户端 */

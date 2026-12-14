@@ -5,6 +5,15 @@
  */
 declare const __WORKER_NAME__: string;
 
+/** 正在运行的版本号，构建时从 package.json 读进来（和页面里的 __APP_VERSION__ 是同一个值） */
+declare const __APP_VERSION__: string;
+
+/** 上游仓库，"owner/repo"：问"有没有新版本"、拉新版本的代码都找它（见 vite.config.ts） */
+declare const __UPSTREAM_REPO__: string;
+
+/** 这份代码是从用户的哪个 GitHub 仓库构建的（形如 https://github.com/owner/repo）；读不到时是空串（见 vite.config.ts） */
+declare const __REPO_URL__: string;
+
 /**
  * 可有可无的绑定和变量。它们不写在 wrangler.jsonc 里，`wrangler types` 生成不出来，所以在这里补上。
  */

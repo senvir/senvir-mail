@@ -13,6 +13,7 @@ export const SETTINGS_BLOCKS = {
   files: "storage",
   cleanup: "storage",
   reading: "general",
+  update: "general",
 } as const satisfies Record<string, SettingsTab>;
 export type SettingsBlockId = keyof typeof SETTINGS_BLOCKS;
 

@@ -13,8 +13,14 @@ export default defineConfig(async () => {
         miniflare: { bindings: { TEST_MIGRATIONS: migrations }, r2Buckets: ["MAIL_BUCKET"] },
       }),
     ],
-    // 正式构建时这个名字从 wrangler 配置里读（见 vite.config.ts）；测试里用一个固定的假名字
-    define: { __WORKER_NAME__: JSON.stringify("test-worker") },
+    // 正式构建时这几个值从 wrangler 配置、package.json、git 里读（见 vite.config.ts）；测试里用固定的假值，
+    // 版本号也不跟着 package.json 走，免得每次发版都要改测试
+    define: {
+      __WORKER_NAME__: JSON.stringify("test-worker"),
+      __APP_VERSION__: JSON.stringify("1.2.3"),
+      __UPSTREAM_REPO__: JSON.stringify("upstream-owner/upstream-repo"),
+      __REPO_URL__: JSON.stringify("https://github.com/my-owner/my-mail"),
+    },
     test: {
       include: ["src/worker/**/*.test.ts"],
       setupFiles: ["./src/worker/test/apply-migrations.ts"],

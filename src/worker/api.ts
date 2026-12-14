@@ -16,6 +16,7 @@ import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
 import { storageRoutes } from "./routes/storage";
 import { unclaimedRoutes } from "./routes/unclaimed";
+import { updateRoutes } from "./routes/update";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -42,6 +43,7 @@ const routes = app
   .route("/settings", settingsRoutes)
   .route("/storage", storageRoutes)
   .route("/setup", setupRoutes)
+  .route("/update", updateRoutes)
   .route("/cloudflare", cloudflareRoutes)
   .route("/forward-targets", forwardTargetRoutes)
   .route("/anon", anonRoutes)

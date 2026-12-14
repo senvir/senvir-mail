@@ -24,6 +24,9 @@ export const TURNSTILE_URL = "https://dash.cloudflare.com/?to=/:account/turnstil
 /** R2 对象存储的页面：没开通过的账号在这里开通 */
 export const R2_URL = "https://dash.cloudflare.com/?to=/:account/r2/overview";
 
+/** 这个程序（Worker）自己的设置页，直接滚到"构建"那一栏：站内一键更新要在这里建部署钩子（#builds 经过账号选择页后仍然有效，已实测） */
+export const WORKER_SETTINGS_URL = `https://dash.cloudflare.com/?to=/:account/workers/services/view/${__WORKER_NAME__}/production/settings#builds`;
+
 /** 打开 Cloudflare 的"创建令牌"页面，上面四项权限和名字已经填好；用户只要选域名、点创建 */
 export const CREATE_TOKEN_URL = `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${encodeURIComponent(
   JSON.stringify(PERMISSIONS),
