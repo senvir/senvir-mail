@@ -11,17 +11,17 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isNewer, replaceTree, upstreamOf, VERSION } from "./upgrade-lib.mjs";
+import { isNewer, replaceTree, upstreamOf, versionFromRedirect } from "./upgrade-lib.mjs";
 
-const git = (args, cwd) => execFileSync("git", args, { cwd, stdio: "inherit" });
+const git = (args) => execFileSync("git", args, { stdio: "inherit" });
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const upstream = upstreamOf(pkg);
 
 // 问上游最新发布的是哪一版：和站点自己查新版本是同一个办法（读 /releases/latest 的跳转；api.github.com 对匿名请求限流很紧）
 const res = await fetch(`https://github.com/${upstream}/releases/latest`, { redirect: "manual" });
-const latest = /\/releases\/tag\/v([^/?#]+)$/.exec(res.headers.get("location") ?? "")?.[1];
-if (!latest || !VERSION.test(latest)) {
+const latest = versionFromRedirect(res.headers.get("location"));
+if (!latest) {
   console.error(`✗ 没查到 ${upstream} 的最新发布版 / No release found for ${upstream}`);
   process.exit(1);
 }

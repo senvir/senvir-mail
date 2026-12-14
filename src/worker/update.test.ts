@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UPDATE_CHECK_INTERVAL_MS, UPDATE_TIMEOUT_MS } from "../shared/rules";
-import { isNewer } from "../shared/version";
+import { isNewer } from "../shared/version.mjs";
 import { getDb, setSetting } from "./db";
 import { handleScheduled } from "./scheduled";
 import { adminClient, type Client, clearData, client, errorOf } from "./test/helpers";
@@ -289,6 +289,16 @@ describe("点“更新”", () => {
     vi.mocked(fetch).mockRejectedValue(new Error("offline"));
     expect((await admin.send("POST", "/update")).status).toBe(502);
     expect(await stored("update.target")).toBeNull();
+  });
+
+  it("钩子请求出错时，日志里留错误信息，但不出现钩子网址（它等于一把钥匙）", async () => {
+    await readyToUpdate();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(fetch).mockRejectedValue(new Error(`connect failed: ${HOOK}`));
+    expect((await admin.send("POST", "/update")).status).toBe(502);
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).toContain("connect failed");
+    expect(logged).not.toContain(HOOK);
   });
 
   it("上一次升级成功留下的目标版本，再点又失败也不能丢：丢了，之后的构建会把站点退回仓库里的旧版本", async () => {

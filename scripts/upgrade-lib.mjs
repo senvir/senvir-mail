@@ -3,19 +3,8 @@
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** 版本号：只认 X.Y.Z 三段数字（发版标签去掉开头的 v 就是它）。和 src/shared/version.ts 是同一套规则，改的时候一起改 */
-export const VERSION = /^\d+\.\d+\.\d+$/;
-
-/** a 比 b 新吗：三段数字逐段比 */
-export function isNewer(a, b) {
-  const left = a.split(".").map(Number);
-  const right = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
-}
+// 版本号的规则和站点共用一份，写在 src/shared/version.mjs（不用构建的 JS，Worker 和脚本都直接引它），脚本从这里取
+export { isNewer, VERSION, versionFromRedirect } from "../src/shared/version.mjs";
 
 /**
  * 上游仓库（"owner/repo"）：写在 package.json 的 repository 里。

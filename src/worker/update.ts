@@ -17,7 +17,7 @@
  */
 
 import { UPDATE_CHECK_INTERVAL_MS, UPDATE_TIMEOUT_MS } from "../shared/rules";
-import { isNewer, VERSION } from "../shared/version";
+import { isNewer, VERSION, versionFromRedirect } from "../shared/version.mjs";
 import { type Db, deleteSettings, getSetting, getSettings, setSetting, setSettings, upsertSetting } from "./db";
 
 const LATEST = "update.latest";
@@ -96,9 +96,9 @@ async function fetchLatest(): Promise<string> {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   await res.body?.cancel();
-  const tag = /\/releases\/tag\/v([^/?#]+)$/.exec(res.headers.get("location") ?? "")?.[1];
-  if (!tag || !VERSION.test(tag)) throw new Error(`no release found (HTTP ${res.status})`);
-  return tag;
+  const latest = versionFromRedirect(res.headers.get("location"));
+  if (!latest) throw new Error(`no release found (HTTP ${res.status})`);
+  return latest;
 }
 
 /** 现在就问一次上游，问成功了记下来；失败时什么都不改，抛错 */
@@ -155,7 +155,9 @@ export async function startUpdate(db: Db): Promise<StartResult> {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return "ok";
   } catch (cause) {
-    console.error("deploy hook failed", cause);
+    // 钩子网址等于一把钥匙（拿到的人能随意触发构建），日志里只留错误名和信息；信息里万一带了网址，也抹掉
+    const reason = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+    console.error("deploy hook failed", reason.replaceAll(hook, "<deploy hook>"));
     // 没叫成构建，就别留着一个"正在更新"的假状态：库里原来有什么就恢复成什么，原来没有才删。
     // 要用库里的原始值，不能用 info 里的：info 在"没在更新"时把目标版本显示成 null，
     // 可库里可能还留着上一次升级成功的目标版本，删掉它，之后的构建就会把站点退回仓库里的旧版本

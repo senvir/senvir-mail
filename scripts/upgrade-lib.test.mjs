@@ -5,13 +5,22 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isNewer, mergeConfig, parseJsonc, replaceTree, upstreamOf } from "./upgrade-lib.mjs";
+import { isNewer, mergeConfig, parseJsonc, replaceTree, upstreamOf, versionFromRedirect } from "./upgrade-lib.mjs";
 
 test("isNewer 按三段数字逐段比", () => {
   assert.equal(isNewer("0.10.0", "0.9.9"), true);
   assert.equal(isNewer("1.0.0", "0.99.99"), true);
   assert.equal(isNewer("0.3.0", "0.3.0"), false);
   assert.equal(isNewer("0.3.1", "0.4.0"), false);
+});
+
+test("versionFromRedirect 只认跳到 /releases/tag/vX.Y.Z 的地址", () => {
+  const tag = (version) => `https://github.com/senvir/senvir-mail/releases/tag/v${version}`;
+  assert.equal(versionFromRedirect(tag("0.4.1")), "0.4.1");
+  assert.equal(versionFromRedirect(tag("0.4")), null);
+  assert.equal(versionFromRedirect(tag("0.4.1-beta")), null);
+  assert.equal(versionFromRedirect("https://github.com/senvir/senvir-mail/releases"), null);
+  assert.equal(versionFromRedirect(null), null);
 });
 
 test("upstreamOf 读 package.json，环境变量能改，写法不对就报错", () => {
