@@ -2,9 +2,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import { formatProblem } from "../../shared/address-format";
 import {
   ANON_HOURLY_LIMIT,
   ANON_PREFIX_LENGTH,
+  ANON_STYLES,
   CLEANUP_RULES,
   FILES_LIMIT_GB,
   PASSPHRASE_MAX,
@@ -27,6 +29,13 @@ const anonPatch = z.object({
   passphrase: z.string().trim().max(PASSPHRASE_MAX).optional(),
   defaultDomainId: z.number().int().positive().nullable().optional(),
   prefixLength: z.number().int().min(ANON_PREFIX_LENGTH.min).max(ANON_PREFIX_LENGTH.max).optional(),
+  style: z.enum(ANON_STYLES).optional(),
+  wordFormat: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .refine((format) => formatProblem(format) === null)
+    .optional(),
   hourlyLimit: z.number().int().min(ANON_HOURLY_LIMIT.min).max(ANON_HOURLY_LIMIT.max).optional(),
   turnstileEnabled: z.boolean().optional(),
   turnstileSiteKey: z.string().trim().max(TURNSTILE_KEY_MAX).optional(),
@@ -39,6 +48,8 @@ function anonView(config: AnonConfig) {
     passphrase: config.passphrase,
     defaultDomainId: config.defaultDomainId,
     prefixLength: config.prefixLength,
+    style: config.style,
+    wordFormat: config.wordFormat,
     hourlyLimit: config.hourlyLimit,
     turnstileEnabled: config.turnstileEnabled,
     turnstileSiteKey: config.turnstileSiteKey,

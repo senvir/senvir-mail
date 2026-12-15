@@ -1,7 +1,14 @@
 import { and, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 
+import { formatProblem } from "../shared/address-format";
 import { randomToken } from "../shared/random";
-import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, cleanAnonKeys } from "../shared/rules";
+import {
+  ANON_HOURLY_LIMIT,
+  ANON_PREFIX_LENGTH,
+  type AnonStyle,
+  cleanAnonKeys,
+  DEFAULT_WORD_FORMAT,
+} from "../shared/rules";
 import { hmacHex, safeEqual, sha256Hex } from "./crypto";
 import { type Db, getOrCreateSetting, getSettings, IDS_PER_STATEMENT, setSettings } from "./db";
 import { addresses, anonRate, usedAddresses } from "./db/schema";
@@ -14,6 +21,9 @@ export interface AnonConfig {
   cookieSecret: string;
   defaultDomainId: number | null;
   prefixLength: number;
+  /** 生成地址用随机字符还是易记单词；单词样式按 wordFormat 拼 */
+  style: AnonStyle;
+  wordFormat: string;
   hourlyLimit: number;
   turnstileEnabled: boolean;
   turnstileSiteKey: string;
@@ -25,6 +35,8 @@ const KEYS = {
   cookieSecret: "anon.cookieSecret",
   defaultDomainId: "anon.defaultDomainId",
   prefixLength: "anon.prefixLength",
+  style: "anon.style",
+  wordFormat: "anon.wordFormat",
   hourlyLimit: "anon.hourlyLimit",
   turnstileEnabled: "anon.turnstile.enabled",
   turnstileSiteKey: "anon.turnstile.siteKey",
@@ -36,6 +48,8 @@ const DEFAULTS: AnonConfig = {
   cookieSecret: "",
   defaultDomainId: null,
   prefixLength: ANON_PREFIX_LENGTH.fallback,
+  style: "random",
+  wordFormat: DEFAULT_WORD_FORMAT,
   hourlyLimit: ANON_HOURLY_LIMIT.fallback,
   turnstileEnabled: false,
   turnstileSiteKey: "",
@@ -50,7 +64,10 @@ export async function getAnonConfig(db: Db): Promise<AnonConfig> {
   for (const field of FIELDS) {
     if (stored.has(KEYS[field])) config[field] = stored.get(KEYS[field]);
   }
-  return config as unknown as AnonConfig;
+  const result = config as unknown as AnonConfig;
+  // 以后规则变严了（比如单词表换了），存着的旧格式可能不再合规；那就按默认格式来，免得拼出不合规的地址
+  if (formatProblem(result.wordFormat) !== null) result.wordFormat = DEFAULTS.wordFormat;
+  return result;
 }
 
 export async function saveAnonConfig(db: Db, patch: Partial<AnonConfig>): Promise<void> {
