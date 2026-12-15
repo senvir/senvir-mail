@@ -617,7 +617,8 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
 function HowToUse() {
   const { t, i18n } = useTranslation();
   const [endpoint, setEndpoint] = useState<Endpoint>("latest");
-  const domains = useDomains().data ?? [];
+  const domainsQuery = useDomains();
+  const domains = domainsQuery.data ?? [];
   const domain = domains[0]?.name ?? "example.com";
   const anonDomain = domains.find((d) => d.purpose !== "long")?.name;
   const { request, response } = apiExample(endpoint, domain, anonDomain ?? domain);
@@ -646,8 +647,8 @@ function HowToUse() {
             </button>
           ))}
         </div>
-        {/* 放在示例前面：照抄下面的示例会失败，要先看到 */}
-        {endpoint === "create" && !anonDomain && (
+        {/* 放在示例前面，照抄下面的示例会失败，要先看到；域名列表拿到了才下结论（加载中、加载失败时 domains 也是空的） */}
+        {endpoint === "create" && domainsQuery.isSuccess && !anonDomain && (
           <p className="text-muted-foreground text-xs">{t("apiKeys.noAnonDomain")}</p>
         )}
         <div className="grid grid-cols-1 gap-1.5">
