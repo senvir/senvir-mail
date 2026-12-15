@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/senvir/senvir-mail/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* 匿名地址支持易记单词样式，格式可选内置也可自拼 ([#32](https://github.com/senvir/senvir-mail/issues/32)) ([03f760f](https://github.com/senvir/senvir-mail/commit/03f760f7df92dacc00e0c483e93251968e73e325))
+* 开放 API：脚本凭密钥取验证码、读邮件、新建匿名地址 ([#37](https://github.com/senvir/senvir-mail/issues/37)) ([aacc57d](https://github.com/senvir/senvir-mail/commit/aacc57da4a7e0c1162fad8f4f9e3cbcc5d9451ad))
+* 设置页整理：各页独立网址、右上角统一保存、说明收进图标 ([#38](https://github.com/senvir/senvir-mail/issues/38)) ([b607124](https://github.com/senvir/senvir-mail/commit/b6071242f135ba1b368854fbbc717cf8abb3556f))
+
 ## [0.4.0](https://github.com/senvir/senvir-mail/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
