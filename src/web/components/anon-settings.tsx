@@ -317,41 +317,40 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         </Field>
       ) : null}
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        {style === "random" ? (
-          <Field label={t("settings.prefixLength")}>
-            {(id) => (
-              <Input
-                id={id}
-                type="number"
-                inputMode="numeric"
-                min={ANON_PREFIX_LENGTH.min}
-                max={ANON_PREFIX_LENGTH.max}
-                value={prefixLength}
-                onChange={(event) => {
-                  setPrefixLength(event.target.value);
-                  setSamples(makeSamples(wordFormat, event.target.value));
-                }}
-                className="meta-text w-28 bg-card"
-              />
-            )}
-          </Field>
-        ) : null}
-        <Field label={t("settings.hourlyLimit")} hint={t("settings.hourlyLimitHint")}>
+      {style === "random" ? (
+        <Field label={t("settings.prefixLength")}>
           {(id) => (
             <Input
               id={id}
               type="number"
               inputMode="numeric"
-              min={ANON_HOURLY_LIMIT.min}
-              max={ANON_HOURLY_LIMIT.max}
-              value={hourlyLimit}
-              onChange={(event) => setHourlyLimit(event.target.value)}
+              min={ANON_PREFIX_LENGTH.min}
+              max={ANON_PREFIX_LENGTH.max}
+              value={prefixLength}
+              onChange={(event) => {
+                setPrefixLength(event.target.value);
+                setSamples(makeSamples(wordFormat, event.target.value));
+              }}
               className="meta-text w-28 bg-card"
             />
           )}
         </Field>
-      </div>
+      ) : null}
+
+      <Field label={t("settings.hourlyLimit")} hint={t("settings.hourlyLimitHint")}>
+        {(id) => (
+          <Input
+            id={id}
+            type="number"
+            inputMode="numeric"
+            min={ANON_HOURLY_LIMIT.min}
+            max={ANON_HOURLY_LIMIT.max}
+            value={hourlyLimit}
+            onChange={(event) => setHourlyLimit(event.target.value)}
+            className="meta-text w-28 bg-card"
+          />
+        )}
+      </Field>
 
       <div className="grid gap-4 rounded-md border bg-card p-4">
         <div className="flex items-start gap-4">
