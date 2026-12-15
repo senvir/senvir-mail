@@ -1,13 +1,14 @@
 import { and, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 
-import { formatProblem } from "../shared/address-format";
-import { randomToken } from "../shared/random";
+import { formatProblem, generateFromFormat } from "../shared/address-format";
+import { randomLocalPart, randomToken } from "../shared/random";
 import {
   ANON_HOURLY_LIMIT,
   ANON_PREFIX_LENGTH,
   type AnonStyle,
   cleanAnonKeys,
   DEFAULT_WORD_FORMAT,
+  RESERVED_LOCAL_PARTS,
 } from "../shared/rules";
 import { hmacHex, safeEqual, sha256Hex } from "./crypto";
 import { type Db, getOrCreateSetting, getSettings, IDS_PER_STATEMENT, setSettings } from "./db";
@@ -143,6 +144,54 @@ export async function addressStatus(db: Db, address: string): Promise<"free" | "
     db.select({ address: usedAddresses.address }).from(usedAddresses).where(eq(usedAddresses.address, address)),
   ]);
   return taken.length > 0 ? "taken" : used.length > 0 ? "used" : "free";
+}
+
+/** 指定的前缀能不能用在这个域名上，能用返回 null */
+export async function prefixProblem(db: Db, localPart: string, domainName: string) {
+  // postmaster@、admin@ 这类地址能用来给域名申请证书，谁都不能拿
+  if (RESERVED_LOCAL_PARTS.has(localPart)) return "prefix_reserved" as const;
+  const status = await addressStatus(db, `${localPart}@${domainName}`);
+  if (status === "taken") return "address_taken" as const;
+  return status === "used" ? ("address_used" as const) : null;
+}
+
+/** 随机生成的前缀撞上已有地址时最多重试几次（8 位随机字符有八千多亿种；单词格式种数少的，设置页会提醒容易重名） */
+const RANDOM_TRIES = 5;
+
+/**
+ * 建一个匿名地址，匿名页和开放 API 共用。给了前缀就用它（要先用 prefixProblem 查过）；
+ * 没给就按匿名页设置的样式生成，撞上已有的就换一个再试。没建成返回 undefined。
+ */
+export async function insertAnonAddress(
+  db: Db,
+  config: AnonConfig,
+  domain: { id: number; name: string },
+  localPart: string | undefined,
+  fields: Pick<typeof addresses.$inferInsert, "ownerAdmin" | "ownerKeyHash" | "memo" | "createdByKey">,
+) {
+  const create = (part: string) =>
+    db
+      .insert(addresses)
+      .values({ address: `${part}@${domain.name}`, domainId: domain.id, kind: "anon", ...fields })
+      .onConflictDoNothing()
+      .returning({
+        id: addresses.id,
+        address: addresses.address,
+        memo: addresses.memo,
+        ownerAdmin: addresses.ownerAdmin,
+        createdAt: addresses.createdAt,
+      })
+      .get();
+  if (localPart !== undefined) return create(localPart);
+  for (let attempt = 0; attempt < RANDOM_TRIES; attempt++) {
+    const part =
+      config.style === "words" ? generateFromFormat(config.wordFormat) : randomLocalPart(config.prefixLength);
+    if (RESERVED_LOCAL_PARTS.has(part)) continue;
+    if ((await addressStatus(db, `${part}@${domain.name}`)) !== "free") continue;
+    const row = await create(part);
+    if (row) return row;
+  }
+  return undefined;
 }
 
 /** 每个 IP 的生成次数按一小时算 */
