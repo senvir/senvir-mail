@@ -50,6 +50,8 @@ export const keys = {
   forwardTargets: ["forward-targets"] as const,
   /** 有没有新版本、部署钩子存没存、一键更新进行到哪了 */
   update: ["update"] as const,
+  apiKeys: ["api-keys"] as const,
+  apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
 };
 
 const fetchAuth = () => call(api.auth.state.$get());
@@ -78,6 +80,9 @@ const fetchCfKey = () => call(api.cloudflare.key.$get());
 const fetchCfZones = async () => (await call(api.cloudflare.zones.$get())).zones;
 const fetchForwardTargets = async () => (await call(api["forward-targets"].$get())).targets;
 const fetchUpdate = () => call(api.update.$get());
+const fetchApiKeys = async () => (await call(api["api-keys"].$get())).items;
+const fetchApiKeyOptions = async (q: string) =>
+  (await call(api["api-keys"]["address-options"].$get({ query: q ? { q } : {} }))).items;
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
 export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
@@ -97,6 +102,8 @@ export type PoolPage = Awaited<ReturnType<typeof fetchPool>>;
 export type PoolItem = PoolPage["items"][number];
 export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"][number];
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
+export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
+export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
 
 export function useAuthState() {
   return useQuery({ queryKey: keys.auth, queryFn: fetchAuth, staleTime: 60_000 });
@@ -396,6 +403,54 @@ export function useDeleteDomain() {
   });
 }
 
+/** 开放 API 的密钥列表（只有开头几位，完整密钥只在创建、重新生成的那一下拿得到） */
+export function useApiKeys() {
+  return useQuery({ queryKey: keys.apiKeys, queryFn: fetchApiKeys });
+}
+
+/** 给密钥挑地址时的候选：边打字边搜，新结果回来前先留着上一批 */
+export function useApiKeyAddressOptions(q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.apiKeyOptions(q),
+    queryFn: () => fetchApiKeyOptions(q),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** 创建密钥：返回完整密钥（只这一次）和列表里的那一项 */
+export function useCreateApiKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      name: string;
+      permission: ApiKey["permission"];
+      scope: ApiKey["scope"];
+      addressIds: number[];
+      password: string;
+    }) => call(api["api-keys"].$post({ json: body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.apiKeys }),
+  });
+}
+
+/** 换一把新密钥，旧的立刻作废 */
+export function useRegenerateApiKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, password }: { id: number; password: string }) =>
+      call(api["api-keys"][":id"].regenerate.$post({ param: { id: String(id) }, json: { password } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.apiKeys }),
+  });
+}
+
+export function useDeleteApiKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => call(api["api-keys"][":id"].$delete({ param: { id: String(id) } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.apiKeys }),
+  });
+}
+
 /** 匿名页设置里能改的项。人机验证的私钥只能写、不能读，所以单独有一项 turnstileSecret */
 export type AnonSettingsPatch = Partial<Omit<AnonSettings, "turnstileHasSecret">> & { turnstileSecret?: string };
 
@@ -409,6 +464,7 @@ export function useUpdateSettings() {
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;
+      api?: { perMinute?: number; newAddressesPerHour?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像匿名页那样）不会被顺手先改到页面上

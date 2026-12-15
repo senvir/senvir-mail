@@ -1,23 +1,24 @@
-import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 
-import { generateFromFormat } from "../../shared/address-format";
-import { randomLocalPart } from "../../shared/random";
-import { LOCAL_PART, PASSPHRASE_MAX, RESERVED_LOCAL_PARTS } from "../../shared/rules";
+import { LOCAL_PART, PASSPHRASE_MAX } from "../../shared/rules";
 import {
   ANON_COOKIE,
   type AnonConfig,
-  addressStatus,
+  anonDomains,
+  defaultDomain,
   deleteAnonAddresses,
   getAnonConfig,
   hashKeys,
+  insertAnonAddress,
   issuePass,
   keysFromHeader,
   passphraseMatches,
   passValid,
+  prefixProblem,
   rateTake,
   rateWait,
   turnstileActive,
@@ -25,7 +26,7 @@ import {
 } from "../anon";
 import { PASSWORD_KEY, throttleKey } from "../auth";
 import { type Db, getSettings } from "../db";
-import { addresses, domains, messages } from "../db/schema";
+import { addresses, messages } from "../db/schema";
 import { attachmentResponse, rawResponse } from "../raw";
 import { SETUP_KEY } from "../setup";
 import {
@@ -119,19 +120,6 @@ async function ownMessage(db: Db, viewer: Viewer, rawId: string | undefined) {
     .get();
 }
 
-/** 能用来生成匿名地址的域名 */
-function anonDomains(db: Db) {
-  return db
-    .select({ id: domains.id, name: domains.name })
-    .from(domains)
-    .where(inArray(domains.purpose, ["anon", "both"]))
-    .orderBy(asc(domains.name));
-}
-
-/** 生成地址时没指定域名就用这个：管理员设的默认域名，没设或已经不能用了就取第一个 */
-const defaultDomain = <T extends { id: number }>(list: T[], config: AnonConfig) =>
-  list.find((d) => d.id === config.defaultDomainId) ?? list[0];
-
 const addressColumns = {
   id: addresses.id,
   address: addresses.address,
@@ -152,8 +140,6 @@ function toAddress(row: { id: number; address: string; ownerAdmin: boolean; crea
 
 /** 一个人名下最多列出这么多个地址 */
 const ADDRESS_LIST_MAX = 200;
-/** 随机生成的前缀撞上已有地址时最多重试几次（8 位随机字符有八千多亿种；单词格式种数少的，设置页会提醒容易重名） */
-const RANDOM_TRIES = 5;
 
 export const anonRoutes = new Hono<AnonEnv>()
   /** 匿名页一打开先问这个：要不要输口令、有哪些域名可选、生成前要不要过人机验证 */
@@ -235,11 +221,8 @@ export const anonRoutes = new Hono<AnonEnv>()
       if (!isAdmin && !keyHash) return c.json({ error: "invalid_input" as const }, 400);
 
       if (input.localPart !== undefined) {
-        // postmaster@、admin@ 这类地址能用来给域名申请证书，匿名页上谁都不能拿
-        if (RESERVED_LOCAL_PARTS.has(input.localPart)) return c.json({ error: "prefix_reserved" as const }, 409);
-        const status = await addressStatus(db, `${input.localPart}@${domain.name}`);
-        if (status === "taken") return c.json({ error: "address_taken" as const }, 409);
-        if (status === "used") return c.json({ error: "address_used" as const }, 409);
+        const problem = await prefixProblem(db, input.localPart, domain.name);
+        if (problem) return c.json({ error: problem }, 409);
       }
 
       if (!isAdmin) {
@@ -260,26 +243,7 @@ export const anonRoutes = new Hono<AnonEnv>()
       }
 
       const owner = isAdmin ? { ownerAdmin: true } : { ownerKeyHash: keyHash };
-      const create = (localPart: string) =>
-        db
-          .insert(addresses)
-          .values({ address: `${localPart}@${domain.name}`, domainId: domain.id, kind: "anon", ...owner })
-          .onConflictDoNothing()
-          .returning(addressColumns)
-          .get();
-
-      let row: Awaited<ReturnType<typeof create>> | undefined;
-      if (input.localPart !== undefined) {
-        row = await create(input.localPart);
-      } else {
-        for (let attempt = 0; attempt < RANDOM_TRIES && !row; attempt++) {
-          const localPart =
-            config.style === "words" ? generateFromFormat(config.wordFormat) : randomLocalPart(config.prefixLength);
-          if (RESERVED_LOCAL_PARTS.has(localPart)) continue;
-          if ((await addressStatus(db, `${localPart}@${domain.name}`)) !== "free") continue;
-          row = await create(localPart);
-        }
-      }
+      const row = await insertAnonAddress(db, config, domain, input.localPart, owner);
       if (!row) return c.json({ error: "address_taken" as const }, 409);
       return c.json({ address: toAddress({ ...row, unread: 0 }) }, 201);
     },

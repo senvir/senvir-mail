@@ -2,7 +2,7 @@
  * 忘记密码、丢了两步验证时的重置办法，分两步：
  * 1. 在 Cloudflare 后台给这个 Worker 加一个名叫 RESET_ADMIN 的机密，值是自己现编的一串字（至少 8 位）；
  * 2. 回到登录页，把同一串字和新密码填进"忘记密码"里的表单。
- * 对上了才重置：换成新密码，清掉两步验证、所有登录状态和保存的 Cloudflare 密钥。邮箱、邮件和各项设置都不动。
+ * 对上了才重置：换成新密码，清掉两步验证、所有登录状态、保存的 Cloudflare 密钥和全部开放 API 密钥。邮箱、邮件和各项设置都不动。
  *
  * 为什么要在页面上把那串字再填一遍：要是"加了机密之后谁先打开网站，谁就能设新密码"，
  * 一直盯着这个网站的人就能抢在管理员前面把账号占掉、读走所有邮件。
@@ -17,7 +17,7 @@ import { CF_SETTING_KEYS } from "./cfkey";
 import { safeEqual, sha256Hex } from "./crypto";
 import type { Db } from "./db";
 import { deleteSettings, upsertSetting } from "./db";
-import { loginThrottle, sessions } from "./db/schema";
+import { apiKeys, loginThrottle, sessions } from "./db/schema";
 import type { PasswordRecord } from "./password";
 import { TOTP_KEY } from "./totp";
 
@@ -53,12 +53,14 @@ export async function matchesReset(mark: string, code: string): Promise<boolean>
 
 /**
  * 执行重置：换成新密码，清掉两步验证、保存的密钥、所有登录状态和输错次数，并记下这个值已经用过。
+ * 开放 API 密钥也全删：要重置密码，多半是怀疑后台被人动过，那时建的密钥也可能已经泄露（选定的地址跟着级联删除）。
  * 放在一个事务里：不会出现"旧密码清了、新密码却没存上"或者"重置了、却没记下这个值已经用过"。
  */
 export async function applyReset(db: Db, mark: string, record: PasswordRecord): Promise<void> {
   await db.batch([
     deleteSettings(db, RESET_KEYS),
     db.delete(sessions),
+    db.delete(apiKeys),
     db.delete(loginThrottle),
     upsertSetting(db, PASSWORD_KEY, record),
     upsertSetting(db, RESET_MARK_KEY, mark),

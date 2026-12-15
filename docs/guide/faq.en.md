@@ -5,6 +5,7 @@
 - [Why am I not receiving mail?](#why-am-i-not-receiving-mail)
 - [How do I reset the admin password?](#how-do-i-reset-the-admin-password)
 - [How do I forward mail from Gmail or QQ Mail?](#how-do-i-forward-mail-from-gmail-or-qq-mail)
+- [How can a script fetch verification codes?](#how-can-a-script-fetch-verification-codes)
 - [Do I need attachment storage (R2)?](#do-i-need-attachment-storage-r2)
 - [Is the free plan sufficient?](#is-the-free-plan-sufficient)
 - [Can I send mail?](#can-i-send-mail)
@@ -39,7 +40,7 @@ If you have forgotten the admin password or lost access to two-step verification
 2. Add a variable of type “Secret” named `RESET_ADMIN`, with a value of your choice that others cannot guess (at least 8 characters), then click “Deploy”.
 3. Return to the sign-in page and reload it. Click “Forgot the password?” (shown as “Forgot the password or lost your authenticator?” when two-step verification is on), enter the same value and a new password, and click “Reset and sign in”.
 
-After the reset, two-step verification is turned off and the saved Cloudflare token is deleted (it was encrypted with the old password; save a new one if needed). Each value can be used only once; to reset again later, change `RESET_ADMIN` to a new value.
+After the reset, two-step verification is turned off and the saved Cloudflare token is deleted (it was encrypted with the old password; save a new one if needed). All open API keys are deleted as well; scripts need newly created keys. Each value can be used only once; to reset again later, change `RESET_ADMIN` to a new value.
 
 <details>
 <summary>If this does not work: edit the database directly</summary>
@@ -72,6 +73,12 @@ First, create the receiving mailbox in the admin console, such as `me@<your-doma
 **QQ Mail and other providers**: the process is similar. In the web settings, find the automatic forwarding or mail forwarding option and enter `me@<your-domain>`. If verification is required, the verification email also arrives in the SenvirMail admin console.
 
 Limitations of this approach: only mail received after forwarding is set up is forwarded, not earlier mail, and you cannot reply as the original mailbox.
+
+## How can a script fetch verification codes?
+
+Use the open API: create a key under “Settings → Open API”, and a script that sends the key can fetch the latest verification code or link for an address, read mail and create anonymous addresses. See [Open API](api.en.md) for examples and error codes for every endpoint.
+
+If the site is behind Cloudflare Access, Access blocks the script's requests. Add a Bypass rule for `/api/open/` or use a service token, as described in [Open API](api.en.md#sites-behind-cloudflare-access).
 
 ## Do I need attachment storage (R2)?
 

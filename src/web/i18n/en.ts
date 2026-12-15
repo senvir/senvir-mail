@@ -41,7 +41,7 @@ export const en: Messages = {
     forgot: "Forgot the password?",
     forgotWithCode: "Forgot the password or lost your authenticator?",
     resetReady:
-      "RESET_ADMIN is set in the Cloudflare dashboard. Enter its value and a new password below to switch to the new password and sign in. Two-step verification is turned off and the saved Cloudflare token is deleted; mailboxes and mail aren't touched.",
+      "RESET_ADMIN is set in the Cloudflare dashboard. Enter its value and a new password below to switch to the new password and sign in. Two-step verification is turned off, and the saved Cloudflare token and all open API keys are deleted; mailboxes and mail aren't touched.",
     resetCode: "Value of RESET_ADMIN",
     resetCodeHint: "The text you entered in the Cloudflare dashboard.",
     resetPassword: "New password",
@@ -358,6 +358,7 @@ export const en: Messages = {
       anon: "Anonymous page",
       storage: "Storage & cleanup",
       account: "Account & security",
+      api: "Open API",
       general: "General",
     },
     domains: "Domains",
@@ -790,6 +791,94 @@ export const en: Messages = {
     noAccount:
       "This token can't see any domain, so the address can't be registered. Use a token that can see your domains.",
   },
+  apiKeys: {
+    title: "Open API keys",
+    hint: "For your own scripts: they can fetch codes or links, read mail, or create anonymous addresses without signing in.",
+    create: "Create key",
+    empty: "No keys yet.",
+    colName: "Name",
+    colKey: "Key",
+    colPermission: "Permission",
+    colScope: "Scope",
+    colLastUsed: "Last used",
+    colActions: "Actions",
+    neverUsed: "Never",
+    more: "More actions for “{{name}}”",
+    permissions: {
+      read: "Read only",
+      write: "Read + create anonymous addresses",
+    },
+    scopes: {
+      all: "All addresses",
+      selected: "Selected addresses only",
+      own: "Only addresses it creates",
+    },
+    selectedCount: "{{count}} selected addresses",
+    kinds: {
+      long: "Mailbox",
+      anon: "Anonymous",
+      unclaimed: "Unclaimed",
+    },
+    name: "Name",
+    namePlaceholder: "e.g. Code fetcher",
+    nameRequired: "Enter a name.",
+    permission: "Permission",
+    scope: "Addresses it can reach",
+    search: "Search address or memo",
+    searchLabel: "Search for an address to add",
+    noMatch: "No addresses found.",
+    add: "Add {{address}}",
+    remove: "Remove {{address}}",
+    picked: "{{count}} / {{max}} selected",
+    pickRequired: "Pick at least one address.",
+    passwordHint: "Creating or regenerating a key asks for the admin password again.",
+    created: "Key created",
+    regenerated: "New key generated",
+    onceOnly:
+      "This key is shown only once. After you close this window the full key can't be shown again, so copy it now. If you lose it, regenerate it.",
+    done: "Done",
+    regenerate: "Regenerate",
+    regenerateTitle: "Regenerate the key for “{{name}}”?",
+    regenerateBody: "The old key stops working right away. Scripts using it get a 401 until you give them the new key.",
+    delete: "Delete",
+    deleteTitle: "Delete “{{name}}”?",
+    deleteBody: "This key stops working right away and scripts using it get a 401. This can't be undone.",
+    howTitle: "How to use",
+    howHint: "Put the key in the request header. Pick an endpoint to see an example request and response.",
+    endpointsLabel: "Endpoints",
+    endpoints: {
+      latest: "Latest code",
+      messages: "List mail",
+      message: "Read one",
+      create: "New address",
+    },
+    requestLabel: "Request",
+    responseLabel: "Response",
+    copyRequest: "Copy the example request",
+    notes: {
+      latest:
+        'minutes is optional: it defaults to 10 and can be up to 1440. If no mail with a code or link arrived in that time, you get {"found": false}. Times are when the server received the mail.',
+      messages:
+        "Newest first, 50 per page. When nextBefore isn't null there is another page: pass it as the before parameter. Mail in the trash isn't listed.",
+      message:
+        "The id comes from the mail list. text is the plain-text body; truncated is true when it was cut short. Attachments come with their file name and size only.",
+      create:
+        "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, in the address format set under “Anonymous page”, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
+    },
+    noAnonDomain:
+      "No domain can be used for anonymous mailboxes yet, so creating one returns domain_not_found. Under “Domains & forwarding”, set a domain to “Anonymous mailboxes” or “Both”.",
+    accessNote:
+      "If the site is behind Cloudflare Access, add a Bypass rule for /api/open/, or scripts will be blocked.",
+    docsLink: "Full reference: parameters and error codes for every endpoint",
+    limitsTitle: "Limits",
+    perMinute: "Requests per key per minute",
+    perMinuteUnit: "requests",
+    perMinuteHint: "Beyond this the API returns 429; try again shortly. Each key is counted on its own.",
+    newAddressesPerHour: "New addresses per key per hour",
+    newAddressesUnit: "addresses",
+    newAddressesPerHourHint:
+      "Beyond this the API returns 429; try again once the oldest new address is an hour old. Each key is counted on its own.",
+  },
   security: {
     totp: "Two-step verification",
     on: "On",
@@ -815,7 +904,7 @@ export const en: Messages = {
     resetStep2:
       "Add a variable of type “Secret” named RESET_ADMIN. As its value, make up something others can't guess (at least 8 characters), then click “Deploy”.",
     resetStep3:
-      "Go back to the sign-in page and reload it, open “Forgot the password”, then enter the same text and a new password. Two-step verification is turned off and the saved Cloudflare token is deleted (it was locked with the old password).",
+      "Go back to the sign-in page and reload it, open “Forgot the password”, then enter the same text and a new password. Two-step verification is turned off and the saved Cloudflare token is deleted (it was locked with the old password). All open API keys are deleted too, so scripts need new keys.",
     resetNote: "Each value works once. To reset again later, change RESET_ADMIN to a different value.",
   },
   anon: {

@@ -7,6 +7,8 @@ import { app } from "../api";
 export async function clearData(): Promise<void> {
   await env.DB.batch(
     [
+      "api_key_addresses",
+      "api_keys",
       "messages",
       "addresses",
       "forward_targets",
@@ -99,6 +101,12 @@ export async function adminOn(customEnv: Env): Promise<Client> {
   const res = await c.send("POST", "/auth/login", { password: PASSWORD });
   if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
   return c;
+}
+
+/** 登记一个域名，返回它的 id */
+export async function addDomain(admin: Client, name: string, purpose: "long" | "anon" | "both") {
+  const res = await admin.send("POST", "/domains", { name, purpose });
+  return (await res.json<{ domain: { id: number } }>()).domain.id;
 }
 
 /** 建一个域名和它下面的一个长期邮箱，返回两者的 id */
