@@ -63,11 +63,18 @@ const keyAuth = createMiddleware<OpenEnv>(async (c, next) => {
   }
   const db = c.var.db;
   const [row, limit] = await Promise.all([
-    db
-      .select({ id: apiKeys.id, permission: apiKeys.permission, scope: apiKeys.scope, lastUsedAt: apiKeys.lastUsedAt })
-      .from(apiKeys)
-      .where(eq(apiKeys.hash, await sha256Hex(key)))
-      .get(),
+    sha256Hex(key).then((hash) =>
+      db
+        .select({
+          id: apiKeys.id,
+          permission: apiKeys.permission,
+          scope: apiKeys.scope,
+          lastUsedAt: apiKeys.lastUsedAt,
+        })
+        .from(apiKeys)
+        .where(eq(apiKeys.hash, hash))
+        .get(),
+    ),
     getSetting(db, API_PER_MINUTE_KEY, API_PER_MINUTE.fallback),
   ]);
   if (!row) return c.json({ error: "invalid_key" as const }, 401);
