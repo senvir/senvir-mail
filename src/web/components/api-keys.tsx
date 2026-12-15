@@ -646,6 +646,10 @@ function HowToUse() {
             </button>
           ))}
         </div>
+        {/* 放在示例前面：照抄下面的示例会失败，要先看到 */}
+        {endpoint === "create" && !anonDomain && (
+          <p className="text-muted-foreground text-xs">{t("apiKeys.noAnonDomain")}</p>
+        )}
         <div className="grid grid-cols-1 gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <p className="font-medium text-sm">{t("apiKeys.requestLabel")}</p>
@@ -658,9 +662,6 @@ function HowToUse() {
           <pre className={block}>{response}</pre>
         </div>
         <p className="text-muted-foreground text-xs">{t(`apiKeys.notes.${endpoint}`)}</p>
-        {endpoint === "create" && !anonDomain && (
-          <p className="text-muted-foreground text-xs">{t("apiKeys.noAnonDomain")}</p>
-        )}
         <p className="text-muted-foreground text-xs">{t("apiKeys.accessNote")}</p>
         <a href={docs} target="_blank" rel="noreferrer" className={cn(linkClass, "w-fit text-xs")}>
           {t("apiKeys.docsLink")}
