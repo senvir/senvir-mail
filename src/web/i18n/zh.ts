@@ -40,7 +40,7 @@ export const zh = {
     forgot: "忘记密码？",
     forgotWithCode: "忘记密码，或者丢了验证器？",
     resetReady:
-      "Cloudflare 后台已经设好 RESET_ADMIN 了。把它的值和新密码填在下面，就会换成新密码并直接登录。两步验证会关掉，保存的 Cloudflare 密钥也会删掉；邮箱和邮件都不动。",
+      "Cloudflare 后台已经设好 RESET_ADMIN 了。把它的值和新密码填在下面，就会换成新密码并直接登录。两步验证会关掉，保存的 Cloudflare 密钥和所有开放 API 密钥也会删掉；邮箱和邮件都不动。",
     resetCode: "RESET_ADMIN 的值",
     resetCodeHint: "就是你在 Cloudflare 后台填的那串字。",
     resetPassword: "新密码",
@@ -826,7 +826,7 @@ export const zh = {
     resetStep2:
       "添加一条类型为“密钥”（Secret）的变量：名字填 RESET_ADMIN，值填一串你现编的、别人猜不到的字（至少 8 位），然后点“部署”。",
     resetStep3:
-      "回到登录页并刷新，点开“忘记密码”，填上同一串字和新密码。两步验证会关掉，保存的 Cloudflare 密钥也会删掉（它是用旧密码加锁的）。",
+      "回到登录页并刷新，点开“忘记密码”，填上同一串字和新密码。两步验证会关掉，保存的 Cloudflare 密钥也会删掉（它是用旧密码加锁的），所有开放 API 密钥也会删掉，脚本要换新密钥。",
     resetNote: "同一个值只生效一次。下次再要重置，把 RESET_ADMIN 的值改成另一串。",
   },
   anon: {

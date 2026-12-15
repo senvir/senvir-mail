@@ -41,7 +41,7 @@ export const en: Messages = {
     forgot: "Forgot the password?",
     forgotWithCode: "Forgot the password or lost your authenticator?",
     resetReady:
-      "RESET_ADMIN is set in the Cloudflare dashboard. Enter its value and a new password below to switch to the new password and sign in. Two-step verification is turned off and the saved Cloudflare token is deleted; mailboxes and mail aren't touched.",
+      "RESET_ADMIN is set in the Cloudflare dashboard. Enter its value and a new password below to switch to the new password and sign in. Two-step verification is turned off, and the saved Cloudflare token and all open API keys are deleted; mailboxes and mail aren't touched.",
     resetCode: "Value of RESET_ADMIN",
     resetCodeHint: "The text you entered in the Cloudflare dashboard.",
     resetPassword: "New password",
@@ -883,7 +883,7 @@ export const en: Messages = {
     resetStep2:
       "Add a variable of type “Secret” named RESET_ADMIN. As its value, make up something others can't guess (at least 8 characters), then click “Deploy”.",
     resetStep3:
-      "Go back to the sign-in page and reload it, open “Forgot the password”, then enter the same text and a new password. Two-step verification is turned off and the saved Cloudflare token is deleted (it was locked with the old password).",
+      "Go back to the sign-in page and reload it, open “Forgot the password”, then enter the same text and a new password. Two-step verification is turned off and the saved Cloudflare token is deleted (it was locked with the old password). All open API keys are deleted too, so scripts need new keys.",
     resetNote: "Each value works once. To reset again later, change RESET_ADMIN to a different value.",
   },
   anon: {

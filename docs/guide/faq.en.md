@@ -39,7 +39,7 @@ If you have forgotten the admin password or lost access to two-step verification
 2. Add a variable of type “Secret” named `RESET_ADMIN`, with a value of your choice that others cannot guess (at least 8 characters), then click “Deploy”.
 3. Return to the sign-in page and reload it. Click “Forgot the password?” (shown as “Forgot the password or lost your authenticator?” when two-step verification is on), enter the same value and a new password, and click “Reset and sign in”.
 
-After the reset, two-step verification is turned off and the saved Cloudflare token is deleted (it was encrypted with the old password; save a new one if needed). Each value can be used only once; to reset again later, change `RESET_ADMIN` to a new value.
+After the reset, two-step verification is turned off and the saved Cloudflare token is deleted (it was encrypted with the old password; save a new one if needed). All open API keys are deleted as well; scripts need newly created keys. Each value can be used only once; to reset again later, change `RESET_ADMIN` to a new value.
 
 <details>
 <summary>If this does not work: edit the database directly</summary>
