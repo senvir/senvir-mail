@@ -24,8 +24,9 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 ## Features
 
 - **Long-term mailboxes**: create any number of addresses in the admin console, browse mail by mailbox, unread or starred, and forward mail to an existing mailbox.
-- **Temporary addresses**: generate a random address in one click on the anonymous page; set a passphrase to share the page with others.
+- **Temporary addresses**: generate an address in one click on the anonymous page, with a prefix of random characters or memorable words in a format you can customize; set a passphrase to share the page with others.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
+- **Open API**: with a key, scripts can fetch codes or links, read mail and create anonymous addresses; each key can be limited in permission and in the addresses it can reach.
 - **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.
 - **Attachments and original messages**: with Cloudflare R2 enabled, download attachments and view or download original messages (optional).
 - **Automatic cleanup**: trash, anonymous mail, unclaimed mail and old read mail are cleaned up on a schedule, with a warning when the database approaches capacity.
@@ -61,13 +62,13 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
 - [Upgrade Guide](docs/guide/upgrade.en.md): update notifications, three ways to upgrade, rolling back and backing up data
+- [Open API](docs/guide/api.en.md): create keys so scripts can fetch codes, read mail and create anonymous addresses, with examples and error codes for every endpoint
 - [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
 
 ## Roadmap
 
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
-- **Near term**: a public API, memorable word prefixes for temporary addresses (such as `blue.tiger42`)
 - **Later**:
   - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
