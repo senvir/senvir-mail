@@ -396,6 +396,26 @@ export const en: Messages = {
     defaultDomainHint: "New addresses use it by default. Visitors can switch to another anonymous domain.",
     noAnonDomain:
       "No domain can be used for anonymous mailboxes yet. Above, set a domain to “Anonymous mailboxes” or “Both”.",
+    addressStyle: "Address style",
+    style: { random: "Random characters", words: "Memorable words" },
+    samples: "Examples",
+    shuffleSamples: "Show other examples",
+    wordFormat: "Word format",
+    wordPresets: "Built-in formats",
+    wordFormatHint:
+      "Pick a built-in format above, or build your own: {word} is a word, {num} a digit, {rand} a letter or digit. Anything else can only be lowercase letters, digits, and . - _",
+    wordCombinations: "This format can make about {{total}} different addresses.",
+    wordFewCombinations:
+      "That's too few: addresses will soon repeat, and creating one may fail. Try adding a few more {num}.",
+    wordFormatProblem: {
+      empty: "The word format can't be empty.",
+      noPlaceholder: "The word format needs at least one {word}, {num}, or {rand}, or every address would be the same.",
+      badBrace: "The word format has braces it doesn't understand. Only {word}, {num}, and {rand} work.",
+      badChar: "Besides placeholders, the word format can only contain lowercase letters, digits, and . - _",
+      tooLong: "The word format is too long: with the longest words, the address would be over 64 characters.",
+      badEdge: "The word format can't start or end with . - or _",
+      doubleDot: "The word format can't have two dots in a row.",
+    },
     prefixLength: "Length of random prefixes",
     hourlyLimit: "Addresses one IP can create per hour",
     hourlyLimitHint: "This limit doesn't apply to you while signed in.",
