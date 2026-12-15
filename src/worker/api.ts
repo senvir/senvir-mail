@@ -3,6 +3,7 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 
 import { anonRoutes } from "./routes/anon";
+import { apiKeyRoutes } from "./routes/api-keys";
 import { authRoutes } from "./routes/auth";
 import { cloudflareRoutes } from "./routes/cloudflare";
 import { type AppEnv, withDb } from "./routes/common";
@@ -49,7 +50,8 @@ const routes = app
   .route("/anon", anonRoutes)
   .route("/pool", poolRoutes)
   .route("/unclaimed", unclaimedRoutes)
-  .route("/realtime", realtimeRoutes);
+  .route("/realtime", realtimeRoutes)
+  .route("/api-keys", apiKeyRoutes);
 
 /** 前端用 hono/client 拿到的接口类型 */
 export type AppType = typeof routes;
