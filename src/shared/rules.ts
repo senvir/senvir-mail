@@ -160,3 +160,26 @@ export const RAW_VIEW_BYTES = 512 * 1024;
 
 /** 后台匿名池一次请求最多删多少个地址；页面上选得更多时分几次发 */
 export const POOL_DELETE_MAX = 200;
+
+/** 开放 API 的密钥都以它开头，一眼能认出是 SenvirMail 的密钥 */
+export const API_KEY_PREFIX = "smk_";
+
+/** 开放 API 密钥的权限：read 只读；write 读，加上新建匿名地址 */
+export const API_KEY_PERMISSIONS = ["read", "write"] as const;
+export type ApiKeyPermission = (typeof API_KEY_PERMISSIONS)[number];
+
+/** 开放 API 密钥能碰哪些地址：全部 / 选定的几个 / 只限它自己新建的（只有 write 能选） */
+export const API_KEY_SCOPES = ["all", "selected", "own"] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
+/** 开放 API 密钥的名称最长多少字 */
+export const API_KEY_NAME_MAX = 40;
+
+/** 一把"只限选定的地址"的密钥最多选几个地址 */
+export const API_KEY_ADDRESSES_MAX = 100;
+
+/** 开放 API 每把密钥每分钟最多几次请求：可设范围和默认值 */
+export const API_PER_MINUTE = { min: 1, max: 600, fallback: 60 } as const;
+
+/** "取最新验证码"看最近几分钟的邮件：可传范围和默认值 */
+export const LATEST_MINUTES = { min: 1, max: 1440, fallback: 10 } as const;
