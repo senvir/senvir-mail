@@ -619,8 +619,8 @@ function HowToUse() {
   const [endpoint, setEndpoint] = useState<Endpoint>("latest");
   const domains = useDomains().data ?? [];
   const domain = domains[0]?.name ?? "example.com";
-  const anonDomain = domains.find((d) => d.purpose !== "long")?.name ?? domain;
-  const { request, response } = apiExample(endpoint, domain, anonDomain);
+  const anonDomain = domains.find((d) => d.purpose !== "long")?.name;
+  const { request, response } = apiExample(endpoint, domain, anonDomain ?? domain);
   const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";
 
@@ -658,6 +658,9 @@ function HowToUse() {
           <pre className={block}>{response}</pre>
         </div>
         <p className="text-muted-foreground text-xs">{t(`apiKeys.notes.${endpoint}`)}</p>
+        {endpoint === "create" && !anonDomain && (
+          <p className="text-muted-foreground text-xs">{t("apiKeys.noAnonDomain")}</p>
+        )}
         <p className="text-muted-foreground text-xs">{t("apiKeys.accessNote")}</p>
         <a href={docs} target="_blank" rel="noreferrer" className={cn(linkClass, "w-fit text-xs")}>
           {t("apiKeys.docsLink")}

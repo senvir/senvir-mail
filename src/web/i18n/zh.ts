@@ -810,6 +810,8 @@ export const zh = {
       create:
         "要“读 + 新建匿名地址”权限的密钥。都可以不填：prefix 前缀（不填按“匿名页”里的地址格式随机生成）、domain 域名（不填用默认的匿名域名）、memo 备注。新地址在匿名地址池里能看到。",
     },
+    noAnonDomain:
+      "还没有能用于匿名邮箱的域名，现在新建会返回 domain_not_found。先在“域名与转发”里把一个域名的用途改成“匿名邮箱”或“两者都用”。",
     accessNote: "站点放在 Cloudflare Access 后面时，要给 /api/open/ 加一条放行（Bypass）规则，不然脚本会被挡在外面。",
     docsLink: "完整说明：每个接口的参数和错误码",
     limitsTitle: "限制",

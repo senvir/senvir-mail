@@ -865,6 +865,8 @@ export const en: Messages = {
       create:
         "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, in the address format set under “Anonymous page”, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
     },
+    noAnonDomain:
+      "No domain can be used for anonymous mailboxes yet, so creating one returns domain_not_found. Under “Domains & forwarding”, set a domain to “Anonymous mailboxes” or “Both”.",
     accessNote:
       "If the site is behind Cloudflare Access, add a Bypass rule for /api/open/, or scripts will be blocked.",
     docsLink: "Full reference: parameters and error codes for every endpoint",
