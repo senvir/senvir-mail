@@ -14,6 +14,9 @@ export const zh = {
     refresh: "刷新",
     failed: "没成功，请再试一次。",
     network: "连不上服务器，检查一下网络再试。",
+    moreInfo: "说明",
+    expand: "展开",
+    collapse: "收起",
     /** 页面上把两句话接在一起时，中间垫的东西：中文的句号自己带着空，不用垫；英文要一个空格 */
     gap: "",
   },
@@ -417,7 +420,12 @@ export const zh = {
     turnstileHow1: "（在新标签页打开），点“添加小组件”（Add widget）。",
     turnstileHow2: "名字随便填；“主机名”（Hostname）填这个网站的域名 {{host}}；模式选“托管”（Managed）。",
     turnstileHow3: "创建后会得到“站点密钥”（Site Key）和“密钥”（Secret Key），分别粘贴到上面两个框里，打开开关再保存。",
-    anonSaved: "已保存",
+    unsaved: "未保存",
+    saved: "已保存",
+    saveFailed: "有改动没保存成功，原因写在那一项下面",
+    unsavedTitle: "有改动还没保存",
+    unsavedBody: "现在离开，这一页上的改动会丢掉。要保存的话，先取消，再点右上角的“保存”。",
+    unsavedDiscard: "不保存，离开",
     manualTitle: "怎么把域名的来信接到这个程序上",
     manualIntro: "每个域名只用做一次，在 Cloudflare 后台操作：",
     manualStep1:

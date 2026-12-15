@@ -54,8 +54,10 @@
   --keycap-shadow-lg: inset 0 1px 0 #ffffff, 0 2px 0 var(--keycap-edge), 0 6px 12px rgb(0 0 0 / 0.06);
   /* 文字的中间一档：比正文浅、比说明文字深，用在已读邮件的发件人和主题上 */
   --foreground-2: #525252;
-  /* "实时"指示灯的绿：界面里除了标志以外唯一的彩色，只在实时连接通着的时候出现 */
+  /* 指示灯的绿："实时"连接通着、设置"已保存"。界面里的彩色只有标志和这几盏小灯 */
   --live: #16a34a;
+  /* 指示灯的琥珀：设置有改动"未保存" */
+  --unsaved: #d97706;
   /* 标志色块的藏青；深色底上换成亮一档的蓝，不然看不清 */
   --brand: #1b3a6b;
 }
@@ -98,6 +100,7 @@
   --keycap-shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 2px 0 var(--keycap-edge), 0 6px 12px rgb(0 0 0 / 0.35);
   --foreground-2: #a1a1a6;
   --live: #4cc38a;
+  --unsaved: #f0a33c;
   --brand: #4f7fd6;
 }
 
@@ -106,6 +109,7 @@
   --color-foreground: var(--foreground);
   --color-foreground-2: var(--foreground-2);
   --color-live: var(--live);
+  --color-unsaved: var(--unsaved);
   --color-brand: var(--brand);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);

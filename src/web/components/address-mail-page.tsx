@@ -7,6 +7,7 @@ import { AddressSwitcher, type UseAddressOptions } from "@/components/address-sw
 import { CopyIcon } from "@/components/copy";
 import { MailView } from "@/components/mail/mail-view";
 import { EmptyState } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,10 +76,10 @@ export function AddressMailPage({
               <Link to={back}>{backLabel}</Link>
             </Button>
           </EmptyState>
+        ) : address.isError ? (
+          <p className="text-muted-foreground text-sm">{t(fallbackErrorKey(address.error))}</p>
         ) : (
-          <p className="text-muted-foreground text-sm">
-            {address.isError ? t(fallbackErrorKey(address.error)) : t("common.loading")}
-          </p>
+          <Loading />
         )}
       </div>
     );

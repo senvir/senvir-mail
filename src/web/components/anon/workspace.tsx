@@ -33,6 +33,7 @@ import {
 } from "@/lib/anon";
 import { splitAddress } from "@/lib/format";
 import { useRealtime } from "@/lib/realtime";
+import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
 const NO_KEYS: readonly string[] = [];
@@ -217,9 +218,7 @@ export function AnonWorkspace({
           <EmptyState icon={Globe} title={t("anon.noDomainTitle")} body={noDomain}>
             {isAdmin ? (
               <Button asChild variant="outline">
-                <Link to="/admin/settings" search={{ tab: "domains" }}>
-                  {t("unclaimed.goSettings")}
-                </Link>
+                <Link {...settingsLink("domains")}>{t("unclaimed.goSettings")}</Link>
               </Button>
             ) : null}
           </EmptyState>

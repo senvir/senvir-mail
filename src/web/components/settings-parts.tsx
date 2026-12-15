@@ -1,14 +1,14 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText } from "@/components/form";
-import { Button } from "@/components/ui/button";
+import { ErrorText, FieldLabel } from "@/components/form";
+import { useSettingsSave } from "@/components/settings-save";
 import { Input } from "@/components/ui/input";
 import { fallbackErrorKey } from "@/lib/api";
 import { readNumber } from "@/lib/number";
 
 /**
- * 设置页里的一块：标题，右边可以放一个按钮（"添加…"），下面一句说明，再下面是内容。
+ * 设置页里的一块：标题（说明收在旁边的 ⓘ 里），右边可以放一个按钮（"添加…"），下面是内容。
  * id 是网址里 # 后面的那一段，别处可以带着它直接跳到这一块。
  */
 export function SettingsBlock({
@@ -27,10 +27,11 @@ export function SettingsBlock({
   return (
     <section id={id} className="scroll-mt-6 [&+&]:mt-10">
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
-        <h2 className="min-w-0 flex-1 font-medium text-base">{title}</h2>
+        <FieldLabel tip={hint} className="min-w-0 flex-1">
+          <h2 className="font-medium text-base">{title}</h2>
+        </FieldLabel>
         {action}
       </div>
-      {hint ? <p className="mt-3 text-muted-foreground text-sm">{hint}</p> : null}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -66,7 +67,7 @@ export function EmptyRow({ columns, children }: { columns: number; children: Rea
 }
 
 /**
- * 一个要填整数的设置（回收站放几天、附件存储给多少 GB）：数字框后面跟着单位，改了之后才出现"保存"。
+ * 一个要填整数的设置（回收站放几天、附件存储给多少 GB）：数字框后面跟着单位，改了由设置页右上角的"保存"一起存。
  * 填得不在范围里时用我们自己的那句提示，不用浏览器弹的小气泡。
  */
 export function NumberSetting({
@@ -76,7 +77,6 @@ export function NumberSetting({
   value,
   range,
   sub = false,
-  pending,
   onSave,
 }: {
   label: string;
@@ -87,8 +87,7 @@ export function NumberSetting({
   /** 现在存着的值；还没拉到时是 undefined */
   value: number | undefined;
   range: { min: number; max: number };
-  pending?: boolean;
-  onSave: (value: number, done: { onError: (cause: unknown) => void }) => void;
+  onSave: (value: number) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -98,21 +97,35 @@ export function NumberSetting({
   const text = draft ?? (value === undefined ? "" : String(value));
   const dirty = draft !== null && draft.trim() !== String(value);
 
+  const saveAll = useSettingsSave(dirty, async () => {
+    const next = readNumber(text, range);
+    if (next === null) {
+      setError(t("settings.numberRange", { label, ...range }));
+      return false;
+    }
+    try {
+      await onSave(next);
+    } catch (cause) {
+      setError(t(fallbackErrorKey(cause)));
+      return false;
+    }
+    setError(null);
+    setDraft(null);
+    return true;
+  });
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!dirty) return;
-    const next = readNumber(text, range);
-    if (next === null) return setError(t("settings.numberRange", { label, ...range }));
-    setError(null);
-    onSave(next, { onError: (cause) => setError(t(fallbackErrorKey(cause))) });
-    setDraft(null);
+    void saveAll?.();
   };
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-1.5">
-      <label htmlFor={id} className={sub ? "text-foreground-2 text-sm" : "font-medium text-sm"}>
-        {label}
-      </label>
+      <FieldLabel tip={hint}>
+        <label htmlFor={id} className={sub ? "text-foreground-2 text-sm" : "font-medium text-sm"}>
+          {label}
+        </label>
+      </FieldLabel>
       <div className="flex flex-wrap items-center gap-2">
         <Input
           id={id}
@@ -130,26 +143,7 @@ export function NumberSetting({
           className="meta-text w-24 bg-card"
         />
         <span className="text-foreground-2 text-sm">{unit}</span>
-        {dirty ? (
-          <>
-            <Button type="submit" size="sm" disabled={pending}>
-              {t("common.save")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setDraft(null);
-                setError(null);
-              }}
-            >
-              {t("common.cancel")}
-            </Button>
-          </>
-        ) : null}
       </div>
-      {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
       <ErrorText>{error}</ErrorText>
     </form>
   );

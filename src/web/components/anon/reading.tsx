@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/icon-action";
 import { RawActions } from "@/components/mail/raw-actions";
 import { COLUMN, MailArticle, MailLoadError, PANE_PADDING } from "@/components/mail/reading-pane";
+import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { anonFiles, useAnonMessage } from "@/lib/anon";
 import { cn } from "@/lib/utils";
@@ -62,9 +63,7 @@ export function AnonReading({
       ) : detail.isError ? (
         <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
-          {t("common.loading")}
-        </div>
+        <Loading className="flex-1" />
       )}
     </main>
   );

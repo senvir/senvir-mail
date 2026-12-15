@@ -2,12 +2,12 @@ import { Shuffle, TriangleAlert } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, Field, linkClass, Summary } from "@/components/form";
+import { ErrorText, Field, linkClass, Summary, SwitchGroup } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
-import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/page-pending";
+import { useSettingsSave } from "@/components/settings-save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { TURNSTILE_URL } from "@/lib/cloudflare";
 import { readNumber } from "@/lib/number";
@@ -51,7 +51,7 @@ function makeSamples(wordFormat: string, prefixLength: string) {
   };
 }
 
-/** 设置里的"匿名页"分区：口令、默认域名、地址样式（随机字符或易记单词）、每小时上限、人机验证。改完要点保存才生效。 */
+/** 设置里的"匿名页"分区：口令、默认域名、地址样式（随机字符或易记单词）、每小时上限、人机验证。改完点设置页右上角的"保存"才生效。 */
 export function AnonSettingsSection() {
   const { t } = useTranslation();
   const settings = useServerSettings();
@@ -59,11 +59,7 @@ export function AnonSettingsSection() {
 
   if (!settings.data || !domains.data) {
     const failed = settings.error ?? domains.error;
-    return failed ? (
-      <ErrorText>{t(fallbackErrorKey(failed))}</ErrorText>
-    ) : (
-      <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-    );
+    return failed ? <ErrorText>{t(fallbackErrorKey(failed))}</ErrorText> : <Loading />;
   }
   return (
     <AnonSettingsForm saved={settings.data.anon} domains={domains.data.filter((domain) => domain.purpose !== "long")} />
@@ -85,7 +81,8 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   // 私钥存下之后服务器不再给出来，所以这一格永远是空着开始的；不填就是不改
   const [turnstileSecret, setTurnstileSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [savedNote, setSavedNote] = useState(false);
+  // 人机验证的两格密钥平时收着；开了验证却没填密钥时自动展开，让人看到要填哪里
+  const [turnstileOpen, setTurnstileOpen] = useState(false);
 
   // 默认域名要是已经不能用于匿名了（用途被改掉了），就当成"自动"
   const usable = (id: number | null) => (domains.some((domain) => domain.id === id) ? id : null);
@@ -121,65 +118,68 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
     return patch;
   };
   const dirty = Object.keys(changes()).length > 0;
-  const edit = () => {
-    setSavedNote(false);
-    setError(null);
-  };
+  const edit = () => setError(null);
   /** 换单词格式（点内置格式或在框里改），示例跟着重新拼 */
   const pickFormat = (next: string) => {
     setWordFormat(next);
     setSamples(makeSamples(next, prefixLength));
     edit();
   };
+  const keysMissing = () => {
+    setError(t("settings.turnstileKeysRequired"));
+    setTurnstileOpen(true);
+    return false;
+  };
+
+  /** 设置页右上角"保存"时调：先在这里查一遍填得对不对，再交给服务器 */
+  const save = async () => {
+    const patch = changes();
+    if (Number.isNaN(patch.prefixLength)) {
+      setError(t("settings.numberRange", { label: t("settings.prefixLength"), ...ANON_PREFIX_LENGTH }));
+      return false;
+    }
+    if (patch.wordFormat !== undefined && problem) {
+      setError(t(`settings.wordFormatProblem.${problem}`));
+      return false;
+    }
+    if (Number.isNaN(patch.hourlyLimit)) {
+      setError(t("settings.numberRange", { label: t("settings.hourlyLimit"), ...ANON_HOURLY_LIMIT }));
+      return false;
+    }
+    const hasSecret = turnstileSecret.trim() !== "" || saved.turnstileHasSecret;
+    if (turnstileEnabled && (turnstileSiteKey.trim() === "" || !hasSecret)) return keysMissing();
+    setError(null);
+    try {
+      const { anon } = await update.mutateAsync({ anon: patch });
+      // 以服务器存下的为准（它会去掉首尾空格）
+      setPassphrase(anon.passphrase);
+      setDefaultDomainId(anon.defaultDomainId);
+      setStyle(anon.style);
+      setWordFormat(anon.wordFormat);
+      setPrefixLength(String(anon.prefixLength));
+      setSamples(makeSamples(anon.wordFormat, String(anon.prefixLength)));
+      setHourlyLimit(String(anon.hourlyLimit));
+      setTurnstileEnabled(anon.turnstileEnabled);
+      setTurnstileSiteKey(anon.turnstileSiteKey);
+      setTurnstileSecret("");
+      return true;
+    } catch (cause) {
+      if (errorCode(cause) === "turnstile_keys_required") return keysMissing();
+      setError(t(fallbackErrorKey(cause)));
+      return false;
+    }
+  };
+  const saveAll = useSettingsSave(dirty, save);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const patch = changes();
-    if (Number.isNaN(patch.prefixLength)) {
-      return setError(t("settings.numberRange", { label: t("settings.prefixLength"), ...ANON_PREFIX_LENGTH }));
-    }
-    if (patch.wordFormat !== undefined && problem) {
-      return setError(t(`settings.wordFormatProblem.${problem}`));
-    }
-    if (Number.isNaN(patch.hourlyLimit)) {
-      return setError(t("settings.numberRange", { label: t("settings.hourlyLimit"), ...ANON_HOURLY_LIMIT }));
-    }
-    const hasSecret = turnstileSecret.trim() !== "" || saved.turnstileHasSecret;
-    if (turnstileEnabled && (turnstileSiteKey.trim() === "" || !hasSecret)) {
-      return setError(t("settings.turnstileKeysRequired"));
-    }
-    setError(null);
-    update.mutate(
-      { anon: patch },
-      {
-        onSuccess: ({ anon }) => {
-          // 以服务器存下的为准（它会去掉首尾空格）
-          setPassphrase(anon.passphrase);
-          setDefaultDomainId(anon.defaultDomainId);
-          setStyle(anon.style);
-          setWordFormat(anon.wordFormat);
-          setPrefixLength(String(anon.prefixLength));
-          setSamples(makeSamples(anon.wordFormat, String(anon.prefixLength)));
-          setHourlyLimit(String(anon.hourlyLimit));
-          setTurnstileEnabled(anon.turnstileEnabled);
-          setTurnstileSiteKey(anon.turnstileSiteKey);
-          setTurnstileSecret("");
-          setSavedNote(true);
-        },
-        onError: (cause) =>
-          setError(
-            errorCode(cause) === "turnstile_keys_required"
-              ? t("settings.turnstileKeysRequired")
-              : t(fallbackErrorKey(cause)),
-          ),
-      },
-    );
+    void saveAll?.();
   };
 
   return (
     // noValidate：数字填得不对时用我们自己的那句提示，不用浏览器弹的小气泡（两处说法会不一样）
     <form onSubmit={submit} onChange={edit} noValidate className="grid gap-5">
-      <Field label={t("settings.passphrase")} hint={t("settings.passphraseHint")}>
+      <Field label={t("settings.passphrase")} tip={t("settings.passphraseHint")}>
         {(id) => (
           <Input
             id={id}
@@ -194,10 +194,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         )}
       </Field>
 
-      <Field
-        label={t("settings.defaultDomain")}
-        hint={domains.length > 0 ? t("settings.defaultDomainHint") : undefined}
-      >
+      <Field label={t("settings.defaultDomain")} tip={domains.length > 0 ? t("settings.defaultDomainHint") : undefined}>
         {(id) =>
           domains.length > 0 ? (
             // 选项的值不能是空字符串，"自动"用 auto 代替
@@ -269,7 +266,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
       </fieldset>
 
       {style === "words" ? (
-        <Field label={t("settings.wordFormat")}>
+        <Field label={t("settings.wordFormat")} tip={t("settings.wordFormatHint")}>
           {(id) => (
             <div className="grid gap-2">
               {/* biome-ignore lint/a11y/useSemanticElements: 这是一排快捷按钮，点一下把格式填进下面的框，不是表单分组 */}
@@ -300,7 +297,6 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
                 spellCheck={false}
                 className="meta-text bg-card sm:max-w-sm"
               />
-              <p className="text-muted-foreground text-xs">{t("settings.wordFormatHint")}</p>
               <p className="text-foreground-2 text-xs">
                 {problem
                   ? t(`settings.wordFormatProblem.${problem}`)
@@ -337,7 +333,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         </Field>
       ) : null}
 
-      <Field label={t("settings.hourlyLimit")} hint={t("settings.hourlyLimitHint")}>
+      <Field label={t("settings.hourlyLimit")} tip={t("settings.hourlyLimitHint")}>
         {(id) => (
           <Input
             id={id}
@@ -352,50 +348,43 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         )}
       </Field>
 
-      <div className="grid gap-4 rounded-md border bg-card p-4">
-        <div className="flex items-start gap-4">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium text-sm">{t("settings.turnstile")}</p>
-            <p className="mt-1 text-muted-foreground text-xs">{t("settings.turnstileHint")}</p>
-          </div>
-          <Switch
-            label={t("settings.turnstile")}
-            checked={turnstileEnabled}
-            onCheckedChange={(next) => {
-              setTurnstileEnabled(next);
-              edit();
-            }}
-            className="mt-0.5"
-          />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("settings.turnstileSiteKey")}>
-            {(id) => (
-              <Input
-                id={id}
-                value={turnstileSiteKey}
-                onChange={(event) => setTurnstileSiteKey(event.target.value)}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="meta-text"
-              />
-            )}
-          </Field>
-          <Field label={t("settings.turnstileSecret")}>
-            {(id) => (
-              <Input
-                id={id}
-                type="password"
-                value={turnstileSecret}
-                onChange={(event) => setTurnstileSecret(event.target.value)}
-                placeholder={saved.turnstileHasSecret ? t("settings.turnstileSecretSaved") : undefined}
-                autoComplete="new-password"
-                className="meta-text"
-              />
-            )}
-          </Field>
-        </div>
+      <SwitchGroup
+        label={t("settings.turnstile")}
+        hint={t("settings.turnstileHint")}
+        checked={turnstileEnabled}
+        onCheckedChange={(next) => {
+          setTurnstileEnabled(next);
+          edit();
+        }}
+        open={turnstileOpen}
+        onOpenChange={setTurnstileOpen}
+      >
+        <Field label={t("settings.turnstileSiteKey")}>
+          {(id) => (
+            <Input
+              id={id}
+              value={turnstileSiteKey}
+              onChange={(event) => setTurnstileSiteKey(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className="meta-text bg-card sm:max-w-sm"
+            />
+          )}
+        </Field>
+        <Field label={t("settings.turnstileSecret")}>
+          {(id) => (
+            <Input
+              id={id}
+              type="password"
+              value={turnstileSecret}
+              onChange={(event) => setTurnstileSecret(event.target.value)}
+              placeholder={saved.turnstileHasSecret ? t("settings.turnstileSecretSaved") : undefined}
+              autoComplete="new-password"
+              className="meta-text bg-card sm:max-w-sm"
+            />
+          )}
+        </Field>
         <details className="text-sm">
           <Summary>{t("settings.turnstileHowTitle")}</Summary>
           <ol className="grid list-decimal gap-1.5 pt-3 pb-1 pl-5 text-foreground-2">
@@ -409,17 +398,9 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
             <li>{t("settings.turnstileHow3")}</li>
           </ol>
         </details>
-      </div>
+      </SwitchGroup>
 
       <ErrorText>{error}</ErrorText>
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={!dirty || update.isPending}>
-          {t("common.save")}
-        </Button>
-        <span role="status" className="text-muted-foreground text-sm">
-          {savedNote && !dirty ? t("settings.anonSaved") : ""}
-        </span>
-      </div>
     </form>
   );
 }

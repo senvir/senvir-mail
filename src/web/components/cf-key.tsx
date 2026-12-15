@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CheckRow, ErrorText, Field, linkClass, textareaClass } from "@/components/form";
+import { Loading } from "@/components/page-pending";
 import { SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -180,11 +181,7 @@ export function KeyPasswordInput({ field, hint }: { field: KeyField; hint: strin
 export function KeyFields({ field }: { field: KeyField }) {
   const { t } = useTranslation();
   if (field.mode === "loading") {
-    return field.loadError ? (
-      <ErrorText>{t(fallbackErrorKey(field.loadError))}</ErrorText>
-    ) : (
-      <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-    );
+    return field.loadError ? <ErrorText>{t(fallbackErrorKey(field.loadError))}</ErrorText> : <Loading />;
   }
   if (field.mode === "ready") return <ErrorText>{field.error}</ErrorText>;
   if (field.mode === "password") {
@@ -244,6 +241,7 @@ export function CloudflareKeySettings() {
     <SettingsBlock
       id="cloudflare"
       title={t("cfkey.title")}
+      hint={key.data ? t(saved ? "cfkey.savedNote" : "cfkey.noneNote") : undefined}
       action={
         key.data ? (
           <Button type="button" size="sm" variant="outline" onClick={openSave}>
@@ -257,7 +255,7 @@ export function CloudflareKeySettings() {
         key.isError ? (
           <ErrorText>{t(fallbackErrorKey(key.error))}</ErrorText>
         ) : (
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+          <Loading />
         )
       ) : saved ? (
         <div className="grid gap-3 text-sm">
@@ -281,15 +279,11 @@ export function CloudflareKeySettings() {
             </Button>
           </div>
           <ErrorText>{error}</ErrorText>
-          <p className="text-muted-foreground text-xs">{t("cfkey.savedNote")}</p>
         </div>
       ) : (
-        <div className="grid gap-3">
-          <p className="rounded-md border bg-card px-3 py-6 text-center text-muted-foreground text-sm">
-            {t("cfkey.noneIntro")}
-          </p>
-          <p className="text-muted-foreground text-xs">{t("cfkey.noneNote")}</p>
-        </div>
+        <p className="rounded-md border bg-card px-3 py-6 text-center text-muted-foreground text-sm">
+          {t("cfkey.noneIntro")}
+        </p>
       )}
 
       <Dialog open={editor.open} onOpenChange={(open) => setEditor((current) => ({ ...current, open }))}>

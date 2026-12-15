@@ -474,9 +474,11 @@ export function useUpdateSettings() {
       if (trashDays !== undefined) simple.trashDays = trashDays;
       if (filesLimitGb !== undefined) simple.filesLimitGb = filesLimitGb;
       if (Object.keys(simple).length === 0 && !cleanup) return;
+      const previous = qc.getQueryData<ServerSettings>(keys.settings);
       qc.setQueryData<ServerSettings>(keys.settings, (current) =>
         current ? { ...current, ...simple, cleanup: { ...current.cleanup, ...cleanup } } : current,
       );
+      return { previous };
     },
     onSuccess: (saved, patch) => {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
@@ -485,7 +487,12 @@ export function useUpdateSettings() {
       // 附件存储的额度改了，用量那一栏要按新的数重算
       if (patch.filesLimitGb !== undefined) void qc.invalidateQueries({ queryKey: keys.storage });
     },
-    onError: () => qc.invalidateQueries({ queryKey: keys.settings }),
+    onError: (_error, _patch, context) => {
+      // 先退回改之前的样子：再取一遍也失败（比如断网）时，页面不会停在没存上的值上，设置页也还认得出"有改动没存"。
+      // 重新取不用等：断网时它要重试好几秒，等它的话"没存上"要过一会儿才显示
+      if (context?.previous) qc.setQueryData(keys.settings, context.previous);
+      void qc.invalidateQueries({ queryKey: keys.settings });
+    },
   });
 }
 

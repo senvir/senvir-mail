@@ -8,6 +8,7 @@ import { IconAction } from "@/components/icon-action";
 import { MailView } from "@/components/mail/mail-view";
 import { MailboxSettingsDialog } from "@/components/mailbox-dialogs";
 import { EmptyState } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { fallbackErrorKey } from "@/lib/api";
 import { splitAddress } from "@/lib/format";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
@@ -35,10 +36,10 @@ function MailboxPage() {
       <div className="flex flex-1 items-center justify-center p-6">
         {mailboxes.data ? (
           <EmptyState icon={MailX} title={t("mailbox.notFoundTitle")} body={t("mailbox.notFoundBody")} />
+        ) : mailboxes.isError ? (
+          <p className="text-muted-foreground text-sm">{t(fallbackErrorKey(mailboxes.error))}</p>
         ) : (
-          <p className="text-muted-foreground text-sm">
-            {mailboxes.isError ? t(fallbackErrorKey(mailboxes.error)) : t("common.loading")}
-          </p>
+          <Loading />
         )}
       </div>
     );

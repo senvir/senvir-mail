@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton, CopyIcon } from "@/components/copy";
 import { ErrorText, Field, linkClass } from "@/components/form";
+import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -100,7 +101,7 @@ function ApiKeyList() {
     >
       <div className="grid gap-3">
         {list.isPending ? (
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+          <Loading />
         ) : list.isError ? (
           <ErrorText>{t(fallbackErrorKey(list.error))}</ErrorText>
         ) : (
@@ -685,8 +686,7 @@ function ApiLimits() {
           unit={t("apiKeys.perMinuteUnit")}
           value={settings.data?.api.perMinute}
           range={API_PER_MINUTE}
-          pending={update.isPending}
-          onSave={(perMinute, done) => update.mutate({ api: { perMinute } }, done)}
+          onSave={(perMinute) => update.mutateAsync({ api: { perMinute } })}
         />
         <NumberSetting
           label={t("apiKeys.newAddressesPerHour")}
@@ -694,8 +694,7 @@ function ApiLimits() {
           unit={t("apiKeys.newAddressesUnit")}
           value={settings.data?.api.newAddressesPerHour}
           range={API_NEW_ADDRESSES_PER_HOUR}
-          pending={update.isPending}
-          onSave={(newAddressesPerHour, done) => update.mutate({ api: { newAddressesPerHour } }, done)}
+          onSave={(newAddressesPerHour) => update.mutateAsync({ api: { newAddressesPerHour } })}
         />
       </div>
     </SettingsBlock>

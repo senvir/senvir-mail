@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { ErrorText } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
+import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -83,14 +84,14 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
   const memoId = useId();
   const chosen = usable.find((domain) => domain.id === domainId) ?? usable[0];
 
-  if (domains.isPending) return <p className="text-muted-foreground text-sm">{t("common.loading")}</p>;
+  if (domains.isPending) return <Loading />;
   if (!chosen) {
     return (
       <>
         <DialogDescription>{t("nav.newMailboxNeedsDomain")}</DialogDescription>
         <DialogFooter>
           <Button asChild>
-            <Link to="/admin/settings" search={{ tab: "domains" }} onClick={onDone}>
+            <Link {...settingsLink("domains")} onClick={onDone}>
               {t("inbox.goSettings")}
             </Link>
           </Button>

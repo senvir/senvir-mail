@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, Outlet, useMatchRoute, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatchRoute, useRouter, useRouterState } from "@tanstack/react-router";
 import { Menu, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -66,8 +66,20 @@ function AdminLayout() {
 
   // 数据库写满时（新邮件在被拒收），后台每一页顶上都挂一条提醒；设置里"存储与清理"那一页自己有更详细的那条，就不重复了
   const matchRoute = useMatchRoute();
-  const onStorageTab = Boolean(matchRoute({ to: "/admin/settings", search: { tab: "storage" } }));
+  const onStorageTab = Boolean(matchRoute({ to: "/admin/settings/$tab", params: { tab: "storage" } }));
   const full = useCounts().data?.storage.level === "full" && !onStorageTab;
+
+  // 进了后台就在空闲时把后台各页的代码先下好：网速慢时点到哪一页都能立刻显示，不用干等下载。
+  // 下载失败不要紧，真点过去时路由会再下一次
+  const router = useRouter();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const route of Object.values(router.routesById)) {
+        if (route.id.startsWith("/admin")) router.loadRouteChunk(route)?.catch(() => {});
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [router]);
 
   // 抽屉开着的时候把窗口拉宽到电脑的宽度：抽屉自己收起来，不然页面会被它锁住
   useEffect(() => {
@@ -124,7 +136,7 @@ function AdminLayout() {
             >
               <TriangleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
               <span className="min-w-0 flex-1">{t("storage.fullBanner")}</span>
-              <Link to="/admin/settings" search={{ tab: "storage" }} className={linkClass}>
+              <Link to="/admin/settings/$tab" params={{ tab: "storage" }} className={linkClass}>
                 {t("storage.fullBannerLink")}
               </Link>
             </p>

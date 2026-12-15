@@ -3,10 +3,13 @@ import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Disclosure, linkClass, SwitchRow } from "@/components/form";
+import { Disclosure, ErrorText, linkClass, SwitchGroup, SwitchRow } from "@/components/form";
 import { LoadFailed } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
+import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
+import { fallbackErrorKey } from "@/lib/api";
 import { R2_URL } from "@/lib/cloudflare";
 import { formatSize } from "@/lib/format";
 import { type StorageInfo, useRunCleanup, useServerSettings, useStorage, useUpdateSettings } from "@/lib/queries";
@@ -50,11 +53,11 @@ export function StorageSettings() {
           {storage.isError ? (
             <LoadFailed text={t("storage.loadFailed")} onRetry={() => void storage.refetch()} />
           ) : (
-            <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+            <Loading />
           )}
         </SettingsBlock>
       )}
-      <SettingsBlock id="cleanup" title={t("settings.cleanup")}>
+      <SettingsBlock id="cleanup" title={t("settings.cleanup")} hint={t("settings.cleanupNote")}>
         <CleanupSettings />
         {storage.data?.devTools ? <RunCleanupNow /> : null}
       </SettingsBlock>
@@ -159,8 +162,7 @@ function FileStorage({ files }: { files: StorageInfo["files"] }) {
           unit={t("storage.filesLimitUnit")}
           value={settings.data?.filesLimitGb}
           range={FILES_LIMIT_GB}
-          pending={update.isPending}
-          onSave={(filesLimitGb, done) => update.mutate({ filesLimitGb }, done)}
+          onSave={(filesLimitGb) => update.mutateAsync({ filesLimitGb })}
         />
       </div>
     </SettingsBlock>
@@ -261,28 +263,43 @@ const RULE_ROWS = {
 } as const satisfies Record<CleanupRule, { label: string; hint: string | null }>;
 
 /**
- * 自动清理：一个总开关带四个子开关。
+ * 自动清理：一个总开关带四个子开关，子开关平时收着，点名字前面的箭头展开。
  * 总开关不单独存：只要有一项开着它就显示"开"；打开它 = 四项全开，关掉它 = 四项全关。单独拨一项不影响其他三项。
- * 回收站那一项的天数可以改，另外三项的天数是定死的。
+ * 回收站那一项的天数可以改，另外三项的天数是定死的。拨开关只是暂存，点右上角"保存"才生效。
  */
 function CleanupSettings() {
   const { t } = useTranslation();
   const settings = useServerSettings();
   const update = useUpdateSettings();
-  const cleanup = settings.data?.cleanup;
+  const saved = settings.data?.cleanup;
   const trashDays = settings.data?.trashDays;
+  const [draft, setDraft] = useState<Partial<Record<CleanupRule, boolean>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const cleanup = saved ? { ...saved, ...draft } : undefined;
+  const changed = saved ? CLEANUP_RULES.filter((rule) => draft[rule] !== undefined && draft[rule] !== saved[rule]) : [];
   const anyOn = cleanup ? CLEANUP_RULES.some((rule) => cleanup[rule]) : false;
 
+  useSettingsSave(changed.length > 0, async () => {
+    try {
+      await update.mutateAsync({ cleanup: Object.fromEntries(changed.map((rule) => [rule, draft[rule]])) });
+    } catch (cause) {
+      setError(t(fallbackErrorKey(cause)));
+      return false;
+    }
+    setError(null);
+    setDraft({});
+    return true;
+  });
+
   return (
-    <>
-      <SwitchRow
+    <div className="grid gap-3">
+      <SwitchGroup
         label={t("settings.cleanupMain")}
         hint={t("settings.cleanupMainHint")}
         checked={anyOn}
         disabled={!cleanup}
-        onCheckedChange={(on) => update.mutate({ cleanup: { trash: on, anon: on, unclaimed: on, longRead: on } })}
-      />
-      <div className="mt-4 grid gap-4 border-l pl-4">
+        onCheckedChange={(on) => setDraft({ trash: on, anon: on, unclaimed: on, longRead: on })}
+      >
         {CLEANUP_RULES.map((rule) => (
           <div key={rule} className="grid gap-3">
             <SwitchRow
@@ -294,7 +311,7 @@ function CleanupSettings() {
               hint={RULE_ROWS[rule].hint ? t(RULE_ROWS[rule].hint) : undefined}
               checked={cleanup?.[rule] ?? false}
               disabled={!cleanup}
-              onCheckedChange={(on) => update.mutate({ cleanup: { [rule]: on } })}
+              onCheckedChange={(on) => setDraft((current) => ({ ...current, [rule]: on }))}
             />
             {rule === "trash" ? (
               <NumberSetting
@@ -304,15 +321,14 @@ function CleanupSettings() {
                 unit={t("settings.trashDaysUnit")}
                 value={trashDays}
                 range={TRASH_DAYS}
-                pending={update.isPending}
-                onSave={(days, done) => update.mutate({ trashDays: days }, done)}
+                onSave={(days) => update.mutateAsync({ trashDays: days })}
               />
             ) : null}
           </div>
         ))}
-      </div>
-      <p className="mt-4 text-muted-foreground text-xs">{t("settings.cleanupNote")}</p>
-    </>
+      </SwitchGroup>
+      <ErrorText>{error}</ErrorText>
+    </div>
   );
 }
 

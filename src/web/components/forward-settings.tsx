@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { KeyFields, useKeyField } from "@/components/cf-key";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorText, Field } from "@/components/form";
+import { Loading } from "@/components/page-pending";
 import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +90,7 @@ export function ForwardTargetSettings() {
     >
       <div className="grid gap-3">
         {targets.isPending ? (
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+          <Loading />
         ) : targets.isError ? (
           <ErrorText>{t(fallbackErrorKey(targets.error))}</ErrorText>
         ) : (
