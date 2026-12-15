@@ -1,5 +1,5 @@
 import { Shuffle, TriangleAlert } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorText, Field, linkClass, Summary } from "@/components/form";
@@ -94,6 +94,11 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   const format = normalizeFormat(wordFormat);
   const problem = formatProblem(format);
   const combinations = formatCombinations(format);
+  // 每按一次键都会重新渲染，数字格式化器只在换语言时重建
+  const compactNumber = useMemo(
+    () => new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 }),
+    [i18n.language],
+  );
 
   /** 和已保存的比，只留下改过的那几项 */
   const changes = (): AnonSettingsPatch => {
@@ -299,12 +304,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
               <p className="text-foreground-2 text-xs">
                 {problem
                   ? t(`settings.wordFormatProblem.${problem}`)
-                  : t("settings.wordCombinations", {
-                      total: new Intl.NumberFormat(i18n.language, {
-                        notation: "compact",
-                        maximumFractionDigits: 1,
-                      }).format(combinations),
-                    })}
+                  : t("settings.wordCombinations", { total: compactNumber.format(combinations) })}
               </p>
               {!problem && combinations < WORD_COMBINATIONS_WARN ? (
                 <p className="flex items-start gap-1.5 text-foreground-2 text-xs">
