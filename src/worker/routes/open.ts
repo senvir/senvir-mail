@@ -1,19 +1,31 @@
-import { and, desc, eq, gte, isNotNull, isNull, or } from "drizzle-orm";
-import { Hono } from "hono";
+import { and, count, desc, eq, gte, isNotNull, isNull, min, or } from "drizzle-orm";
+import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 
-import { API_KEY_PREFIX, API_PER_MINUTE, LATEST_MINUTES } from "../../shared/rules";
+import {
+  API_KEY_PREFIX,
+  API_NEW_ADDRESSES_PER_HOUR,
+  API_PER_MINUTE,
+  LATEST_MINUTES,
+  LOCAL_PART,
+  MEMO_MAX,
+} from "../../shared/rules";
+import { getAnonConfig, insertAnonAddress, prefixProblem } from "../anon";
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, messages } from "../db/schema";
+import { anonDomains, defaultDomain } from "./anon";
 import { idParam, queryParams } from "./common";
 import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
 /** 设置里"每把密钥每分钟最多几次请求"存在这个键下 */
 export const API_PER_MINUTE_KEY = "api.perMinute";
+/** 设置里"每把密钥每小时最多新建几个地址"存在这个键下 */
+export const API_NEW_ADDRESSES_KEY = "api.newAddressesPerHour";
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 /** "最近使用"隔这么久才更新一次，免得每个请求都写一次数据库 */
 const TOUCH_INTERVAL_MS = 60_000;
@@ -121,6 +133,27 @@ const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
 });
 
 const notFound = { error: "not_found" as const };
+
+/** 新建地址的请求体，三项都可以不给 */
+const newAddressBody = z.object({
+  prefix: z.string().trim().toLowerCase().regex(LOCAL_PART).optional(),
+  memo: z.string().trim().max(MEMO_MAX).optional(),
+  domain: z.string().trim().toLowerCase().min(1).max(253).optional(),
+});
+
+/**
+ * 请求体一律当 JSON 读，不看 Content-Type：脚本用 curl -d 发的默认是表单类型，
+ * hono 的 JSON 校验器遇到这种直接当成空请求，前缀和备注就悄悄丢了。空的当成 {}，读不懂的返回 undefined
+ */
+async function readJson(c: Context<OpenEnv>): Promise<unknown> {
+  const text = await c.req.text();
+  if (text.trim() === "") return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
 
 /** 给脚本用的开放接口：只认密钥，不认后台登录 */
 export const openRoutes = new Hono<OpenEnv>()
@@ -235,4 +268,51 @@ export const openRoutes = new Hono<OpenEnv>()
       // 嵌在正文里的图片不算附件，和后台列表一致
       attachments: row.attachments.filter((a) => !a.inline).map((a) => ({ filename: a.filename, size: a.size })),
     });
+  })
+
+  /**
+   * 新建一个匿名地址（只有"读加新建"的密钥能用）。样式、默认域名都跟匿名页的设置走；
+   * 不过人机验证和按 IP 的次数限制，管着它的是"每把密钥每小时新建几个"。地址记在管理员名下，匿名池里看得到
+   */
+  .post("/addresses", async (c) => {
+    const key = c.var.apiKey;
+    if (key.permission !== "write") return c.json({ error: "read_only_key" as const }, 403);
+    const parsed = newAddressBody.safeParse(await readJson(c));
+    if (!parsed.success) return c.json({ error: "invalid_input" as const }, 400);
+    const input = parsed.data;
+
+    const db = c.var.db;
+    const [config, list, limit] = await Promise.all([
+      getAnonConfig(db),
+      anonDomains(db),
+      getSetting(db, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
+    ]);
+    const domain = input.domain === undefined ? defaultDomain(list, config) : list.find((d) => d.name === input.domain);
+    if (!domain) return c.json({ error: "domain_not_found" as const }, 404);
+    if (input.prefix !== undefined) {
+      const problem = await prefixProblem(db, input.prefix, domain.name);
+      if (problem) return c.json({ error: problem }, 409);
+    }
+
+    // shortcut: 先数再建，同一时刻的几个请求可能一起钻过去、略超上限；要严格就把计数和插入合成一条语句
+    const now = Date.now();
+    const recent = await db
+      .select({ count: count(), oldest: min(addresses.createdAt) })
+      .from(addresses)
+      .where(and(eq(addresses.createdByKey, key.id), gte(addresses.createdAt, new Date(now - HOUR_MS))))
+      .get();
+    if (recent && recent.count >= limit) {
+      // 最早那个满一小时就又能建了
+      const wait = Math.max(1, Math.ceil(((recent.oldest?.getTime() ?? now) + HOUR_MS - now) / 1000));
+      c.header("Retry-After", String(wait));
+      return c.json({ error: "new_address_limit" as const, retryAfter: wait }, 429);
+    }
+
+    const row = await insertAnonAddress(db, config, domain, input.prefix, {
+      ownerAdmin: true,
+      memo: input.memo ?? "",
+      createdByKey: key.id,
+    });
+    if (!row) return c.json({ error: "address_taken" as const }, 409);
+    return c.json({ id: row.id, address: row.address, memo: row.memo, createdAt: row.createdAt.toISOString() }, 201);
   });

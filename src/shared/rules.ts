@@ -183,3 +183,6 @@ export const API_PER_MINUTE = { min: 1, max: 600, fallback: 60 } as const;
 
 /** "取最新验证码"看最近几分钟的邮件：可传范围和默认值 */
 export const LATEST_MINUTES = { min: 1, max: 1440, fallback: 10 } as const;
+
+/** 开放 API 每把密钥每小时最多新建几个地址：可设范围和默认值 */
+export const API_NEW_ADDRESSES_PER_HOUR = { min: 1, max: 1000, fallback: 30 } as const;
