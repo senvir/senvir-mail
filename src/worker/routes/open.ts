@@ -7,7 +7,8 @@ import { API_KEY_PREFIX, API_PER_MINUTE, LATEST_MINUTES } from "../../shared/rul
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, messages } from "../db/schema";
-import { queryParams } from "./common";
+import { idParam, queryParams } from "./common";
+import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
 /** 设置里"每把密钥每分钟最多几次请求"存在这个键下 */
 export const API_PER_MINUTE_KEY = "api.perMinute";
@@ -81,22 +82,45 @@ const keyAuth = createMiddleware<OpenEnv>(async (c, next) => {
   await next();
 });
 
+/** 查地址时连带查出的两项：这个地址选没选进这把密钥的范围，是哪把密钥建的 */
+const scopeColumns = { allowed: apiKeyAddresses.keyId, createdByKey: addresses.createdByKey };
+const scopeJoin = (key: ApiKey) => and(eq(apiKeyAddresses.addressId, addresses.id), eq(apiKeyAddresses.keyId, key.id));
+
+/** 范围受限的密钥能碰的地址：选进范围的，加上它自己建的（"只限它自己新建的"就靠后一条） */
+const inScope = (key: ApiKey, row: { allowed: number | null; createdByKey: number | null }) =>
+  key.scope === "all" || row.allowed !== null || row.createdByKey === key.id;
+
 /**
  * 这把密钥能不能碰这个地址；能的话返回地址编号。
  * 范围受限的密钥查范围外的地址和查不存在的地址，结果一样（都是 "hidden"），不让人借此探出有哪些地址。
  */
 async function reachable(db: Db, key: ApiKey, address: string): Promise<number | "missing" | "hidden"> {
   const row = await db
-    .select({ id: addresses.id, allowed: apiKeyAddresses.keyId })
+    .select({ id: addresses.id, ...scopeColumns })
     .from(addresses)
-    .leftJoin(apiKeyAddresses, and(eq(apiKeyAddresses.addressId, addresses.id), eq(apiKeyAddresses.keyId, key.id)))
+    .leftJoin(apiKeyAddresses, scopeJoin(key))
     .where(eq(addresses.address, address))
     .get();
-  if (key.scope === "all") return row ? row.id : "missing";
-  return row?.allowed ? row.id : "hidden";
+  if (!row) return key.scope === "all" ? "missing" : "hidden";
+  return inScope(key, row) ? row.id : "hidden";
 }
 
 const addressParam = z.string().trim().toLowerCase().min(1).max(320);
+
+/** 列表里的一封邮件给脚本看的样子；时间用 ISO 字符串，和取验证码接口一样 */
+const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
+  id: item.id,
+  from: item.fromAddr,
+  fromName: item.fromName,
+  subject: item.subject,
+  preview: item.preview,
+  code: item.code,
+  link: item.link,
+  attachmentCount: item.attachmentCount,
+  receivedAt: new Date(item.receivedAt).toISOString(),
+});
+
+const notFound = { error: "not_found" as const };
 
 /** 给脚本用的开放接口：只认密钥，不认后台登录 */
 export const openRoutes = new Hono<OpenEnv>()
@@ -123,7 +147,7 @@ export const openRoutes = new Hono<OpenEnv>()
       const { address, minutes } = c.req.valid("query");
       const db = c.var.db;
       const target = await reachable(db, c.var.apiKey, address);
-      if (target === "hidden") return c.json({ error: "not_found" as const }, 404);
+      if (target === "hidden") return c.json(notFound, 404);
       if (target === "missing") return c.json({ found: false as const });
 
       const mail = await db
@@ -148,4 +172,67 @@ export const openRoutes = new Hono<OpenEnv>()
       if (!mail) return c.json({ found: false as const });
       return c.json({ found: true as const, ...mail, receivedAt: mail.receivedAt.toISOString() });
     },
-  );
+  )
+
+  /** 某个地址的邮件，新的在前，一页 50 封；还有下一页时用 nextBefore 接着翻。回收站里的不算 */
+  .get(
+    "/messages",
+    queryParams(z.object({ address: addressParam, before: z.string().regex(BEFORE_CURSOR).optional() })),
+    async (c) => {
+      const { address, before } = c.req.valid("query");
+      const db = c.var.db;
+      const target = await reachable(db, c.var.apiKey, address);
+      if (target === "hidden") return c.json(notFound, 404);
+      if (target === "missing") return c.json({ items: [], nextBefore: null });
+      const page = await listPage(
+        db,
+        and(eq(messages.addressId, target), isNull(messages.deletedAt), before ? beforeCursor(before) : undefined),
+      );
+      return c.json({ items: page.items.map(toOpenItem), nextBefore: page.nextBefore });
+    },
+  )
+
+  /**
+   * 读一封邮件：纯文本正文（库里存的那份，太长被截断时 truncated 为 true）和附件的文件名、大小。
+   * 按邮件所属的地址查范围，不能凭编号读到范围外的；回收站里的、不存在的、范围外的都回同一个 404。不改已读状态
+   */
+  .get("/messages/:id", async (c) => {
+    const id = idParam(c.req.param("id"));
+    if (id === null) return c.json(notFound, 404);
+    const key = c.var.apiKey;
+    const row = await c.var.db
+      .select({
+        id: messages.id,
+        to: messages.toAddr,
+        from: messages.fromAddr,
+        fromName: messages.fromName,
+        subject: messages.subject,
+        receivedAt: messages.receivedAt,
+        text: messages.textBody,
+        truncated: messages.truncated,
+        code: messages.code,
+        link: messages.link,
+        attachments: messages.attachments,
+        ...scopeColumns,
+      })
+      .from(messages)
+      .innerJoin(addresses, eq(addresses.id, messages.addressId))
+      .leftJoin(apiKeyAddresses, scopeJoin(key))
+      .where(and(eq(messages.id, id), isNull(messages.deletedAt)))
+      .get();
+    if (!row || !inScope(key, row)) return c.json(notFound, 404);
+    return c.json({
+      id: row.id,
+      to: row.to,
+      from: row.from,
+      fromName: row.fromName,
+      subject: row.subject,
+      receivedAt: row.receivedAt.toISOString(),
+      text: row.text,
+      truncated: row.truncated,
+      code: row.code,
+      link: row.link,
+      // 嵌在正文里的图片不算附件，和后台列表一致
+      attachments: row.attachments.filter((a) => !a.inline).map((a) => ({ filename: a.filename, size: a.size })),
+    });
+  });
