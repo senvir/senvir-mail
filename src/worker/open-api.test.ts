@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { handleEmail } from "./email";
 import {
+  addDomain,
   adminClient,
   type Client,
   clearData,
@@ -65,9 +66,6 @@ const newAddress = async (key: string, body: Record<string, unknown> = {}) => {
   expect(res.status).toBe(201);
   return (await res.json<{ address: string }>()).address;
 };
-
-/** 建一个只给匿名地址用的域名 */
-const seedAnonDomain = (admin: Client) => admin.send("POST", "/domains", { name: "anon.test", purpose: "anon" });
 
 const messageIdOf = async (subject: string) =>
   (await env.DB.prepare("SELECT id FROM messages WHERE subject = ?").bind(subject).first<{ id: number }>())?.id ?? 0;
@@ -289,7 +287,7 @@ describe("读邮件", () => {
 describe("脚本新建地址", () => {
   it("只读密钥不能建；curl -d 不带 JSON 类型时前缀和备注照样生效；新地址在匿名池里，备注能搜到", async () => {
     const admin = await adminClient();
-    await seedAnonDomain(admin);
+    await addDomain(admin, "anon.test", "anon");
     const { key: readKey } = await createKey(admin);
     const denied = await scriptPost(readKey, "{}");
     expect(denied.status).toBe(403);
@@ -310,6 +308,7 @@ describe("脚本新建地址", () => {
     expect(await errorOf(await scriptPost(key, JSON.stringify({ prefix: "admin" })))).toBe("prefix_reserved");
     expect(await errorOf(await scriptPost(key, JSON.stringify({ prefix: "signup-1" })))).toBe("address_taken");
     expect(await errorOf(await scriptPost(key, JSON.stringify({ domain: "other.test" })))).toBe("domain_not_found");
+    expect(await errorOf(await scriptPost(key, JSON.stringify({ domain: "not a domain" })))).toBe("invalid_input");
 
     type Pool = { items: { address: string; owner: string }[] };
     const pool = await (await admin.get(`/pool?q=${encodeURIComponent("注册测试")}`)).json<Pool>();
@@ -326,7 +325,7 @@ describe("脚本新建地址", () => {
 
   it("只限它自己新建的：能读自己建的地址，别的地址读不到；删掉密钥后地址还在", async () => {
     const admin = await adminClient();
-    await seedAnonDomain(admin);
+    await addDomain(admin, "anon.test", "anon");
     const { mailboxId } = await seedMailbox(admin);
     const { key, item } = await createKey(admin, { permission: "write", scope: "own" });
     const mine = await newAddress(key, { prefix: "mine" });
@@ -353,7 +352,7 @@ describe("脚本新建地址", () => {
 
   it("每小时新建数超过上限回 429，只算这把密钥自己建的", async () => {
     const admin = await adminClient();
-    await seedAnonDomain(admin);
+    await addDomain(admin, "anon.test", "anon");
     expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 0 } })).status).toBe(400);
     expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 2 } })).status).toBe(200);
     expect(await (await admin.get("/settings")).json()).toMatchObject({ api: { newAddressesPerHour: 2 } });

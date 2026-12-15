@@ -7,15 +7,15 @@ import {
   API_KEY_PREFIX,
   API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
+  DOMAIN_NAME,
   LATEST_MINUTES,
   LOCAL_PART,
   MEMO_MAX,
 } from "../../shared/rules";
-import { getAnonConfig, insertAnonAddress, prefixProblem } from "../anon";
+import { anonDomains, defaultDomain, getAnonConfig, insertAnonAddress, prefixProblem } from "../anon";
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, messages } from "../db/schema";
-import { anonDomains, defaultDomain } from "./anon";
 import { idParam, queryParams } from "./common";
 import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
@@ -90,6 +90,10 @@ const keyAuth = createMiddleware<OpenEnv>(async (c, next) => {
         ),
     );
   }
+  // 只读密钥只能查（GET）；以后加的会改东西的接口都自动拦在这里，不用每个接口各写一遍
+  if (c.req.method !== "GET" && row.permission !== "write") {
+    return c.json({ error: "read_only_key" as const }, 403);
+  }
   c.set("apiKey", row);
   await next();
 });
@@ -138,7 +142,7 @@ const notFound = { error: "not_found" as const };
 const newAddressBody = z.object({
   prefix: z.string().trim().toLowerCase().regex(LOCAL_PART).optional(),
   memo: z.string().trim().max(MEMO_MAX).optional(),
-  domain: z.string().trim().toLowerCase().min(1).max(253).optional(),
+  domain: z.string().trim().toLowerCase().regex(DOMAIN_NAME).optional(),
 });
 
 /**
@@ -276,7 +280,6 @@ export const openRoutes = new Hono<OpenEnv>()
    */
   .post("/addresses", async (c) => {
     const key = c.var.apiKey;
-    if (key.permission !== "write") return c.json({ error: "read_only_key" as const }, 403);
     const parsed = newAddressBody.safeParse(await readJson(c));
     if (!parsed.success) return c.json({ error: "invalid_input" as const }, 400);
     const input = parsed.data;
@@ -289,18 +292,18 @@ export const openRoutes = new Hono<OpenEnv>()
     ]);
     const domain = input.domain === undefined ? defaultDomain(list, config) : list.find((d) => d.name === input.domain);
     if (!domain) return c.json({ error: "domain_not_found" as const }, 404);
-    if (input.prefix !== undefined) {
-      const problem = await prefixProblem(db, input.prefix, domain.name);
-      if (problem) return c.json({ error: problem }, 409);
-    }
 
     // shortcut: 先数再建，同一时刻的几个请求可能一起钻过去、略超上限；要严格就把计数和插入合成一条语句
     const now = Date.now();
-    const recent = await db
-      .select({ count: count(), oldest: min(addresses.createdAt) })
-      .from(addresses)
-      .where(and(eq(addresses.createdByKey, key.id), gte(addresses.createdAt, new Date(now - HOUR_MS))))
-      .get();
+    const [problem, recent] = await Promise.all([
+      input.prefix === undefined ? null : prefixProblem(db, input.prefix, domain.name),
+      db
+        .select({ count: count(), oldest: min(addresses.createdAt) })
+        .from(addresses)
+        .where(and(eq(addresses.createdByKey, key.id), gte(addresses.createdAt, new Date(now - HOUR_MS))))
+        .get(),
+    ]);
+    if (problem) return c.json({ error: problem }, 409);
     if (recent && recent.count >= limit) {
       // 最早那个满一小时就又能建了
       const wait = Math.max(1, Math.ceil(((recent.oldest?.getTime() ?? now) + HOUR_MS - now) / 1000));

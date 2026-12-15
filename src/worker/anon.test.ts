@@ -6,6 +6,7 @@ import { MAX_LOGIN_FAILS } from "./auth";
 import { handleEmail } from "./email";
 import { REJECT_UNKNOWN } from "./mail/recipient";
 import {
+  addDomain,
   adminClient,
   type Client,
   clearData,
@@ -32,12 +33,6 @@ interface AnonAddress {
   address: string;
   scope: "account" | "device";
   unread: number;
-}
-
-/** 建一个域名，返回 id */
-async function addDomain(admin: Client, name: string, purpose: "long" | "anon" | "both") {
-  const res = await admin.send("POST", "/domains", { name, purpose });
-  return (await res.json<{ domain: { id: number } }>()).domain.id;
 }
 
 /** 一个输过口令的访客。keys 是这台设备带的钥匙，第一把是它自己的 */

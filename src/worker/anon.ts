@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 
 import { formatProblem, generateFromFormat } from "../shared/address-format";
 import { randomLocalPart, randomToken } from "../shared/random";
@@ -12,7 +12,7 @@ import {
 } from "../shared/rules";
 import { hmacHex, safeEqual, sha256Hex } from "./crypto";
 import { type Db, getOrCreateSetting, getSettings, IDS_PER_STATEMENT, setSettings } from "./db";
-import { addresses, anonRate, usedAddresses } from "./db/schema";
+import { addresses, anonRate, domains, usedAddresses } from "./db/schema";
 
 /** 匿名页的设置，都存在 settings 表里 */
 export interface AnonConfig {
@@ -136,6 +136,19 @@ export function keysFromHeader(header: string | undefined): string[] {
 export const hashKeys = (keys: readonly string[]) => Promise.all(keys.map((key) => sha256Hex(key)));
 
 // ---------- 生成地址 ----------
+
+/** 能用来生成匿名地址的域名 */
+export function anonDomains(db: Db) {
+  return db
+    .select({ id: domains.id, name: domains.name })
+    .from(domains)
+    .where(inArray(domains.purpose, ["anon", "both"]))
+    .orderBy(asc(domains.name));
+}
+
+/** 生成地址时没指定域名就用这个：管理员设的默认域名，没设或已经不能用了就取第一个 */
+export const defaultDomain = <T extends { id: number }>(list: T[], config: AnonConfig) =>
+  list.find((d) => d.id === config.defaultDomainId) ?? list[0];
 
 /** 这个地址能不能分配出去：taken = 现在有人在用；used = 以前用过（永不再分配） */
 export async function addressStatus(db: Db, address: string): Promise<"free" | "taken" | "used"> {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -8,6 +8,8 @@ import { LOCAL_PART, PASSPHRASE_MAX } from "../../shared/rules";
 import {
   ANON_COOKIE,
   type AnonConfig,
+  anonDomains,
+  defaultDomain,
   deleteAnonAddresses,
   getAnonConfig,
   hashKeys,
@@ -24,7 +26,7 @@ import {
 } from "../anon";
 import { PASSWORD_KEY, throttleKey } from "../auth";
 import { type Db, getSettings } from "../db";
-import { addresses, domains, messages } from "../db/schema";
+import { addresses, messages } from "../db/schema";
 import { attachmentResponse, rawResponse } from "../raw";
 import { SETUP_KEY } from "../setup";
 import {
@@ -117,19 +119,6 @@ async function ownMessage(db: Db, viewer: Viewer, rawId: string | undefined) {
     )
     .get();
 }
-
-/** 能用来生成匿名地址的域名 */
-export function anonDomains(db: Db) {
-  return db
-    .select({ id: domains.id, name: domains.name })
-    .from(domains)
-    .where(inArray(domains.purpose, ["anon", "both"]))
-    .orderBy(asc(domains.name));
-}
-
-/** 生成地址时没指定域名就用这个：管理员设的默认域名，没设或已经不能用了就取第一个 */
-export const defaultDomain = <T extends { id: number }>(list: T[], config: AnonConfig) =>
-  list.find((d) => d.id === config.defaultDomainId) ?? list[0];
 
 const addressColumns = {
   id: addresses.id,
