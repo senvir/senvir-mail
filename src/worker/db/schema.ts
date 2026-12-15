@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+import { API_KEY_PERMISSIONS, API_KEY_SCOPES } from "../../shared/rules";
 
 /** 全局设置（键值对，值是 JSON 字符串）：管理员密码的哈希、阅读设置等。 */
 export const settings = sqliteTable("settings", {
@@ -169,6 +171,36 @@ export const sessions = sqliteTable("sessions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+/** 开放 API 的密钥：给管理员自己的脚本用。库里只存完整密钥的 SHA-256，拿到数据库也冒充不了。 */
+export const apiKeys = sqliteTable("api_keys", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  /** 完整密钥的开头几位（smk_ 加 4 位），列表里用来辨认是哪一把 */
+  prefix: text("prefix").notNull(),
+  hash: text("hash").notNull().unique(),
+  permission: text("permission", { enum: API_KEY_PERMISSIONS }).notNull(),
+  scope: text("scope", { enum: API_KEY_SCOPES }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  /** 最近一次用它请求的时间（隔一分钟以上才更新一次）；从没用过是 null */
+  lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+});
+
+/** 范围不是"全部地址"的密钥能碰哪些地址。密钥或地址删了，这里跟着删 */
+export const apiKeyAddresses = sqliteTable(
+  "api_key_addresses",
+  {
+    keyId: integer("key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    addressId: integer("address_id")
+      .notNull()
+      .references(() => addresses.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.keyId, t.addressId] }), index("api_key_addresses_address_idx").on(t.addressId)],
+);
 
 /** 登录失败的计数（按 IP），用来限制连续输错密码。 */
 export const loginThrottle = sqliteTable("login_throttle", {

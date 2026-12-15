@@ -7,6 +7,8 @@ import { app } from "../api";
 export async function clearData(): Promise<void> {
   await env.DB.batch(
     [
+      "api_key_addresses",
+      "api_keys",
       "messages",
       "addresses",
       "forward_targets",
