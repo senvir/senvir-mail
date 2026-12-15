@@ -166,6 +166,25 @@ describe("生成匿名地址", () => {
     expect((await keyless.send("POST", "/anon/addresses", {})).status).toBe(400);
   });
 
+  it("易记单词样式：按管理员拼的格式生成；格式不对存不进去；手动填前缀和切回随机都照旧", async () => {
+    const v = await visitor("198.51.100.37", key("a"));
+
+    const res = await admin.send("PATCH", "/settings", { anon: { style: "words", wordFormat: " {WORD}.{word} " } });
+    expect((await res.json<{ anon: unknown }>()).anon).toMatchObject({ style: "words", wordFormat: "{word}.{word}" });
+    expect((await generate(v)).address).toMatch(/^[a-z]{4,7}\.[a-z]{4,7}@example\.com$/);
+    expect((await generate(v, { localPart: "shop" })).address).toBe("shop@example.com");
+
+    for (const wordFormat of ["abc", "{word}..{num}"]) {
+      expect(await errorOf(await admin.send("PATCH", "/settings", { anon: { wordFormat } }))).toBe("invalid_input");
+    }
+    expect((await (await admin.get("/settings")).json<{ anon: unknown }>()).anon).toMatchObject({
+      wordFormat: "{word}.{word}",
+    });
+
+    await admin.send("PATCH", "/settings", { anon: { style: "random" } });
+    expect((await generate(v)).address).toMatch(/^[a-hj-km-np-z2-9]{8}@example\.com$/);
+  });
+
   it("删除后地址永不再用：来信退回，谁也不能再生成它", async () => {
     const v = await visitor("198.51.100.32", key("a"));
     const mine = await generate(v, { localPart: "once" });

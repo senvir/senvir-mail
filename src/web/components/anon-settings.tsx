@@ -1,7 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { Shuffle, TriangleAlert } from "lucide-react";
+import { type FormEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorText, Field, linkClass, Summary } from "@/components/form";
+import { IconAction } from "@/components/icon-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,9 +19,39 @@ import {
   useServerSettings,
   useUpdateSettings,
 } from "@/lib/queries";
-import { ANON_HOURLY_LIMIT, ANON_PREFIX_LENGTH, PASSPHRASE_MAX } from "../../shared/rules";
+import { formatCombinations, formatProblem, generateFromFormat, normalizeFormat } from "../../shared/address-format";
+import { randomLocalPart } from "../../shared/random";
+import {
+  ANON_HOURLY_LIMIT,
+  ANON_PREFIX_LENGTH,
+  ANON_STYLES,
+  PASSPHRASE_MAX,
+  WORD_COMBINATIONS_WARN,
+  WORD_FORMAT_MAX,
+  WORD_FORMATS,
+} from "../../shared/rules";
 
-/** 设置里的"匿名页"分区：口令、默认域名、随机前缀长度、每小时上限、人机验证。改完要点保存才生效。 */
+/** 内置格式的按钮上显示的样子 */
+const PRESET_EXAMPLES: Record<(typeof WORD_FORMATS)[number], string> = {
+  "{word}-{word}-{num}{num}": "amber-falcon-07",
+  "{word}{word}{num}{num}": "amberfalcon07",
+  "{word}.{word}": "amber.falcon",
+  "{word}-{num}{num}{num}{num}": "amber-0731",
+};
+
+/** 两种样式各拼两个示例，和匿名页真正生成地址用的是同一套代码。单词格式写得不对就没有单词示例 */
+function makeSamples(wordFormat: string, prefixLength: string) {
+  const format = normalizeFormat(wordFormat);
+  const length = readNumber(prefixLength, ANON_PREFIX_LENGTH) ?? ANON_PREFIX_LENGTH.fallback;
+  // 去重：格式组合很少时两个示例可能一样，那就只显示一个
+  const two = (make: () => string) => [...new Set([make(), make()])];
+  return {
+    random: two(() => randomLocalPart(length)),
+    words: formatProblem(format) === null ? two(() => generateFromFormat(format)) : [],
+  };
+}
+
+/** 设置里的"匿名页"分区：口令、默认域名、地址样式（随机字符或易记单词）、每小时上限、人机验证。改完要点保存才生效。 */
 export function AnonSettingsSection() {
   const { t } = useTranslation();
   const settings = useServerSettings();
@@ -39,11 +71,14 @@ export function AnonSettingsSection() {
 }
 
 function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Domain[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const update = useUpdateSettings();
   const [passphrase, setPassphrase] = useState(saved.passphrase);
   const [defaultDomainId, setDefaultDomainId] = useState(saved.defaultDomainId);
+  const [style, setStyle] = useState(saved.style);
+  const [wordFormat, setWordFormat] = useState(saved.wordFormat);
   const [prefixLength, setPrefixLength] = useState(String(saved.prefixLength));
+  const [samples, setSamples] = useState(() => makeSamples(saved.wordFormat, String(saved.prefixLength)));
   const [hourlyLimit, setHourlyLimit] = useState(String(saved.hourlyLimit));
   const [turnstileEnabled, setTurnstileEnabled] = useState(saved.turnstileEnabled);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState(saved.turnstileSiteKey);
@@ -54,14 +89,30 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
 
   // 默认域名要是已经不能用于匿名了（用途被改掉了），就当成"自动"
   const usable = (id: number | null) => (domains.some((domain) => domain.id === id) ? id : null);
+  // 示例带上默认域名，就是访客会拿到的完整地址
+  const sampleDomain = (domains.find((domain) => domain.id === usable(defaultDomainId)) ?? domains[0])?.name;
+  const format = normalizeFormat(wordFormat);
+  const problem = formatProblem(format);
+  const combinations = formatCombinations(format);
+  // 每按一次键都会重新渲染，数字格式化器只在换语言时重建
+  const compactNumber = useMemo(
+    () => new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 }),
+    [i18n.language],
+  );
 
   /** 和已保存的比，只留下改过的那几项 */
   const changes = (): AnonSettingsPatch => {
     const patch: AnonSettingsPatch = {};
     if (passphrase.trim() !== saved.passphrase) patch.passphrase = passphrase.trim();
     if (usable(defaultDomainId) !== usable(saved.defaultDomainId)) patch.defaultDomainId = usable(defaultDomainId);
-    const length = readNumber(prefixLength, ANON_PREFIX_LENGTH);
-    if (length !== saved.prefixLength) patch.prefixLength = length ?? Number.NaN;
+    if (style !== saved.style) patch.style = style;
+    // 只交当前样式那一项：另一项藏起来了，改了一半也不该拦着保存
+    if (style === "random") {
+      const length = readNumber(prefixLength, ANON_PREFIX_LENGTH);
+      if (length !== saved.prefixLength) patch.prefixLength = length ?? Number.NaN;
+    } else if (format !== saved.wordFormat) {
+      patch.wordFormat = format;
+    }
     const limit = readNumber(hourlyLimit, ANON_HOURLY_LIMIT);
     if (limit !== saved.hourlyLimit) patch.hourlyLimit = limit ?? Number.NaN;
     if (turnstileEnabled !== saved.turnstileEnabled) patch.turnstileEnabled = turnstileEnabled;
@@ -74,12 +125,21 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
     setSavedNote(false);
     setError(null);
   };
+  /** 换单词格式（点内置格式或在框里改），示例跟着重新拼 */
+  const pickFormat = (next: string) => {
+    setWordFormat(next);
+    setSamples(makeSamples(next, prefixLength));
+    edit();
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const patch = changes();
     if (Number.isNaN(patch.prefixLength)) {
       return setError(t("settings.numberRange", { label: t("settings.prefixLength"), ...ANON_PREFIX_LENGTH }));
+    }
+    if (patch.wordFormat !== undefined && problem) {
+      return setError(t(`settings.wordFormatProblem.${problem}`));
     }
     if (Number.isNaN(patch.hourlyLimit)) {
       return setError(t("settings.numberRange", { label: t("settings.hourlyLimit"), ...ANON_HOURLY_LIMIT }));
@@ -96,7 +156,10 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
           // 以服务器存下的为准（它会去掉首尾空格）
           setPassphrase(anon.passphrase);
           setDefaultDomainId(anon.defaultDomainId);
+          setStyle(anon.style);
+          setWordFormat(anon.wordFormat);
           setPrefixLength(String(anon.prefixLength));
+          setSamples(makeSamples(anon.wordFormat, String(anon.prefixLength)));
           setHourlyLimit(String(anon.hourlyLimit));
           setTurnstileEnabled(anon.turnstileEnabled);
           setTurnstileSiteKey(anon.turnstileSiteKey);
@@ -162,7 +225,99 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         }
       </Field>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <fieldset className="grid gap-2">
+        <legend className="mb-1.5 font-medium text-sm">{t("settings.addressStyle")}</legend>
+        <div className="flex w-fit gap-0.5 rounded-md bg-muted p-0.5">
+          {ANON_STYLES.map((option) => (
+            <label key={option} className="cursor-pointer">
+              <input
+                type="radio"
+                name="anon-style"
+                checked={style === option}
+                onChange={() => setStyle(option)}
+                className="peer sr-only"
+              />
+              <span className="flex h-7 items-center rounded-sm px-2.5 text-[13px] text-foreground-2 peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50">
+                {t(`settings.style.${option}`)}
+              </span>
+            </label>
+          ))}
+        </div>
+        {/* 示例只有这一处，跟着选中的样式变 */}
+        <div className="flex items-center gap-3 rounded-md border bg-card py-1 pr-1 pl-3 sm:max-w-sm">
+          <span className="shrink-0 self-start pt-1 text-muted-foreground text-xs leading-5">
+            {t("settings.samples")}
+          </span>
+          <span className="meta-text grid min-w-0 flex-1 wrap-break-word py-1 text-[13px] text-foreground-2 leading-5">
+            {samples[style].length > 0
+              ? samples[style].map((sample) => (
+                  // 放不下时从 @ 前面换行，不把单词拦腰截断
+                  <span key={sample}>
+                    {sample}
+                    <wbr />
+                    {sampleDomain ? `@${sampleDomain}` : null}
+                  </span>
+                ))
+              : "—"}
+          </span>
+          <IconAction
+            icon={Shuffle}
+            label={t("settings.shuffleSamples")}
+            onClick={() => setSamples(makeSamples(wordFormat, prefixLength))}
+          />
+        </div>
+      </fieldset>
+
+      {style === "words" ? (
+        <Field label={t("settings.wordFormat")}>
+          {(id) => (
+            <div className="grid gap-2">
+              {/* biome-ignore lint/a11y/useSemanticElements: 这是一排快捷按钮，点一下把格式填进下面的框，不是表单分组 */}
+              <div
+                role="group"
+                aria-label={t("settings.wordPresets")}
+                className="flex w-fit flex-wrap gap-0.5 rounded-md bg-muted p-0.5"
+              >
+                {WORD_FORMATS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={format === preset}
+                    onClick={() => pickFormat(preset)}
+                    className="meta-text h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+                  >
+                    {PRESET_EXAMPLES[preset]}
+                  </button>
+                ))}
+              </div>
+              <Input
+                id={id}
+                value={wordFormat}
+                onChange={(event) => pickFormat(event.target.value)}
+                maxLength={WORD_FORMAT_MAX}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="meta-text bg-card sm:max-w-sm"
+              />
+              <p className="text-muted-foreground text-xs">{t("settings.wordFormatHint")}</p>
+              <p className="text-foreground-2 text-xs">
+                {problem
+                  ? t(`settings.wordFormatProblem.${problem}`)
+                  : t("settings.wordCombinations", { total: compactNumber.format(combinations) })}
+              </p>
+              {!problem && combinations < WORD_COMBINATIONS_WARN ? (
+                <p className="flex items-start gap-1.5 text-foreground-2 text-xs">
+                  <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  {t("settings.wordFewCombinations")}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </Field>
+      ) : null}
+
+      {style === "random" ? (
         <Field label={t("settings.prefixLength")}>
           {(id) => (
             <Input
@@ -172,26 +327,30 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
               min={ANON_PREFIX_LENGTH.min}
               max={ANON_PREFIX_LENGTH.max}
               value={prefixLength}
-              onChange={(event) => setPrefixLength(event.target.value)}
+              onChange={(event) => {
+                setPrefixLength(event.target.value);
+                setSamples(makeSamples(wordFormat, event.target.value));
+              }}
               className="meta-text w-28 bg-card"
             />
           )}
         </Field>
-        <Field label={t("settings.hourlyLimit")} hint={t("settings.hourlyLimitHint")}>
-          {(id) => (
-            <Input
-              id={id}
-              type="number"
-              inputMode="numeric"
-              min={ANON_HOURLY_LIMIT.min}
-              max={ANON_HOURLY_LIMIT.max}
-              value={hourlyLimit}
-              onChange={(event) => setHourlyLimit(event.target.value)}
-              className="meta-text w-28 bg-card"
-            />
-          )}
-        </Field>
-      </div>
+      ) : null}
+
+      <Field label={t("settings.hourlyLimit")} hint={t("settings.hourlyLimitHint")}>
+        {(id) => (
+          <Input
+            id={id}
+            type="number"
+            inputMode="numeric"
+            min={ANON_HOURLY_LIMIT.min}
+            max={ANON_HOURLY_LIMIT.max}
+            value={hourlyLimit}
+            onChange={(event) => setHourlyLimit(event.target.value)}
+            className="meta-text w-28 bg-card"
+          />
+        )}
+      </Field>
 
       <div className="grid gap-4 rounded-md border bg-card p-4">
         <div className="flex items-start gap-4">

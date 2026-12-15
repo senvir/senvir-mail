@@ -4,6 +4,7 @@ import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 
+import { generateFromFormat } from "../../shared/address-format";
 import { randomLocalPart } from "../../shared/random";
 import { LOCAL_PART, PASSPHRASE_MAX, RESERVED_LOCAL_PARTS } from "../../shared/rules";
 import {
@@ -151,7 +152,7 @@ function toAddress(row: { id: number; address: string; ownerAdmin: boolean; crea
 
 /** 一个人名下最多列出这么多个地址 */
 const ADDRESS_LIST_MAX = 200;
-/** 随机前缀撞上已有地址时最多重试几次（8 位前缀有八千多亿种，基本撞不上） */
+/** 随机生成的前缀撞上已有地址时最多重试几次（8 位随机字符有八千多亿种；单词格式种数少的，设置页会提醒容易重名） */
 const RANDOM_TRIES = 5;
 
 export const anonRoutes = new Hono<AnonEnv>()
@@ -272,7 +273,8 @@ export const anonRoutes = new Hono<AnonEnv>()
         row = await create(input.localPart);
       } else {
         for (let attempt = 0; attempt < RANDOM_TRIES && !row; attempt++) {
-          const localPart = randomLocalPart(config.prefixLength);
+          const localPart =
+            config.style === "words" ? generateFromFormat(config.wordFormat) : randomLocalPart(config.prefixLength);
           if (RESERVED_LOCAL_PARTS.has(localPart)) continue;
           if ((await addressStatus(db, `${localPart}@${domain.name}`)) !== "free") continue;
           row = await create(localPart);

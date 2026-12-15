@@ -137,15 +137,15 @@ function GeneralSettings() {
   return (
     <>
       <SettingsBlock title={t("settings.ui")} hint={t("settings.uiHint")}>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-5">
           <div className="grid content-start gap-1.5">
             <span className="font-medium text-sm">{t("prefs.language")}</span>
-            <LanguageSelect label={t("prefs.language")} className="h-9 text-sm" />
+            <LanguageSelect label={t("prefs.language")} className="h-9 text-sm sm:max-w-sm" />
             <p className="text-muted-foreground text-xs">{t("settings.languageHint")}</p>
           </div>
           <div className="grid content-start gap-1.5">
             <span className="font-medium text-sm">{t("prefs.appearance")}</span>
-            <ThemeSelect label={t("prefs.appearance")} className="h-9 text-sm" />
+            <ThemeSelect label={t("prefs.appearance")} className="h-9 text-sm sm:max-w-sm" />
             <p className="text-muted-foreground text-xs">{t("settings.appearanceHint")}</p>
           </div>
         </div>
