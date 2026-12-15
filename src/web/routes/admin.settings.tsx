@@ -3,6 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AnonSettingsSection } from "@/components/anon-settings";
+import { OpenApiSettings } from "@/components/api-keys";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
 import { linkClass, SwitchRow } from "@/components/form";
@@ -50,6 +51,7 @@ function SettingsPage() {
     ),
     storage: <StorageSettings />,
     account: <SecuritySettings />,
+    api: <OpenApiSettings />,
     general: <GeneralSettings />,
   };
 
