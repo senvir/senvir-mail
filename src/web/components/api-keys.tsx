@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton, CopyIcon } from "@/components/copy";
-import { ErrorText, Field } from "@/components/form";
+import { ErrorText, Field, linkClass } from "@/components/form";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +43,7 @@ import {
   API_KEY_NAME_MAX,
   API_KEY_PERMISSIONS,
   API_KEY_SCOPES,
+  API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
   type ApiKeyPermission,
   type ApiKeyScope,
@@ -535,25 +536,102 @@ function RegenerateForm({
   );
 }
 
-/** 「怎么用」：一段能直接复制的请求示例（带本站地址），和返回的样子 */
+/** 「怎么用」里能切换的几个接口 */
+const ENDPOINTS = ["latest", "messages", "message", "create"] as const;
+type Endpoint = (typeof ENDPOINTS)[number];
+
+const SAMPLE_MAIL = {
+  from: "no-reply@service.example",
+  fromName: "Service",
+  subject: "Your login code",
+};
+const SAMPLE_TIME = "2026-12-15T09:21:07.000Z";
+
+/** 一个接口的请求示例（带本站地址）和返回的样子 */
+function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
+  const curl = `curl -H "Authorization: Bearer smk_…"`;
+  const url = (path: string) => `"${location.origin}/api/open${path}"`;
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+  switch (endpoint) {
+    case "latest":
+      return {
+        request: `${curl} \\\n  ${url(`/latest?address=hello@${domain}&minutes=10`)}`,
+        response: json({ found: true, code: "483920", link: null, ...SAMPLE_MAIL, receivedAt: SAMPLE_TIME }),
+      };
+    case "messages":
+      return {
+        request: `${curl} \\\n  ${url(`/messages?address=hello@${domain}`)}`,
+        response: json({
+          items: [
+            {
+              id: 128,
+              ...SAMPLE_MAIL,
+              preview: "Your code is 483920. It expires in 10 minutes.",
+              code: "483920",
+              link: null,
+              attachmentCount: 0,
+              receivedAt: SAMPLE_TIME,
+            },
+          ],
+          nextBefore: null,
+        }),
+      };
+    case "message":
+      return {
+        request: `${curl} \\\n  ${url("/messages/128")}`,
+        response: json({
+          id: 128,
+          to: `hello@${domain}`,
+          ...SAMPLE_MAIL,
+          receivedAt: SAMPLE_TIME,
+          text: "Your code is 483920. It expires in 10 minutes.",
+          truncated: false,
+          code: "483920",
+          link: null,
+          attachments: [],
+        }),
+      };
+    case "create":
+      return {
+        request: `${curl} \\\n  -d '{"memo": "signup test"}' \\\n  ${url("/addresses")}`,
+        response: json({ id: 57, address: `sunny-maple@${anonDomain}`, memo: "signup test", createdAt: SAMPLE_TIME }),
+      };
+  }
+}
+
+/** 「怎么用」：选一个接口，看能直接复制的请求示例和返回的样子 */
 function HowToUse() {
-  const { t } = useTranslation();
-  const domain = useDomains().data?.[0]?.name ?? "example.com";
-  const request = `curl -H "Authorization: Bearer smk_…" \\\n  "${location.origin}/api/open/latest?address=hello@${domain}&minutes=10"`;
-  const response = `{
-  "found": true,
-  "code": "483920",
-  "link": null,
-  "from": "no-reply@service.example",
-  "subject": "Your login code",
-  "receivedAt": "2026-12-15T09:21:07.000Z"
-}`;
+  const { t, i18n } = useTranslation();
+  const [endpoint, setEndpoint] = useState<Endpoint>("latest");
+  const domains = useDomains().data ?? [];
+  const domain = domains[0]?.name ?? "example.com";
+  const anonDomain = domains.find((d) => d.purpose !== "long")?.name ?? domain;
+  const { request, response } = apiExample(endpoint, domain, anonDomain);
+  const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";
 
   return (
     <SettingsBlock title={t("apiKeys.howTitle")} hint={t("apiKeys.howHint")}>
       {/* grid-cols-1（列宽从 0 起算）：不让一整行不换行的示例把列撑得比屏幕还宽，长的那行在框里横向滚动 */}
       <div className="grid grid-cols-1 gap-4">
+        {/* biome-ignore lint/a11y/useSemanticElements: 一排切换示例的按钮，不是表单分组 */}
+        <div
+          role="group"
+          aria-label={t("apiKeys.endpointsLabel")}
+          className="flex w-fit flex-wrap gap-0.5 rounded-md bg-muted p-0.5"
+        >
+          {ENDPOINTS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={endpoint === item}
+              onClick={() => setEndpoint(item)}
+              className="h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+            >
+              {t(`apiKeys.endpoints.${item}`)}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-1 gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <p className="font-medium text-sm">{t("apiKeys.requestLabel")}</p>
@@ -565,8 +643,11 @@ function HowToUse() {
           <p className="font-medium text-sm">{t("apiKeys.responseLabel")}</p>
           <pre className={block}>{response}</pre>
         </div>
-        <p className="text-muted-foreground text-xs">{t("apiKeys.howNotes")}</p>
+        <p className="text-muted-foreground text-xs">{t(`apiKeys.notes.${endpoint}`)}</p>
         <p className="text-muted-foreground text-xs">{t("apiKeys.accessNote")}</p>
+        <a href={docs} target="_blank" rel="noreferrer" className={cn(linkClass, "w-fit text-xs")}>
+          {t("apiKeys.docsLink")}
+        </a>
       </div>
     </SettingsBlock>
   );
@@ -586,6 +667,15 @@ function ApiLimits() {
         range={API_PER_MINUTE}
         pending={update.isPending}
         onSave={(perMinute, done) => update.mutate({ api: { perMinute } }, done)}
+      />
+      <NumberSetting
+        label={t("apiKeys.newAddressesPerHour")}
+        hint={t("apiKeys.newAddressesPerHourHint")}
+        unit={t("apiKeys.newAddressesUnit")}
+        value={settings.data?.api.newAddressesPerHour}
+        range={API_NEW_ADDRESSES_PER_HOUR}
+        pending={update.isPending}
+        onSave={(newAddressesPerHour, done) => update.mutate({ api: { newAddressesPerHour } }, done)}
       />
     </SettingsBlock>
   );
