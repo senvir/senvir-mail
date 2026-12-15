@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { Check, Loader2, Minus, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -326,10 +327,7 @@ function Trouble({ children }: { children: ReactNode }) {
 }
 
 /** 没成功的原因，用人话说 */
-function failureText(
-  t: ReturnType<typeof useTranslation>["t"],
-  state: { stage: Stage; reason: string; detail: string },
-) {
+function failureText(t: TFunction, state: { stage: Stage; reason: string; detail: string }) {
   switch (state.reason) {
     case "forbidden":
       return t(state.stage === "catch_all" ? "zones.reasonForbiddenRules" : "zones.reasonForbidden");
