@@ -26,7 +26,10 @@ const pieces = (format: string) => format.split(/(\{[^{}]*\})/).filter((piece) =
  */
 export type FormatProblem = "empty" | "noPlaceholder" | "badBrace" | "badChar" | "tooLong" | "badEdge" | "doubleDot";
 
-/** 查一个格式能不能用：没问题返回 null。调用前先 trim 并转成小写 */
+/** 管理员填的格式先去掉首尾空格、转成小写；查、存、拼地址用的都是这样处理过的值 */
+export const normalizeFormat = (format: string) => format.trim().toLowerCase();
+
+/** 查一个格式能不能用：没问题返回 null。传进来的要先过一遍 normalizeFormat */
 export function formatProblem(format: string): FormatProblem | null {
   if (format === "") return "empty";
   if (format.length > WORD_FORMAT_MAX) return "tooLong";

@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { formatProblem } from "../../shared/address-format";
+import { formatProblem, normalizeFormat } from "../../shared/address-format";
 import {
   ANON_HOURLY_LIMIT,
   ANON_PREFIX_LENGTH,
@@ -32,8 +32,7 @@ const anonPatch = z.object({
   style: z.enum(ANON_STYLES).optional(),
   wordFormat: z
     .string()
-    .trim()
-    .toLowerCase()
+    .transform(normalizeFormat)
     .refine((format) => formatProblem(format) === null)
     .optional(),
   hourlyLimit: z.number().int().min(ANON_HOURLY_LIMIT.min).max(ANON_HOURLY_LIMIT.max).optional(),

@@ -19,7 +19,7 @@ import {
   useServerSettings,
   useUpdateSettings,
 } from "@/lib/queries";
-import { formatCombinations, formatProblem, generateFromFormat } from "../../shared/address-format";
+import { formatCombinations, formatProblem, generateFromFormat, normalizeFormat } from "../../shared/address-format";
 import { randomLocalPart } from "../../shared/random";
 import {
   ANON_HOURLY_LIMIT,
@@ -41,7 +41,7 @@ const PRESET_EXAMPLES: Record<(typeof WORD_FORMATS)[number], string> = {
 
 /** 两种样式各拼两个示例，和匿名页真正生成地址用的是同一套代码。单词格式写得不对就没有单词示例 */
 function makeSamples(wordFormat: string, prefixLength: string) {
-  const format = wordFormat.trim().toLowerCase();
+  const format = normalizeFormat(wordFormat);
   const length = readNumber(prefixLength, ANON_PREFIX_LENGTH) ?? ANON_PREFIX_LENGTH.fallback;
   // 去重：格式组合很少时两个示例可能一样，那就只显示一个
   const two = (make: () => string) => [...new Set([make(), make()])];
@@ -91,7 +91,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   const usable = (id: number | null) => (domains.some((domain) => domain.id === id) ? id : null);
   // 示例带上默认域名，就是访客会拿到的完整地址
   const sampleDomain = (domains.find((domain) => domain.id === usable(defaultDomainId)) ?? domains[0])?.name;
-  const format = wordFormat.trim().toLowerCase();
+  const format = normalizeFormat(wordFormat);
   const problem = formatProblem(format);
   const combinations = formatCombinations(format);
 
