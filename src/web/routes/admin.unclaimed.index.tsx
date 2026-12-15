@@ -8,11 +8,13 @@ import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
 import { EmptyState, LoadFailed, PageHeader, SearchField } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { ClaimDialog, DeleteUnclaimedDialog, type UnclaimedTarget } from "@/components/unclaimed-dialogs";
 import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import { type UnclaimedGroup, useDomains, useUnclaimedList } from "@/lib/queries";
+import { settingsLink } from "@/lib/settings-tabs";
 
 export const Route = createFileRoute("/admin/unclaimed/")({
   component: UnclaimedPage,
@@ -60,7 +62,7 @@ function UnclaimedPage() {
       </div>
 
       {list.isPending ? (
-        <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
+        <Loading />
       ) : list.isError ? (
         <LoadFailed text={t("unclaimed.loadFailed")} onRetry={() => void list.refetch()} />
       ) : groups.length === 0 ? (
@@ -75,9 +77,7 @@ function UnclaimedPage() {
             >
               {collecting || !domains.data ? null : (
                 <Button asChild variant="outline">
-                  <Link to="/admin/settings" search={{ tab: "domains" }}>
-                    {t("unclaimed.goSettings")}
-                  </Link>
+                  <Link {...settingsLink("domains")}>{t("unclaimed.goSettings")}</Link>
                 </Button>
               )}
             </EmptyState>

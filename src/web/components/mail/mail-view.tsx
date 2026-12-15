@@ -9,6 +9,7 @@ import { LiveDot } from "@/components/live-dot";
 import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { isDesktop, useDebounced } from "@/lib/hooks";
 import {
@@ -232,7 +233,7 @@ export function MailView({
         </div>
 
         {list.isPending ? (
-          <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
+          <Loading />
         ) : list.isError ? (
           <LoadFailed text={t("inbox.loadFailed")} onRetry={() => void list.refetch()} />
         ) : items.length === 0 ? (

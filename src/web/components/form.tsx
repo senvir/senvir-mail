@@ -1,7 +1,9 @@
-import { ChevronRight } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { ChevronRight, Info } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 /** 多行输入框（粘贴 Cloudflare 密钥用），和单行输入框一个样子 */
@@ -12,18 +14,49 @@ export const textareaClass =
 export const linkClass =
   "rounded-sm text-left text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
 
-/** 表单的出错提示；没有错误时什么都不显示 */
+/** 表单的出错提示；没有错误时什么都不显示。data-form-error 让设置页保存失败时能找到它、滚过去 */
 export function ErrorText({ children }: { children: string | null }) {
   return children ? (
-    <p role="alert" className="text-destructive text-sm">
+    <p role="alert" data-form-error="" className="text-destructive text-sm">
       {children}
     </p>
   ) : null;
 }
 
-/** 一行开关：左边是名字和一句说明，右边是开关。sub 是排在总开关下面的子项，名字不加粗 */
+/**
+ * 名字旁边的 ⓘ：说明平时收着，鼠标移上去、键盘停上去或者手指点一下才出来，页面上不再一行行铺满小字。
+ * 手机没有悬停，所以点一下也要能打开（Radix 默认点一下是关）；点别处收起。
+ */
+export function InfoTip({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        type="button"
+        aria-label={t("common.moreInfo")}
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen(true);
+        }}
+        className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <Info className="size-3.5" aria-hidden="true" />
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4} className="max-w-72 text-pretty">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * 一行开关：左边是名字（说明收在旁边的 ⓘ 里），右边是开关。sub 是排在总开关下面的子项，名字不加粗。
+ * heading 用来换掉左边的名字文字（SwitchGroup 放它的展开按钮）；开关读屏时念的仍是 label
+ */
 export function SwitchRow({
   label,
+  heading,
   hint,
   checked,
   disabled,
@@ -31,6 +64,7 @@ export function SwitchRow({
   onCheckedChange,
 }: {
   label: string;
+  heading?: ReactNode;
   hint?: string;
   checked: boolean;
   disabled?: boolean;
@@ -38,30 +72,89 @@ export function SwitchRow({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-start gap-4">
-      <div className="min-w-0 flex-1">
-        <p className={cn("text-sm", !sub && "font-medium")}>{label}</p>
-        {hint ? <p className="mt-1 text-muted-foreground text-xs">{hint}</p> : null}
+    <div className="flex items-center gap-4">
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        {heading ?? <p className={cn("text-sm", !sub && "font-medium")}>{label}</p>}
+        {hint ? <InfoTip text={hint} /> : null}
       </div>
-      <Switch
-        label={label}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onCheckedChange}
-        className="mt-0.5"
-      />
+      <Switch label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
   );
 }
 
-/** 一个表单项：上面是名字，中间是输入框（children 拿到要挂在输入框上的 id），下面可以有一行说明 */
+/**
+ * 带子项的开关（自动清理、人机验证）：右边是总开关，名字前面的箭头点开才看到下面的子项，平时收着。
+ * open 给了就由外面控制展开（比如出错时自动展开让人看到）。
+ */
+export function SwitchGroup({
+  label,
+  hint,
+  checked,
+  disabled,
+  onCheckedChange,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [ownOpen, setOwnOpen] = useState(false);
+  const expanded = open ?? ownOpen;
+  const setExpanded = onOpenChange ?? setOwnOpen;
+  return (
+    <div>
+      <SwitchRow
+        label={label}
+        hint={hint}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        heading={
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={id}
+            title={expanded ? t("common.collapse") : t("common.expand")}
+            onClick={() => setExpanded(!expanded)}
+            className="-ml-1 flex min-w-0 items-center gap-1 rounded-sm pr-1 pl-0.5 text-left font-medium text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                expanded && "rotate-90",
+              )}
+            />
+            {label}
+          </button>
+        }
+      />
+      <div id={id} hidden={!expanded} className="mt-4 ml-1.5 grid gap-4 border-l pl-4">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** 一个表单项：上面是名字（tip 是名字旁边 ⓘ 里的说明），中间是输入框（children 拿到要挂在输入框上的 id），下面可以有一行随输入变化的提示 */
 export function Field({
   label,
+  tip,
   hint,
   className,
   children,
 }: {
   label: string;
+  tip?: string;
   hint?: ReactNode;
   className?: string;
   children: (id: string) => ReactNode;
@@ -69,9 +162,12 @@ export function Field({
   const id = useId();
   return (
     <div className={cn("grid content-start gap-1.5", className)}>
-      <label htmlFor={id} className="font-medium text-sm">
-        {label}
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className="font-medium text-sm">
+          {label}
+        </label>
+        {tip ? <InfoTip text={tip} /> : null}
+      </div>
       {children(id)}
       {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
     </div>

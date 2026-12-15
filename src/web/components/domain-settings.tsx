@@ -6,16 +6,23 @@ import { KeyFields, useKeyField } from "@/components/cf-key";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
 import { ErrorText, linkClass } from "@/components/form";
+import { Loading } from "@/components/page-pending";
 import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
+import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
-import { type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
+import { type DomainPurpose, type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-/** 设置里的"域名"一块：一张表列出已有域名（改用途、改没建过的地址怎么处理、移除），右上角的按钮弹窗添加。 */
+type DomainDraft = { purpose?: DomainPurpose; unknownPolicy?: UnknownPolicy };
+
+/**
+ * 设置里的"域名"一块：一张表列出已有域名（改用途、改没建过的地址怎么处理、移除），右上角的按钮弹窗添加。
+ * 用途和没建过的地址怎么处理先暂存，点设置页右上角"保存"才生效；移除、添加在弹窗里确认，当场生效。
+ */
 export function DomainSettings() {
   const { t } = useTranslation();
   const domains = useDomains();
@@ -25,8 +32,38 @@ export function DomainSettings() {
   const [listError, setListError] = useState<string | null>(null);
   // 要移除的域名先确认一次。关窗时只把 open 改成 false：关窗动画里标题上的域名还要在
   const [removing, setRemoving] = useState<{ id: number; name: string; open: boolean } | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, DomainDraft>>({});
 
   const generic = (cause: unknown) => t(fallbackErrorKey(cause));
+  const editDraft = (id: number, patch: DomainDraft) => {
+    setListError(null);
+    setDrafts((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
+  };
+
+  // 跟存着的不一样的才算改动（改了又改回去就不算）
+  const changes = (domains.data ?? []).flatMap((domain) => {
+    const draft = drafts[domain.id];
+    const patch: DomainDraft = {};
+    if (draft?.purpose !== undefined && draft.purpose !== domain.purpose) patch.purpose = draft.purpose;
+    if (draft?.unknownPolicy !== undefined && draft.unknownPolicy !== domain.unknownPolicy) {
+      patch.unknownPolicy = draft.unknownPolicy;
+    }
+    return Object.keys(patch).length > 0 ? [{ id: domain.id, ...patch }] : [];
+  });
+
+  useSettingsSave(changes.length > 0, async () => {
+    setListError(null);
+    for (const change of changes) {
+      try {
+        await update.mutateAsync(change);
+      } catch (cause) {
+        setListError(generic(cause));
+        return false;
+      }
+      setDrafts(({ [change.id]: _, ...rest }) => rest);
+    }
+    return true;
+  });
 
   const confirmRemove = () => {
     if (!removing) return;
@@ -57,7 +94,7 @@ export function DomainSettings() {
     >
       <div className="grid gap-3">
         {domains.isPending ? (
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+          <Loading />
         ) : domains.isError ? (
           <ErrorText>{generic(domains.error)}</ErrorText>
         ) : (
@@ -81,80 +118,71 @@ export function DomainSettings() {
               </thead>
               <tbody className={settingsTable.body}>
                 {domains.data.length === 0 ? <EmptyRow columns={4}>{t("settings.noDomains")}</EmptyRow> : null}
-                {domains.data.map((domain) => (
-                  <tr key={domain.id} className={settingsTable.row}>
-                    {/* 表格里：这一列吃掉剩下的宽度，太长的域名在列里截断；窄排里：自己占一整行 */}
-                    <td
-                      title={domain.name}
-                      className={cn(
-                        settingsTable.td,
-                        "meta-text @max-lg:basis-full truncate text-sm @lg:w-full @lg:max-w-0",
-                      )}
-                    >
-                      {domain.name}
-                    </td>
-                    <td className={settingsTable.td}>
-                      <PurposeSelect
-                        value={domain.purpose}
-                        label={t("settings.purposeOf", { domain: domain.name })}
-                        onChange={(next) => {
-                          setListError(null);
-                          update.mutate(
-                            { id: domain.id, purpose: next },
-                            { onError: (cause) => setListError(generic(cause)) },
-                          );
-                        }}
-                        className="h-8 w-32 md:text-[13px]"
-                      />
-                    </td>
-                    <td className={cn(settingsTable.td, "@max-lg:flex @max-lg:min-w-0 @max-lg:items-center gap-2")}>
-                      <span className={cn(settingsTable.narrowOnly, "shrink-0 text-muted-foreground text-xs")}>
-                        {t("settings.unknown")}
-                      </span>
-                      {domain.purpose === "anon" ? (
-                        <span className="block text-muted-foreground text-xs @lg:w-36">
-                          {t("settings.unknownAnonOnly")}
-                        </span>
-                      ) : (
-                        <Select
-                          value={domain.unknownPolicy}
-                          onValueChange={(next) => {
-                            setListError(null);
-                            update.mutate(
-                              { id: domain.id, unknownPolicy: next as UnknownPolicy },
-                              { onError: (cause) => setListError(generic(cause)) },
-                            );
-                          }}
-                        >
-                          <SelectTrigger
-                            aria-label={t("settings.unknownOf", { domain: domain.name })}
-                            title={t("settings.unknownOf", { domain: domain.name })}
-                            className="h-8 w-36 md:text-[13px]"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="reject">{t("settings.unknownReject")}</SelectItem>
-                            <SelectItem value="unclaimed">{t("settings.unknownCollect")}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      )}
-                    </td>
-                    <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t("settings.removeDomainLabel", { domain: domain.name })}
-                        disabled={remove.isPending}
-                        onClick={() => setRemoving({ id: domain.id, name: domain.name, open: true })}
-                        className="text-muted-foreground"
+                {domains.data.map((saved) => {
+                  const domain = { ...saved, ...drafts[saved.id] };
+                  return (
+                    <tr key={domain.id} className={settingsTable.row}>
+                      {/* 表格里：这一列吃掉剩下的宽度，太长的域名在列里截断；窄排里：自己占一整行 */}
+                      <td
+                        title={domain.name}
+                        className={cn(
+                          settingsTable.td,
+                          "meta-text @max-lg:basis-full truncate text-sm @lg:w-full @lg:max-w-0",
+                        )}
                       >
-                        {t("settings.removeDomain")}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                        {domain.name}
+                      </td>
+                      <td className={settingsTable.td}>
+                        <PurposeSelect
+                          value={domain.purpose}
+                          label={t("settings.purposeOf", { domain: domain.name })}
+                          onChange={(purpose) => editDraft(domain.id, { purpose })}
+                          className="h-8 w-32 md:text-[13px]"
+                        />
+                      </td>
+                      <td className={cn(settingsTable.td, "@max-lg:flex @max-lg:min-w-0 @max-lg:items-center gap-2")}>
+                        <span className={cn(settingsTable.narrowOnly, "shrink-0 text-muted-foreground text-xs")}>
+                          {t("settings.unknown")}
+                        </span>
+                        {domain.purpose === "anon" ? (
+                          <span className="block text-muted-foreground text-xs @lg:w-36">
+                            {t("settings.unknownAnonOnly")}
+                          </span>
+                        ) : (
+                          <Select
+                            value={domain.unknownPolicy}
+                            onValueChange={(next) => editDraft(domain.id, { unknownPolicy: next as UnknownPolicy })}
+                          >
+                            <SelectTrigger
+                              aria-label={t("settings.unknownOf", { domain: domain.name })}
+                              title={t("settings.unknownOf", { domain: domain.name })}
+                              className="h-8 w-36 md:text-[13px]"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="reject">{t("settings.unknownReject")}</SelectItem>
+                              <SelectItem value="unclaimed">{t("settings.unknownCollect")}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </td>
+                      <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={t("settings.removeDomainLabel", { domain: domain.name })}
+                          disabled={remove.isPending}
+                          onClick={() => setRemoving({ id: domain.id, name: domain.name, open: true })}
+                          className="text-muted-foreground"
+                        >
+                          {t("settings.removeDomain")}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

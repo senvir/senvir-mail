@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { type MailScope, useDomains, useMailboxes } from "@/lib/queries";
+import { settingsLink } from "@/lib/settings-tabs";
 
 export const Route = createFileRoute("/admin/")({
   validateSearch: validateMailSearch,
@@ -34,9 +35,7 @@ function InboxPage() {
     domains.data?.length === 0 ? (
       <EmptyState icon={Globe} title={t("inbox.noDomainsTitle")} body={t("inbox.noDomainsBody")}>
         <Button asChild size="sm">
-          <Link to="/admin/settings" search={{ tab: "domains" }}>
-            {t("inbox.goSettings")}
-          </Link>
+          <Link {...settingsLink("domains")}>{t("inbox.goSettings")}</Link>
         </Button>
       </EmptyState>
     ) : mailboxes.data?.length === 0 ? (

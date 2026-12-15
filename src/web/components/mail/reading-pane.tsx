@@ -20,6 +20,7 @@ import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
 import { RawActions } from "@/components/mail/raw-actions";
+import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
@@ -170,9 +171,7 @@ export function ReadingPane({
       ) : detail.isError ? (
         <MailLoadError error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
-          {t("common.loading")}
-        </div>
+        <Loading className="flex-1" />
       )}
 
       <ConfirmDialog

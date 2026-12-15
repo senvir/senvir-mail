@@ -7,6 +7,7 @@ import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { LiveDot } from "@/components/live-dot";
 import { EmptyState, LoadFailed, PageHeader, SearchField } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { DeletePoolDialog, type PoolTarget, PromoteDialog } from "@/components/pool-dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,7 +101,7 @@ function PoolPage() {
       </div>
 
       {list.isPending ? (
-        <p className="p-6 text-center text-muted-foreground text-sm">{t("common.loading")}</p>
+        <Loading />
       ) : list.isError ? (
         <LoadFailed text={t("pool.loadFailed")} onRetry={() => void list.refetch()} />
       ) : items.length === 0 ? (

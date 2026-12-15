@@ -16,6 +16,9 @@ export const en: Messages = {
     refresh: "Refresh",
     failed: "That didn't work. Try again.",
     network: "Can't reach the server. Check your connection and try again.",
+    moreInfo: "More info",
+    expand: "Expand",
+    collapse: "Collapse",
     gap: " ",
   },
   auth: {
@@ -433,7 +436,13 @@ export const en: Messages = {
     turnstileHow2: "Use any name. For Hostname, enter this site's domain, {{host}}. For the mode, choose Managed.",
     turnstileHow3:
       "After creating it you get a Site Key and a Secret Key. Paste them into the two boxes above, turn the switch on, and save.",
-    anonSaved: "Saved",
+    unsaved: "Unsaved",
+    saved: "Saved",
+    saveFailed: "Some changes weren't saved. The reason is shown under that item.",
+    unsavedTitle: "You have unsaved changes",
+    unsavedBody:
+      "If you leave now, the changes on this page are lost. To keep them, cancel and click Save at the top right.",
+    unsavedDiscard: "Leave without saving",
     manualTitle: "How to point a domain's mail at this app",
     manualIntro: "Do this once per domain, in the Cloudflare dashboard:",
     manualStep1:

@@ -41,10 +41,11 @@ const queryClient: QueryClient = new QueryClient({
 const router = createRouter({
   routeTree,
   context: { queryClient },
-  // 网速慢时点了就切过去：目标页 150ms 内还没准备好，就先在那一页的位置上显示"加载中"，不停在原来的页面上。
-  // 等待画面自己会晚一点才出字，所以不用再强留它多久
+  // 点了就切过去：目标页的代码还没下载好时，在那一页的位置上转圈，不停在原来的页面上。
+  // 不能设成 0：那样同一页换参数（设置换页签、换邮箱）也会先闪一下转圈再放回页面，页面里的副作用会重跑一遍。
+  // 转圈自己会晚一点才淡出来，所以不用再强留它多久。后台各页的代码登录后会在空闲时先下好（见 admin.tsx）
   defaultPendingComponent: PagePending,
-  defaultPendingMs: 150,
+  defaultPendingMs: 100,
   defaultPendingMinMs: 0,
   // 鼠标停到链接上（手机上是手指按下）就先把那一页下载好，真点下去时多半已经好了
   defaultPreload: "intent",

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { encode } from "uqr";
 
 import { Disclosure, ErrorText, Field } from "@/components/form";
+import { Loading } from "@/components/page-pending";
 import { SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,7 +108,7 @@ export function TotpEnrollFields({
         </Button>
       </div>
     ) : (
-      <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+      <Loading />
     );
   }
   return (

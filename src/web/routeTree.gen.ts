@@ -12,11 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminTrashRouteImport } from './routes/admin.trash'
 import { Route as AdminMailboxMailboxIdRouteImport } from './routes/admin.mailbox.$mailboxId'
 import { Route as AdminPoolIndexRouteImport } from './routes/admin.pool.index'
 import { Route as AdminPoolAddressIdRouteImport } from './routes/admin.pool.$addressId'
+import { Route as AdminSettingsIndexRouteImport } from './routes/admin.settings.index'
+import { Route as AdminSettingsTabRouteImport } from './routes/admin.settings.$tab'
 import { Route as AdminUnclaimedIndexRouteImport } from './routes/admin.unclaimed.index'
 import { Route as AdminUnclaimedAddressIdRouteImport } from './routes/admin.unclaimed.$addressId'
 
@@ -33,11 +34,6 @@ const AdminRoute = AdminRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminSettingsRoute = AdminSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminTrashRoute = AdminTrashRouteImport.update({
@@ -60,6 +56,16 @@ const AdminPoolAddressIdRoute = AdminPoolAddressIdRouteImport.update({
   path: '/pool/$addressId',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminSettingsIndexRoute = AdminSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSettingsTabRoute = AdminSettingsTabRouteImport.update({
+  id: '/settings/$tab',
+  path: '/settings/$tab',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminUnclaimedIndexRoute = AdminUnclaimedIndexRouteImport.update({
   id: '/unclaimed/',
   path: '/unclaimed/',
@@ -74,37 +80,40 @@ const AdminUnclaimedAddressIdRoute = AdminUnclaimedAddressIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
-  '/admin/settings': typeof AdminSettingsRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
+  '/admin/settings/$tab': typeof AdminSettingsTabRoute
   '/admin/unclaimed/$addressId': typeof AdminUnclaimedAddressIdRoute
   '/admin/pool/': typeof AdminPoolIndexRoute
+  '/admin/settings/': typeof AdminSettingsIndexRoute
   '/admin/unclaimed/': typeof AdminUnclaimedIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin/settings': typeof AdminSettingsRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin': typeof AdminIndexRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
+  '/admin/settings/$tab': typeof AdminSettingsTabRoute
   '/admin/unclaimed/$addressId': typeof AdminUnclaimedAddressIdRoute
   '/admin/pool': typeof AdminPoolIndexRoute
+  '/admin/settings': typeof AdminSettingsIndexRoute
   '/admin/unclaimed': typeof AdminUnclaimedIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
-  '/admin/settings': typeof AdminSettingsRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
+  '/admin/settings/$tab': typeof AdminSettingsTabRoute
   '/admin/unclaimed/$addressId': typeof AdminUnclaimedAddressIdRoute
   '/admin/pool/': typeof AdminPoolIndexRoute
+  '/admin/settings/': typeof AdminSettingsIndexRoute
   '/admin/unclaimed/': typeof AdminUnclaimedIndexRoute
 }
 export interface FileRouteTypes {
@@ -112,36 +121,39 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
-    | '/admin/settings'
     | '/admin/trash'
     | '/admin/'
     | '/admin/mailbox/$mailboxId'
     | '/admin/pool/$addressId'
+    | '/admin/settings/$tab'
     | '/admin/unclaimed/$addressId'
     | '/admin/pool/'
+    | '/admin/settings/'
     | '/admin/unclaimed/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/admin/settings'
     | '/admin/trash'
     | '/admin'
     | '/admin/mailbox/$mailboxId'
     | '/admin/pool/$addressId'
+    | '/admin/settings/$tab'
     | '/admin/unclaimed/$addressId'
     | '/admin/pool'
+    | '/admin/settings'
     | '/admin/unclaimed'
   id:
     | '__root__'
     | '/'
     | '/admin'
-    | '/admin/settings'
     | '/admin/trash'
     | '/admin/'
     | '/admin/mailbox/$mailboxId'
     | '/admin/pool/$addressId'
+    | '/admin/settings/$tab'
     | '/admin/unclaimed/$addressId'
     | '/admin/pool/'
+    | '/admin/settings/'
     | '/admin/unclaimed/'
   fileRoutesById: FileRoutesById
 }
@@ -173,13 +185,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/admin/settings': {
-      id: '/admin/settings'
-      path: '/settings'
-      fullPath: '/admin/settings'
-      preLoaderRoute: typeof AdminSettingsRouteImport
-      parentRoute: typeof AdminRoute
-    }
     '/admin/trash': {
       id: '/admin/trash'
       path: '/trash'
@@ -208,6 +213,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminPoolAddressIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/settings/': {
+      id: '/admin/settings/'
+      path: '/settings'
+      fullPath: '/admin/settings/'
+      preLoaderRoute: typeof AdminSettingsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/settings/$tab': {
+      id: '/admin/settings/$tab'
+      path: '/settings/$tab'
+      fullPath: '/admin/settings/$tab'
+      preLoaderRoute: typeof AdminSettingsTabRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/unclaimed/': {
       id: '/admin/unclaimed/'
       path: '/unclaimed'
@@ -226,24 +245,26 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
-  AdminSettingsRoute: typeof AdminSettingsRoute
   AdminTrashRoute: typeof AdminTrashRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminMailboxMailboxIdRoute: typeof AdminMailboxMailboxIdRoute
   AdminPoolAddressIdRoute: typeof AdminPoolAddressIdRoute
+  AdminSettingsTabRoute: typeof AdminSettingsTabRoute
   AdminUnclaimedAddressIdRoute: typeof AdminUnclaimedAddressIdRoute
   AdminPoolIndexRoute: typeof AdminPoolIndexRoute
+  AdminSettingsIndexRoute: typeof AdminSettingsIndexRoute
   AdminUnclaimedIndexRoute: typeof AdminUnclaimedIndexRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
-  AdminSettingsRoute: AdminSettingsRoute,
   AdminTrashRoute: AdminTrashRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminMailboxMailboxIdRoute: AdminMailboxMailboxIdRoute,
   AdminPoolAddressIdRoute: AdminPoolAddressIdRoute,
+  AdminSettingsTabRoute: AdminSettingsTabRoute,
   AdminUnclaimedAddressIdRoute: AdminUnclaimedAddressIdRoute,
   AdminPoolIndexRoute: AdminPoolIndexRoute,
+  AdminSettingsIndexRoute: AdminSettingsIndexRoute,
   AdminUnclaimedIndexRoute: AdminUnclaimedIndexRoute,
 }
 

@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Disclosure, ErrorText, Field, linkClass } from "@/components/form";
 import { LoadFailed } from "@/components/page";
+import { Loading } from "@/components/page-pending";
 import { SettingsBlock } from "@/components/settings-parts";
+import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WORKER_SETTINGS_URL } from "@/lib/cloudflare";
@@ -77,11 +79,7 @@ export function UpdateBlock() {
   if (!info) {
     return (
       <SettingsBlock id="update" title={t("update.title")}>
-        {query.isError ? (
-          <LoadFailed text={t("common.failed")} onRetry={() => void query.refetch()} />
-        ) : (
-          <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
-        )}
+        {query.isError ? <LoadFailed text={t("common.failed")} onRetry={() => void query.refetch()} /> : <Loading />}
       </SettingsBlock>
     );
   }
@@ -229,6 +227,19 @@ function HookMethod() {
 
   const fail = (cause: unknown) => setError(updateErrorText(t, cause));
 
+  // 由设置页右上角的"保存"一起存
+  const saveAll = useSettingsSave(url.trim() !== "", async () => {
+    try {
+      await save.mutateAsync(url.trim());
+    } catch (cause) {
+      fail(cause);
+      return false;
+    }
+    setUrl("");
+    setError(null);
+    return true;
+  });
+
   return (
     <>
       <p className="text-foreground-2">{t("update.hookBody")}</p>
@@ -272,13 +283,7 @@ function HookMethod() {
             className="grid gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              save.mutate(url.trim(), {
-                onSuccess: () => {
-                  setUrl("");
-                  setError(null);
-                },
-                onError: fail,
-              });
+              void saveAll();
             }}
           >
             <Field label={t("update.hookUrl")}>
@@ -294,11 +299,6 @@ function HookMethod() {
                 />
               )}
             </Field>
-            <div>
-              <Button type="submit" size="sm" disabled={!url.trim() || save.isPending}>
-                {t("common.save")}
-              </Button>
-            </div>
           </form>
           <p className="text-muted-foreground text-xs">{t("update.hookNote")}</p>
         </>
