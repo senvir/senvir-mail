@@ -793,7 +793,7 @@ export const en: Messages = {
   },
   apiKeys: {
     title: "Open API keys",
-    hint: "For your own scripts: they can fetch the latest code or link without signing in.",
+    hint: "For your own scripts: they can fetch codes or links, read mail, or create anonymous addresses without signing in.",
     create: "Create key",
     empty: "No keys yet.",
     colName: "Name",
@@ -844,19 +844,38 @@ export const en: Messages = {
     deleteTitle: "Delete “{{name}}”?",
     deleteBody: "This key stops working right away and scripts using it get a 401. This can't be undone.",
     howTitle: "How to use",
-    howHint:
-      "Put the key in the request header to get the latest code or link an address received in the last few minutes.",
+    howHint: "Put the key in the request header. Pick an endpoint to see an example request and response.",
+    endpointsLabel: "Endpoints",
+    endpoints: {
+      latest: "Latest code",
+      messages: "List mail",
+      message: "Read one",
+      create: "New address",
+    },
     requestLabel: "Request",
     responseLabel: "Response",
     copyRequest: "Copy the example request",
-    howNotes:
-      'minutes is optional: it defaults to 10 and can be up to 1440. If no mail with a code or link arrived in that time, you get {"found": false}. Times are when the server received the mail.',
+    notes: {
+      latest:
+        'minutes is optional: it defaults to 10 and can be up to 1440. If no mail with a code or link arrived in that time, you get {"found": false}. Times are when the server received the mail.',
+      messages:
+        "Newest first, 50 per page. When nextBefore isn't null there is another page: pass it as the before parameter. Mail in the trash isn't listed.",
+      message:
+        "The id comes from the mail list. text is the plain-text body; truncated is true when it was cut short. Attachments come with their file name and size only.",
+      create:
+        "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, following the anonymous address settings, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
+    },
     accessNote:
       "If the site is behind Cloudflare Access, add a Bypass rule for /api/open/, or scripts will be blocked.",
+    docsLink: "Full reference: parameters and error codes for every endpoint",
     limitsTitle: "Limits",
     perMinute: "Requests per key per minute",
     perMinuteUnit: "requests",
     perMinuteHint: "Beyond this the API returns 429; try again shortly. Each key is counted on its own.",
+    newAddressesPerHour: "New addresses per key per hour",
+    newAddressesUnit: "addresses",
+    newAddressesPerHourHint:
+      "Beyond this the API returns 429; try again once the oldest new address is an hour old. Each key is counted on its own.",
   },
   security: {
     totp: "Two-step verification",

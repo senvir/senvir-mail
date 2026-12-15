@@ -464,7 +464,7 @@ export function useUpdateSettings() {
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;
-      api?: { perMinute?: number };
+      api?: { perMinute?: number; newAddressesPerHour?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像匿名页那样）不会被顺手先改到页面上

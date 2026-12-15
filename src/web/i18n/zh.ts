@@ -740,7 +740,7 @@ export const zh = {
   },
   apiKeys: {
     title: "开放 API 密钥",
-    hint: "给你自己的脚本用，让它不用登录就能取最新的验证码或链接。",
+    hint: "给你自己的脚本用，让它不用登录就能取验证码或链接、读邮件，或者新建匿名地址。",
     create: "创建密钥",
     empty: "还没有密钥。",
     colName: "名称",
@@ -790,17 +790,35 @@ export const zh = {
     deleteTitle: "删除“{{name}}”？",
     deleteBody: "这把密钥会立刻失效，用它的脚本会收到 401。删除后不能恢复。",
     howTitle: "怎么用",
-    howHint: "把密钥放进请求头，就能取某个地址最近几分钟里最新的验证码或链接。",
+    howHint: "把密钥放进请求头就能调用。选一个接口，看请求示例和返回的样子。",
+    endpointsLabel: "接口",
+    endpoints: {
+      latest: "取验证码",
+      messages: "列邮件",
+      message: "读一封",
+      create: "新建地址",
+    },
     requestLabel: "请求",
     responseLabel: "返回",
     copyRequest: "复制请求示例",
-    howNotes:
-      'minutes 可以不填，默认看最近 10 分钟，最多 1440。这段时间里没有带验证码或链接的邮件时，返回 {"found": false}。按服务器收到邮件的时间算。',
+    notes: {
+      latest:
+        'minutes 可以不填，默认看最近 10 分钟，最多 1440。这段时间里没有带验证码或链接的邮件时，返回 {"found": false}。按服务器收到邮件的时间算。',
+      messages:
+        "新的在前，一页 50 封。nextBefore 不是 null 时还有下一页，把它填进 before 参数接着翻。回收站里的邮件不算。",
+      message: "id 来自列邮件的返回。text 是纯文本正文，太长被截断时 truncated 为 true；附件只给文件名和大小。",
+      create:
+        "要“读 + 新建匿名地址”权限的密钥。都可以不填：prefix 前缀（不填按匿名地址设置随机生成）、domain 域名（不填用默认的匿名域名）、memo 备注。新地址在匿名地址池里能看到。",
+    },
     accessNote: "站点放在 Cloudflare Access 后面时，要给 /api/open/ 加一条放行（Bypass）规则，不然脚本会被挡在外面。",
+    docsLink: "完整说明：每个接口的参数和错误码",
     limitsTitle: "限制",
     perMinute: "每把密钥每分钟最多请求几次",
     perMinuteUnit: "次",
     perMinuteHint: "超过后返回 429，稍后再试。每把密钥各自计数。",
+    newAddressesPerHour: "每把密钥每小时最多新建几个地址",
+    newAddressesUnit: "个",
+    newAddressesPerHourHint: "超过后返回 429，等最早新建的那个满一小时再试。每把密钥各自计数。",
   },
   security: {
     totp: "两步验证",
