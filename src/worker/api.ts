@@ -11,6 +11,7 @@ import { domainRoutes } from "./routes/domains";
 import { forwardTargetRoutes } from "./routes/forward-targets";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
+import { openRoutes } from "./routes/open";
 import { poolRoutes } from "./routes/pool";
 import { realtimeRoutes } from "./routes/realtime";
 import { settingsRoutes } from "./routes/settings";
@@ -29,9 +30,12 @@ app.onError((err, c) => {
 });
 
 const routes = app
+  .use(withDb)
+  // 给脚本用的开放接口：只认请求头里的密钥，浏览器不会自己带上它，下面的跨站保护在这里没用，
+  // 反而会挡掉脚本发的、不带来源头的 POST。路由按注册顺序执行，它排在 csrf() 前面、自己回完响应，csrf() 就轮不到它
+  .route("/open", openRoutes)
   // 别的网站用表单偷偷往这里提交时挡掉（接口本身只收 JSON，这是第二道保险）
   .use(csrf())
-  .use(withDb)
   .get("/health", async (c) => {
     // 读 wrangler 的迁移记录表，确认部署时数据库结构已自动更新
     const { results } = await c.env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id").all<{ name: string }>();
