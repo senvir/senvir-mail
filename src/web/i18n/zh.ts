@@ -808,7 +808,7 @@ export const zh = {
         "新的在前，一页 50 封。nextBefore 不是 null 时还有下一页，把它填进 before 参数接着翻。回收站里的邮件不算。",
       message: "id 来自列邮件的返回。text 是纯文本正文，太长被截断时 truncated 为 true；附件只给文件名和大小。",
       create:
-        "要“读 + 新建匿名地址”权限的密钥。都可以不填：prefix 前缀（不填按匿名地址设置随机生成）、domain 域名（不填用默认的匿名域名）、memo 备注。新地址在匿名地址池里能看到。",
+        "要“读 + 新建匿名地址”权限的密钥。都可以不填：prefix 前缀（不填按“匿名页”里的地址格式随机生成）、domain 域名（不填用默认的匿名域名）、memo 备注。新地址在匿名地址池里能看到。",
     },
     accessNote: "站点放在 Cloudflare Access 后面时，要给 /api/open/ 加一条放行（Bypass）规则，不然脚本会被挡在外面。",
     docsLink: "完整说明：每个接口的参数和错误码",

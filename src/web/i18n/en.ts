@@ -863,7 +863,7 @@ export const en: Messages = {
       message:
         "The id comes from the mail list. text is the plain-text body; truncated is true when it was cut short. Attachments come with their file name and size only.",
       create:
-        "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, following the anonymous address settings, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
+        "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, in the address format set under “Anonymous page”, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
     },
     accessNote:
       "If the site is behind Cloudflare Access, add a Bypass rule for /api/open/, or scripts will be blocked.",

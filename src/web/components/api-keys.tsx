@@ -556,7 +556,14 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
     case "latest":
       return {
         request: `${curl} \\\n  ${url(`/latest?address=hello@${domain}&minutes=10`)}`,
-        response: json({ found: true, code: "483920", link: null, ...SAMPLE_MAIL, receivedAt: SAMPLE_TIME }),
+        response: json({
+          found: true,
+          code: "483920",
+          link: null,
+          from: SAMPLE_MAIL.from,
+          subject: SAMPLE_MAIL.subject,
+          receivedAt: SAMPLE_TIME,
+        }),
       };
     case "messages":
       return {
@@ -659,24 +666,26 @@ function ApiLimits() {
   const update = useUpdateSettings();
   return (
     <SettingsBlock title={t("apiKeys.limitsTitle")}>
-      <NumberSetting
-        label={t("apiKeys.perMinute")}
-        hint={t("apiKeys.perMinuteHint")}
-        unit={t("apiKeys.perMinuteUnit")}
-        value={settings.data?.api.perMinute}
-        range={API_PER_MINUTE}
-        pending={update.isPending}
-        onSave={(perMinute, done) => update.mutate({ api: { perMinute } }, done)}
-      />
-      <NumberSetting
-        label={t("apiKeys.newAddressesPerHour")}
-        hint={t("apiKeys.newAddressesPerHourHint")}
-        unit={t("apiKeys.newAddressesUnit")}
-        value={settings.data?.api.newAddressesPerHour}
-        range={API_NEW_ADDRESSES_PER_HOUR}
-        pending={update.isPending}
-        onSave={(newAddressesPerHour, done) => update.mutate({ api: { newAddressesPerHour } }, done)}
-      />
+      <div className="grid gap-5">
+        <NumberSetting
+          label={t("apiKeys.perMinute")}
+          hint={t("apiKeys.perMinuteHint")}
+          unit={t("apiKeys.perMinuteUnit")}
+          value={settings.data?.api.perMinute}
+          range={API_PER_MINUTE}
+          pending={update.isPending}
+          onSave={(perMinute, done) => update.mutate({ api: { perMinute } }, done)}
+        />
+        <NumberSetting
+          label={t("apiKeys.newAddressesPerHour")}
+          hint={t("apiKeys.newAddressesPerHourHint")}
+          unit={t("apiKeys.newAddressesUnit")}
+          value={settings.data?.api.newAddressesPerHour}
+          range={API_NEW_ADDRESSES_PER_HOUR}
+          pending={update.isPending}
+          onSave={(newAddressesPerHour, done) => update.mutate({ api: { newAddressesPerHour } }, done)}
+        />
+      </div>
     </SettingsBlock>
   );
 }
