@@ -51,6 +51,27 @@ const script = (path: string, key?: string) =>
 const latest = (key: string, address: string, extra = "") =>
   script(`/latest?address=${encodeURIComponent(address)}${extra}`, key);
 
+/** 脚本发的 POST：默认照 curl -d 的样子带表单类型、不带 Origin；contentType 给 null 就什么类型都不带 */
+const scriptPost = (key: string, body: BodyInit, contentType: string | null = "application/x-www-form-urlencoded") =>
+  client("198.51.100.7").call("/open/addresses", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, ...(contentType ? { "content-type": contentType } : {}) },
+    body,
+  });
+
+/** 用脚本新建一个地址，返回完整地址 */
+const newAddress = async (key: string, body: Record<string, unknown> = {}) => {
+  const res = await scriptPost(key, JSON.stringify(body));
+  expect(res.status).toBe(201);
+  return (await res.json<{ address: string }>()).address;
+};
+
+/** 建一个只给匿名地址用的域名 */
+const seedAnonDomain = (admin: Client) => admin.send("POST", "/domains", { name: "anon.test", purpose: "anon" });
+
+const messageIdOf = async (subject: string) =>
+  (await env.DB.prepare("SELECT id FROM messages WHERE subject = ?").bind(subject).first<{ id: number }>())?.id ?? 0;
+
 beforeEach(clearData);
 
 describe("开放 API 密钥", () => {
@@ -207,5 +228,145 @@ describe("取最新验证码", () => {
     expect((await admin.send("DELETE", `/api-keys/${item.id}`)).status).toBe(200);
     expect((await latest(newKey, "hello@example.com")).status).toBe(401);
     expect((await admin.send("DELETE", `/api-keys/${item.id}`)).status).toBe(404);
+  });
+});
+
+describe("读邮件", () => {
+  type Page = { items: { id: number; subject: string; code: string | null; receivedAt: string }[]; nextBefore: null };
+
+  it("列邮件新的在前；读单封给纯文本正文；回收站里的列不出、读不到", async () => {
+    const admin = await adminClient();
+    await seedMailbox(admin);
+    const { key } = await createKey(admin);
+    await deliver("hello@example.com", rawMail({ subject: "first", text: "验证码 111222" }));
+    await deliver("hello@example.com", rawMail({ subject: "second", text: "plain body" }));
+
+    const list = async () => (await script("/messages?address=Hello@example.com", key)).json<Page>();
+    const page = await list();
+    expect(page.items.map((m) => m.subject)).toEqual(["second", "first"]);
+    expect(page.items[1]).toMatchObject({ code: "111222", receivedAt: expect.stringMatching(/Z$/) });
+    expect(page.nextBefore).toBeNull();
+
+    const id = await messageIdOf("second");
+    expect(await (await script(`/messages/${id}`, key)).json()).toMatchObject({
+      id,
+      to: "hello@example.com",
+      from: "sender@remote.test",
+      subject: "second",
+      text: expect.stringContaining("plain body"),
+      truncated: false,
+      attachments: [],
+    });
+
+    await env.DB.prepare("UPDATE messages SET deleted_at = ? WHERE id = ?").bind(Date.now(), id).run();
+    expect((await script(`/messages/${id}`, key)).status).toBe(404);
+    expect((await list()).items.map((m) => m.subject)).toEqual(["first"]);
+    expect((await script("/messages/abc", key)).status).toBe(404);
+    // 全部地址的密钥查还不存在的地址：空列表，不报错
+    expect(await (await script("/messages?address=nobody@example.com", key)).json()).toEqual({
+      items: [],
+      nextBefore: null,
+    });
+  });
+
+  it("只限选定地址的密钥：凭编号读不到范围外的邮件，和编号不存在时一样", async () => {
+    const admin = await adminClient();
+    const a = await seedMailbox(admin, "a");
+    await admin.send("POST", "/mailboxes", { localPart: "b", domainId: a.domainId });
+    const { key } = await createKey(admin, { scope: "selected", addressIds: [a.mailboxId] });
+    await deliver("a@example.com", rawMail({ subject: "for a" }));
+    await deliver("b@example.com", rawMail({ subject: "for b" }));
+
+    expect((await script(`/messages/${await messageIdOf("for a")}`, key)).status).toBe(200);
+    const outside = await script(`/messages/${await messageIdOf("for b")}`, key);
+    const missing = await script("/messages/999999", key);
+    expect(outside.status).toBe(404);
+    expect(await outside.text()).toBe(await missing.text());
+    expect((await script("/messages?address=b@example.com", key)).status).toBe(404);
+  });
+});
+
+describe("脚本新建地址", () => {
+  it("只读密钥不能建；curl -d 不带 JSON 类型时前缀和备注照样生效；新地址在匿名池里，备注能搜到", async () => {
+    const admin = await adminClient();
+    await seedAnonDomain(admin);
+    const { key: readKey } = await createKey(admin);
+    const denied = await scriptPost(readKey, "{}");
+    expect(denied.status).toBe(403);
+    expect(await errorOf(denied)).toBe("read_only_key");
+
+    const { key } = await createKey(admin, { permission: "write", scope: "own" });
+    const made = await scriptPost(key, JSON.stringify({ prefix: " Signup-1 ", memo: "注册测试" }));
+    expect(made.status).toBe(201);
+    expect(await made.json()).toMatchObject({
+      address: "signup-1@anon.test",
+      memo: "注册测试",
+      createdAt: expect.stringMatching(/Z$/),
+    });
+    // 什么类型都不带、也没有请求体：按匿名页的样式随机生成
+    expect((await scriptPost(key, new Uint8Array(), null)).status).toBe(201);
+
+    expect(await errorOf(await scriptPost(key, "prefix=abc"))).toBe("invalid_input");
+    expect(await errorOf(await scriptPost(key, JSON.stringify({ prefix: "admin" })))).toBe("prefix_reserved");
+    expect(await errorOf(await scriptPost(key, JSON.stringify({ prefix: "signup-1" })))).toBe("address_taken");
+    expect(await errorOf(await scriptPost(key, JSON.stringify({ domain: "other.test" })))).toBe("domain_not_found");
+
+    type Pool = { items: { address: string; owner: string }[] };
+    const pool = await (await admin.get(`/pool?q=${encodeURIComponent("注册测试")}`)).json<Pool>();
+    expect(pool.items).toEqual([expect.objectContaining({ address: "signup-1@anon.test", owner: "me" })]);
+
+    // 开放接口不经过跨站保护，后台接口照样拒绝跨站提交的表单
+    const crossSite = await admin.call("/mailboxes", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.example" },
+      body: "localPart=x",
+    });
+    expect(crossSite.status).toBe(403);
+  });
+
+  it("只限它自己新建的：能读自己建的地址，别的地址读不到；删掉密钥后地址还在", async () => {
+    const admin = await adminClient();
+    await seedAnonDomain(admin);
+    const { mailboxId } = await seedMailbox(admin);
+    const { key, item } = await createKey(admin, { permission: "write", scope: "own" });
+    const mine = await newAddress(key, { prefix: "mine" });
+    await deliver(mine, rawMail({ subject: "mine", text: "验证码 654321" }));
+    await deliver("hello@example.com", rawMail({ subject: "other" }));
+
+    expect(await (await latest(key, mine)).json()).toMatchObject({ code: "654321" });
+    expect((await script(`/messages/${await messageIdOf("mine")}`, key)).status).toBe(200);
+    expect((await latest(key, "hello@example.com")).status).toBe(404);
+    expect((await script(`/messages/${await messageIdOf("other")}`, key)).status).toBe(404);
+
+    // "只限选定地址"的密钥，自己建的地址也能读
+    const { key: picked } = await createKey(admin, {
+      permission: "write",
+      scope: "selected",
+      addressIds: [mailboxId],
+    });
+    expect((await latest(picked, await newAddress(picked))).status).toBe(200);
+
+    expect((await admin.send("DELETE", `/api-keys/${item.id}`)).status).toBe(200);
+    const row = await env.DB.prepare("SELECT created_by_key FROM addresses WHERE address = ?").bind(mine).first();
+    expect(row).toEqual({ created_by_key: null });
+  });
+
+  it("每小时新建数超过上限回 429，只算这把密钥自己建的", async () => {
+    const admin = await adminClient();
+    await seedAnonDomain(admin);
+    expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 0 } })).status).toBe(400);
+    expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 2 } })).status).toBe(200);
+    expect(await (await admin.get("/settings")).json()).toMatchObject({ api: { newAddressesPerHour: 2 } });
+    const { key } = await createKey(admin, { permission: "write", scope: "own" });
+
+    await newAddress(key);
+    await newAddress(key);
+    const limited = await scriptPost(key, "{}");
+    expect(limited.status).toBe(429);
+    expect(await errorOf(limited)).toBe("new_address_limit");
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(3000);
+
+    const { key: another } = await createKey(admin, { permission: "write", scope: "own" });
+    await newAddress(another);
   });
 });
