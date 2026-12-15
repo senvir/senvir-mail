@@ -6,7 +6,7 @@ import { AnonSettingsSection } from "@/components/anon-settings";
 import { OpenApiSettings } from "@/components/api-keys";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
-import { ErrorText, InfoTip, linkClass, SwitchRow } from "@/components/form";
+import { ErrorText, FieldLabel, linkClass, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
@@ -159,17 +159,15 @@ function GeneralSettings() {
       <SettingsBlock title={t("settings.ui")} hint={t("settings.uiHint")}>
         <div className="grid gap-5">
           <div className="grid content-start gap-1.5">
-            <span className="flex items-center gap-1 font-medium text-sm">
+            <FieldLabel tip={t("settings.languageHint")} className="font-medium text-sm">
               {t("prefs.language")}
-              <InfoTip text={t("settings.languageHint")} />
-            </span>
+            </FieldLabel>
             <LanguageSelect label={t("prefs.language")} className="h-9 text-sm sm:max-w-sm" />
           </div>
           <div className="grid content-start gap-1.5">
-            <span className="flex items-center gap-1 font-medium text-sm">
+            <FieldLabel tip={t("settings.appearanceHint")} className="font-medium text-sm">
               {t("prefs.appearance")}
-              <InfoTip text={t("settings.appearanceHint")} />
-            </span>
+            </FieldLabel>
             <ThemeSelect label={t("prefs.appearance")} className="h-9 text-sm sm:max-w-sm" />
           </div>
         </div>

@@ -77,21 +77,20 @@ export function SettingsSaveProvider({ registry, children }: { registry: SaveReg
 
 /**
  * 一块设置登记到页面的统一保存上。dirty 是这一块有没有没存的改动，save 是存的办法（总用最新的那个）。
- * 返回 saveAll（表单里按回车时调它，一起存）。只能用在设置页里（SettingsSaveProvider 下面）。
+ * 返回 saveAll（表单里按回车时调它，一起存）。不在设置页里（比如首次引导，没有右上角的保存）就不登记、返回 null，由这一块自己存
  */
 export function useSettingsSave(dirty: boolean, save: SettingsSaver) {
   const registry = useContext(SaveContext);
-  if (!registry) throw new Error("useSettingsSave 只能用在 SettingsSaveProvider 里面");
   const id = useId();
   const latest = useRef(save);
   useEffect(() => {
     latest.current = save;
   });
   useEffect(() => {
-    registry.set(id, { dirty, save: () => latest.current() });
+    registry?.set(id, { dirty, save: () => latest.current() });
   }, [registry, id, dirty]);
-  useEffect(() => () => registry.set(id, null), [registry, id]);
-  return registry.saveAll;
+  useEffect(() => () => registry?.set(id, null), [registry, id]);
+  return registry?.saveAll ?? null;
 }
 
 const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);

@@ -50,6 +50,29 @@ export function InfoTip({ text }: { text: string }) {
   );
 }
 
+/** 名字加旁边的 ⓘ：表单项、开关、设置块标题共用这一行的排版。children 是名字本身（label、标题等） */
+export function FieldLabel({ tip, className, children }: { tip?: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn("flex items-center gap-1", className)}>
+      {children}
+      {tip ? <InfoTip text={tip} /> : null}
+    </div>
+  );
+}
+
+/** 全站同款的折叠箭头，展开时转向下。open 不给时看它所在的 <details> 开没开（只看自己那一层，套在别的折叠块里也不会跟着转） */
+function DisclosureChevron({ open }: { open?: boolean }) {
+  return (
+    <ChevronRight
+      aria-hidden="true"
+      className={cn(
+        "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+        open === undefined ? "[details[open]>summary>&]:rotate-90" : open && "rotate-90",
+      )}
+    />
+  );
+}
+
 /**
  * 一行开关：左边是名字（说明收在旁边的 ⓘ 里），右边是开关。sub 是排在总开关下面的子项，名字不加粗。
  * heading 用来换掉左边的名字文字（SwitchGroup 放它的展开按钮）；开关读屏时念的仍是 label
@@ -73,10 +96,9 @@ export function SwitchRow({
 }) {
   return (
     <div className="flex items-center gap-4">
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <FieldLabel tip={hint} className="min-w-0 flex-1">
         {heading ?? <p className={cn("text-sm", !sub && "font-medium")}>{label}</p>}
-        {hint ? <InfoTip text={hint} /> : null}
-      </div>
+      </FieldLabel>
       <Switch label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
     </div>
   );
@@ -127,13 +149,7 @@ export function SwitchGroup({
             onClick={() => setExpanded(!expanded)}
             className="-ml-1 flex min-w-0 items-center gap-1 rounded-sm pr-1 pl-0.5 text-left font-medium text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-                expanded && "rotate-90",
-              )}
-            />
+            <DisclosureChevron open={expanded} />
             {label}
           </button>
         }
@@ -162,12 +178,11 @@ export function Field({
   const id = useId();
   return (
     <div className={cn("grid content-start gap-1.5", className)}>
-      <div className="flex items-center gap-1">
+      <FieldLabel tip={tip}>
         <label htmlFor={id} className="font-medium text-sm">
           {label}
         </label>
-        {tip ? <InfoTip text={tip} /> : null}
-      </div>
+      </FieldLabel>
       {children(id)}
       {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
     </div>
@@ -232,17 +247,11 @@ export function Disclosure({
   );
 }
 
-/**
- * 折叠块（<details>）的标题行：不用浏览器自带的实心小三角，换成全站同款的线条箭头，展开时转向下。
- * 箭头只看自己所在的那个 <details> 开没开，外层不用加 group，套在别的折叠块里也不会跟着转。
- */
+/** 折叠块（<details>）的标题行：不用浏览器自带的实心小三角，换成全站同款的线条箭头 */
 export function Summary({ children }: { children: ReactNode }) {
   return (
     <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-      <ChevronRight
-        aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none [details[open]>summary>&]:rotate-90"
-      />
+      <DisclosureChevron />
       {children}
     </summary>
   );

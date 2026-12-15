@@ -227,8 +227,7 @@ function HookMethod() {
 
   const fail = (cause: unknown) => setError(updateErrorText(t, cause));
 
-  // 由设置页右上角的"保存"一起存
-  const saveAll = useSettingsSave(url.trim() !== "", async () => {
+  const saveHook = async () => {
     try {
       await save.mutateAsync(url.trim());
     } catch (cause) {
@@ -238,7 +237,9 @@ function HookMethod() {
     setUrl("");
     setError(null);
     return true;
-  });
+  };
+  // 设置页里由右上角的"保存"一起存；首次引导里没有那个按钮（saveAll 为 null），这里自己带一个保存
+  const saveAll = useSettingsSave(url.trim() !== "", saveHook);
 
   return (
     <>
@@ -283,7 +284,7 @@ function HookMethod() {
             className="grid gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void saveAll();
+              void (saveAll ? saveAll() : saveHook());
             }}
           >
             <Field label={t("update.hookUrl")}>
@@ -299,6 +300,13 @@ function HookMethod() {
                 />
               )}
             </Field>
+            {saveAll ? null : (
+              <div>
+                <Button type="submit" size="sm" disabled={!url.trim() || save.isPending}>
+                  {t("common.save")}
+                </Button>
+              </div>
+            )}
           </form>
           <p className="text-muted-foreground text-xs">{t("update.hookNote")}</p>
         </>

@@ -173,7 +173,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void saveAll();
+    void saveAll?.();
   };
 
   return (

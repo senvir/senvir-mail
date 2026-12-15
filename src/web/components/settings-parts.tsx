@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, InfoTip } from "@/components/form";
+import { ErrorText, FieldLabel } from "@/components/form";
 import { useSettingsSave } from "@/components/settings-save";
 import { Input } from "@/components/ui/input";
 import { fallbackErrorKey } from "@/lib/api";
@@ -27,10 +27,9 @@ export function SettingsBlock({
   return (
     <section id={id} className="scroll-mt-6 [&+&]:mt-10">
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <FieldLabel tip={hint} className="min-w-0 flex-1">
           <h2 className="font-medium text-base">{title}</h2>
-          {hint ? <InfoTip text={hint} /> : null}
-        </div>
+        </FieldLabel>
         {action}
       </div>
       <div className="mt-4">{children}</div>
@@ -117,17 +116,16 @@ export function NumberSetting({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void saveAll();
+    void saveAll?.();
   };
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-1.5">
-      <div className="flex items-center gap-1">
+      <FieldLabel tip={hint}>
         <label htmlFor={id} className={sub ? "text-foreground-2 text-sm" : "font-medium text-sm"}>
           {label}
         </label>
-        {hint ? <InfoTip text={hint} /> : null}
-      </div>
+      </FieldLabel>
       <div className="flex flex-wrap items-center gap-2">
         <Input
           id={id}
