@@ -47,6 +47,28 @@ export const ANON_PREFIX_LENGTH = { min: 6, max: 20, fallback: 8 } as const;
 /** 匿名页每个 IP 每小时最多生成几个地址：可设范围和默认值 */
 export const ANON_HOURLY_LIMIT = { min: 1, max: 1000, fallback: 10 } as const;
 
+/** 匿名页生成地址的样式：random 是随机字符，words 是易记单词（按下面的格式拼） */
+export const ANON_STYLES = ["random", "words"] as const;
+export type AnonStyle = (typeof ANON_STYLES)[number];
+
+/**
+ * 易记单词样式的地址格式。{word} 是一个单词，{num} 是一位数字，{rand} 是一个随机字母或数字，
+ * 其余只能写小写字母、数字和 . - _ 。内置这几种，设置页里点一下就用；第一个是默认格式。
+ */
+export const WORD_FORMATS = [
+  "{word}-{word}-{num}{num}",
+  "{word}{word}{num}{num}",
+  "{word}.{word}",
+  "{word}-{num}{num}{num}{num}",
+] as const;
+export const DEFAULT_WORD_FORMAT = WORD_FORMATS[0];
+
+/** 地址格式最多写多少个字符 */
+export const WORD_FORMAT_MAX = 100;
+
+/** 一种格式能拼出的地址少于这么多种，设置页就提醒"容易重名"（只提醒，不拦着保存） */
+export const WORD_COMBINATIONS_WARN = 10_000;
+
 /** 匿名页访问口令最长多少字 */
 export const PASSPHRASE_MAX = 100;
 

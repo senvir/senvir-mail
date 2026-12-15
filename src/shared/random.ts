@@ -11,9 +11,18 @@ export function randomToken(bytes = 32): string {
 }
 
 /** 随机前缀用的字符：小写字母和数字，去掉了容易看混的 0、1、i、l、o */
-const PREFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+export const PREFIX_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
 /** 只收小于这个数的随机字节，每个字符出现的机会才一样 */
 const PREFIX_BYTE_LIMIT = Math.floor(256 / PREFIX_CHARS.length) * PREFIX_CHARS.length;
+
+/** 从 0 到 max-1 里随机取一个整数，每个数机会一样（落在凑不满一轮的那一段里就重抽） */
+export function randomInt(max: number): number {
+  const limit = Math.floor(2 ** 32 / max) * max;
+  for (;;) {
+    const [value = 0] = crypto.getRandomValues(new Uint32Array(1));
+    if (value < limit) return value % max;
+  }
+}
 
 /** 随机的邮箱前缀：匿名页生成地址、后台新建邮箱时点"随机"都用它 */
 export function randomLocalPart(length: number): string {
