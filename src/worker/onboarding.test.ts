@@ -199,6 +199,18 @@ describe("重置管理员（忘记密码 / 丢了两步验证）", () => {
     await c.send("POST", "/auth/totp/enable", { password: PASSWORD, secret, code: codeFor(secret) });
     await c.send("POST", "/cloudflare/key", { token: CF_TOKEN_OK, remember: true, password: PASSWORD });
     await c.send("PATCH", "/settings", { blockRemoteImages: false });
+    const apiKey = await c.send("POST", "/api-keys", {
+      name: "脚本",
+      permission: "read",
+      scope: "all",
+      password: PASSWORD,
+    });
+    const { key } = await apiKey.json<{ key: string }>();
+    const script = () =>
+      client("198.51.100.7").call("/open/latest?address=a%40example.com", {
+        headers: { authorization: `Bearer ${key}` },
+      });
+    expect((await script()).status).toBe(200);
 
     setResetSecret(RESET);
     const guest = client("203.0.113.30");
@@ -235,6 +247,9 @@ describe("重置管理员（忘记密码 / 丢了两步验证）", () => {
     expect(keys).not.toContain("cf.key");
     expect(keys).not.toContain("cf.sealKey");
     expect(await (await guest.get("/cloudflare/key")).json()).toEqual({ saved: null, unlocked: false });
+    // 开放 API 密钥全部删掉，原来那把立刻不能用
+    expect(await (await guest.get("/api-keys")).json()).toEqual({ items: [] });
+    expect((await script()).status).toBe(401);
     const boxes = await (await guest.get("/mailboxes")).json<{ mailboxes: { id: number }[] }>();
     expect(boxes.mailboxes.map((box) => box.id)).toEqual([mailboxId]);
     expect(await (await guest.get("/settings")).json()).toMatchObject({ blockRemoteImages: false });
