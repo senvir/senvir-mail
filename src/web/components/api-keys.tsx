@@ -1,3 +1,4 @@
+import type { InferResponseType } from "hono/client";
 import { Ellipsis, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
 import { passwordErrorText } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
@@ -552,6 +553,7 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
   const curl = `curl -H "Authorization: Bearer smk_…"`;
   const url = (path: string) => `"${location.origin}/api/open${path}"`;
   const json = (value: unknown) => JSON.stringify(value, null, 2);
+  // 示例按接口真实的返回类型检查（satisfies），接口改了字段这里编译不过，示例不会悄悄过时
   switch (endpoint) {
     case "latest":
       return {
@@ -563,7 +565,7 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
           from: SAMPLE_MAIL.from,
           subject: SAMPLE_MAIL.subject,
           receivedAt: SAMPLE_TIME,
-        }),
+        } satisfies InferResponseType<typeof api.open.latest.$get, 200>),
       };
     case "messages":
       return {
@@ -581,7 +583,7 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
             },
           ],
           nextBefore: null,
-        }),
+        } satisfies InferResponseType<typeof api.open.messages.$get, 200>),
       };
     case "message":
       return {
@@ -596,12 +598,17 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
           code: "483920",
           link: null,
           attachments: [],
-        }),
+        } satisfies InferResponseType<(typeof api.open.messages)[":id"]["$get"], 200>),
       };
     case "create":
       return {
         request: `${curl} \\\n  -d '{"memo": "signup test"}' \\\n  ${url("/addresses")}`,
-        response: json({ id: 57, address: `sunny-maple@${anonDomain}`, memo: "signup test", createdAt: SAMPLE_TIME }),
+        response: json({
+          id: 57,
+          address: `sunny-maple@${anonDomain}`,
+          memo: "signup test",
+          createdAt: SAMPLE_TIME,
+        } satisfies InferResponseType<typeof api.open.addresses.$post, 201>),
       };
   }
 }
