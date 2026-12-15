@@ -72,6 +72,8 @@ export const addresses = sqliteTable(
     forwardTargetId: integer("forward_target_id").references(() => forwardTargets.id, { onDelete: "set null" }),
     /** 长期邮箱：转发后站内还留不留一份。不留的话信只转走、不进收件箱 */
     forwardKeep: integer("forward_keep", { mode: "boolean" }).notNull().default(true),
+    /** 匿名地址：脚本用开放 API 密钥建的，记下是哪把；密钥删了就变回 null */
+    createdByKey: integer("created_by_key").references(() => apiKeys.id, { onDelete: "set null" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -80,6 +82,8 @@ export const addresses = sqliteTable(
     index("addresses_kind_idx").on(t.kind),
     index("addresses_domain_idx").on(t.domainId),
     index("addresses_owner_key_idx").on(t.ownerKeyHash),
+    // 数"这把密钥最近一小时建了几个"，也用来认"只限它自己新建的"
+    index("addresses_created_by_key_idx").on(t.createdByKey, t.createdAt),
   ],
 );
 

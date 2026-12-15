@@ -1,0 +1,2 @@
+ALTER TABLE `addresses` ADD `created_by_key` integer REFERENCES api_keys(id) ON DELETE set null;--> statement-breakpoint
+CREATE INDEX `addresses_created_by_key_idx` ON `addresses` (`created_by_key`,`created_at`);
