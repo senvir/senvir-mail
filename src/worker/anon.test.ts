@@ -376,8 +376,8 @@ describe("后台：匿名池", () => {
     const all = await pool();
     expect(all.total).toBe(2);
     expect(all.items).toMatchObject([
-      { id: own.id, address: "my-box@example.com", owner: "me", messages: 0, lastMailAt: null },
-      { id: guest.id, address: "guest-box@example.com", owner: "visitor", messages: 1 },
+      { id: own.id, address: "my-box@example.com", owner: "me", messages: 0, unread: 0, lastMailAt: null },
+      { id: guest.id, address: "guest-box@example.com", owner: "visitor", messages: 1, unread: 1 },
     ]);
     expect(all.items[1]?.lastMailAt).toBeGreaterThan(0);
 
@@ -389,7 +389,7 @@ describe("后台：匿名池", () => {
       address: { memo: "给朋友注册用", owner: "visitor" },
     });
 
-    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 2, unclaimed: 0 });
+    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 2, anonUnread: 1, unclaimed: 0 });
     expect((await client("198.51.100.51").get("/pool")).status).toBe(401);
   });
 

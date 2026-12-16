@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { CodeChip, LinkChip } from "@/components/code-keys";
 import { formatListTime } from "@/lib/format";
-import type { MailItem } from "@/lib/queries";
+import { type MailItem, useSplitAddress } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** 两种邮件行里铺满整行的那个按钮：点哪儿都是打开，所以光标用普通箭头，不用全局给按钮的手型 */
@@ -77,7 +77,7 @@ export function MailRow({
   picked,
   selecting,
   showTo,
-  toAnonLink = false,
+  toLink,
   canStar,
   onOpen,
   onPick,
@@ -90,8 +90,8 @@ export function MailRow({
   selecting: boolean;
   /** 在"全部邮箱"、所有匿名信和回收站里，显示这封信是发给哪个地址的 */
   showTo: boolean;
-  /** 所有匿名信里，收件地址可以点，去看那个匿名地址的信 */
-  toAnonLink?: boolean;
+  /** "全部邮箱"和所有匿名信里，收件地址可以点，去看那个邮箱（匿名地址）的信 */
+  toLink?: "mailbox" | "anon";
   canStar: boolean;
   onOpen: () => void;
   onPick: () => void;
@@ -100,6 +100,9 @@ export function MailRow({
   const { t, i18n } = useTranslation();
   const { from, subject, files, label } = useRowText(mail);
   const activate = selecting ? onPick : onOpen;
+  const split = useSplitAddress();
+  // 只有一个域名时不带后缀（见 useSplitAddress）
+  const toText = split(mail.toAddr).join("");
 
   return (
     <li
@@ -169,16 +172,20 @@ export function MailRow({
           {showTo ? (
             <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
               <ArrowRight className="size-3 shrink-0" />
-              {toAnonLink && !selecting && mail.addressId ? (
+              {toLink && !selecting && mail.addressId ? (
                 <Link
-                  to="/admin/anon/$addressId"
-                  params={{ addressId: String(mail.addressId) }}
+                  {...(toLink === "anon"
+                    ? { to: "/admin/anon/$addressId", params: { addressId: String(mail.addressId) } }
+                    : { to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mail.addressId) } })}
+                  title={mail.toAddr}
                   className="relative z-10 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  {mail.toAddr}
+                  {toText}
                 </Link>
               ) : (
-                <span className="truncate">{mail.toAddr}</span>
+                <span className="truncate" title={mail.toAddr}>
+                  {toText}
+                </span>
               )}
             </span>
           ) : (

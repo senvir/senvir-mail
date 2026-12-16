@@ -10,6 +10,7 @@ import {
 
 import { anonKeys } from "@/lib/anon";
 import { api, call, errorCode } from "@/lib/api";
+import { splitAddress } from "@/lib/format";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
@@ -116,6 +117,19 @@ export function useHealth() {
 
 export function useDomains() {
   return useQuery({ queryKey: keys.domains, queryFn: fetchDomains });
+}
+
+/**
+ * 把地址拆成前缀和"@域名"用来显示。只有一个域名时后缀全都一样，就不显示（域名那半给空）；
+ * 有两个以上域名才带上，免得同名前缀分不清。复制、弹窗里还是用完整地址
+ */
+export function useSplitAddress() {
+  const many = (useDomains().data?.length ?? 0) > 1;
+  return (address: string): [local: string, domain: string] => {
+    if (!address.includes("@")) return [address, ""];
+    const [local, domain] = splitAddress(address);
+    return [local, many ? domain : ""];
+  };
 }
 
 /*
@@ -321,11 +335,11 @@ export function useMailAction() {
       }
     },
     onSettled: (_data, error, { ids, action, quiet }) => {
-      // 侧边栏的未读数要跟着变；星标不影响未读数，就不用重新数
-      if (action !== "star" && action !== "unstar") void qc.invalidateQueries({ queryKey: keys.mailboxes });
+      // 未读数（侧栏、邮箱下拉、每个匿名地址）和未认领的数字要跟着变；星标不影响这些，就不用重新数
+      if (action !== "star" && action !== "unstar") {
+        for (const queryKey of [keys.mailboxes, keys.counts, keys.pool]) void qc.invalidateQueries({ queryKey });
+      }
       if (error || (movesMail(action) && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
-      // 未认领旁边的邮件数：邮件进出回收站时会变
-      if (movesMail(action)) void qc.invalidateQueries({ queryKey: keys.counts });
       if (error) for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id) });
       if (action === "delete" && !error) for (const id of ids) qc.removeQueries({ queryKey: keys.detail(id) });
     },

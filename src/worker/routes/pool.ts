@@ -6,7 +6,7 @@ import { ADDRESS_BATCH_MAX, MEMO_MAX } from "../../shared/rules";
 import { retireAddressIds } from "../anon";
 import { addresses } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
-import { lastMailAt, mailCount } from "./mailboxes";
+import { lastMailAt, mailCount, unreadCount } from "./mailboxes";
 import { contains, searchNeedle } from "./messages";
 
 /** 匿名池一页多少个地址 */
@@ -19,6 +19,7 @@ const poolColumns = {
   ownerAdmin: addresses.ownerAdmin,
   createdAt: addresses.createdAt,
   messages: mailCount,
+  unread: unreadCount,
   lastMailAt,
 };
 
@@ -29,6 +30,7 @@ function toPoolItem(row: {
   ownerAdmin: boolean;
   createdAt: Date;
   messages: number;
+  unread: number;
   lastMailAt: number | null;
 }) {
   return {
@@ -38,6 +40,7 @@ function toPoolItem(row: {
     /** 谁生成的：me = 管理员自己登录着生成的；visitor = 访客凭口令生成的 */
     owner: row.ownerAdmin ? ("me" as const) : ("visitor" as const),
     messages: row.messages,
+    unread: row.unread,
     createdAt: row.createdAt.getTime(),
     lastMailAt: row.lastMailAt,
   };

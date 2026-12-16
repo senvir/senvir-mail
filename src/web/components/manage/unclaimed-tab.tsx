@@ -12,9 +12,9 @@ import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { ClaimDialog, DeleteUnclaimedDialog, type UnclaimedTarget } from "@/components/unclaimed-dialogs";
-import { formatListTime, splitAddress } from "@/lib/format";
+import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { type UnclaimedGroup, useDomains, useUnclaimedList } from "@/lib/queries";
+import { type UnclaimedGroup, useDomains, useSplitAddress, useUnclaimedList } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
@@ -147,7 +147,7 @@ function Group({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [local, domain] = splitAddress(group.address);
+  const [local, domain] = useSplitAddress()(group.address);
   const params = { addressId: String(group.id) };
 
   return (

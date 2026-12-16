@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AddressMailPage } from "@/components/address-mail-page";
+import { AddressSwitcher } from "@/components/address-switcher";
 import { ClaimDialog, DeleteUnclaimedDialog } from "@/components/unclaimed-dialogs";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { useUnclaimedAddress, useUnclaimedList } from "@/lib/queries";
@@ -42,11 +43,17 @@ function UnclaimedAddressPage() {
         address={address}
         mailId={mail ?? null}
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
-        switcher={{
-          useOptions: useUnclaimedOptions,
-          placeholder: t("unclaimed.searchPlaceholder"),
-          onSwitch: (id) => void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(id) } }),
-        }}
+        heading={
+          target ? (
+            <AddressSwitcher
+              address={target.address}
+              currentId={target.id}
+              useOptions={useUnclaimedOptions}
+              placeholder={t("unclaimed.searchPlaceholder")}
+              onSwitch={(id) => void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(id) } })}
+            />
+          ) : null
+        }
         back="unclaimed"
         backLabel={t("unclaimed.back")}
         note={t("unclaimed.detailNote")}

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { AddressMailPage } from "@/components/address-mail-page";
 import { DeletePoolDialog, PromoteDialog } from "@/components/pool-dialogs";
+import { AnonPicker } from "@/components/view-pickers";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { usePoolAddress } from "@/lib/queries";
 
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/admin/anon/$addressId")({
   component: AnonAddressPage,
 });
 
-/** 某一个匿名地址：看它收到的邮件，「⋯」里可以转成长期邮箱或者删除。换地址用侧栏匿名那边的列表 */
+/** 某一个匿名地址：看它收到的邮件，「⋯」里可以转成长期邮箱或者删除。换地址用头部的下拉 */
 function AnonAddressPage() {
   const { t } = useTranslation();
   const { addressId } = Route.useParams();
@@ -30,9 +31,11 @@ function AnonAddressPage() {
         address={address}
         mailId={mail ?? null}
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
+        heading={<AnonPicker current={target} />}
+        memo={target?.memo}
+        meta={[target?.unread ? t("inbox.unreadCount", { count: target.unread }) : null]}
         back="anon"
         backLabel={t("pool.back")}
-        note={t("pool.detailNote")}
         notFoundTitle={t("pool.notFoundTitle")}
         notFoundBody={t("pool.notFoundBody")}
         actions={[

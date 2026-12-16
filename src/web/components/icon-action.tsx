@@ -14,7 +14,6 @@ export function IconAction({
   hint,
   disabled = false,
   pressed,
-  badge,
   onClick,
   className,
 }: {
@@ -25,8 +24,6 @@ export function IconAction({
   disabled?: boolean;
   /** 开关型按钮（比如星标）才传 */
   pressed?: boolean;
-  /** 右上角的小数字，0 不显示。数字的意思要写进 label，读屏软件只念 label */
-  badge?: number;
   onClick?: () => void;
   className?: string;
 }) {
@@ -42,19 +39,11 @@ export function IconAction({
           aria-pressed={pressed}
           onClick={disabled ? undefined : onClick}
           className={cn(
-            "relative size-8 text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-pressed:text-foreground aria-pressed:[&_svg]:fill-current",
+            "size-8 text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-pressed:text-foreground aria-pressed:[&_svg]:fill-current",
             className,
           )}
         >
           <Icon />
-          {badge ? (
-            <span
-              aria-hidden="true"
-              className="meta-text absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-1 font-medium text-[10px] text-background leading-none"
-            >
-              {badge > 99 ? "99+" : badge}
-            </span>
-          ) : null}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={4}>

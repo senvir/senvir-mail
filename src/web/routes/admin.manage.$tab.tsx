@@ -4,7 +4,6 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { LiveDot } from "@/components/live-dot";
 import { MailView } from "@/components/mail/mail-view";
 import { AnonTab } from "@/components/manage/anon-tab";
 import { LongTab } from "@/components/manage/long-tab";
@@ -53,11 +52,7 @@ function ManagePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader
-        title={t("manage.title")}
-        actions={<LiveDot />}
-        className={cn("border-b-0 pb-1", reading && "max-md:hidden")}
-      />
+      <PageHeader title={t("manage.title")} className={cn("border-b-0 pb-1", reading && "max-md:hidden")} />
       <nav
         aria-label={t("manage.title")}
         className={cn("flex shrink-0 gap-1 overflow-x-auto border-b px-2 md:px-4", reading && "max-md:hidden")}

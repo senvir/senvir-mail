@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IconAction } from "@/components/icon-action";
-import { LiveDot } from "@/components/live-dot";
 import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
@@ -37,7 +36,6 @@ export function MailView({
   onSelect,
   title,
   actions,
-  status,
   empty,
 }: {
   scope: MailScope;
@@ -47,8 +45,6 @@ export function MailView({
   title: ReactNode;
   /** 列表头部右边、刷新钮之前的操作 */
   actions?: ReactNode;
-  /** 列表头部右边的状态标记，给了就替掉默认的"实时"指示灯 */
-  status?: ReactNode;
   /** 一封邮件都没有时显示什么（搜不到结果时另有说明，不用这个） */
   empty: ReactNode;
 }) {
@@ -118,8 +114,6 @@ export function MailView({
         <header className="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4">
           {title}
           <span className="flex-1" />
-          {/* 回收站不会自己多出邮件，不挂"实时"；手机上只留绿点，把宽度让给地址（文字仍给读屏软件） */}
-          {status ?? (inTrash ? null : <LiveDot className="mr-1" labelClassName="max-sm:sr-only" />)}
           {actions}
           <IconAction
             icon={RefreshCw}
@@ -255,7 +249,7 @@ export function MailView({
                   picked={picked?.has(mail.id) ?? false}
                   selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
-                  toAnonLink={scope.kind === "anon"}
+                  toLink={scope.kind === "anon" ? "anon" : scope.kind === "all" ? "mailbox" : undefined}
                   canStar={!inTrash}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
