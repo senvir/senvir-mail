@@ -10,7 +10,7 @@ import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
-import { isDesktop, useDebounced } from "@/lib/hooks";
+import { isDesktop, useDebounced, useSpinning } from "@/lib/hooks";
 import {
   keys,
   type MailAction,
@@ -100,7 +100,7 @@ export function MailView({
     void list.refetch();
     void queryClient.invalidateQueries({ queryKey: keys.mailboxes });
   };
-  const refreshing = list.isRefetching && !list.isFetchingNextPage;
+  const refreshSpin = useSpinning(list.isRefetching && !list.isFetchingNextPage);
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -119,7 +119,10 @@ export function MailView({
             icon={RefreshCw}
             label={t("common.refresh")}
             onClick={refresh}
-            className={cn(refreshing && "motion-safe:[&_svg]:animate-spin")}
+            onAnimationIteration={refreshSpin.onAnimationIteration}
+            className={cn(
+              refreshSpin.spinning && "motion-safe:[&_svg]:animate-spin motion-safe:[&_svg]:[animation-duration:700ms]",
+            )}
           />
         </header>
 
@@ -131,7 +134,7 @@ export function MailView({
                 type="button"
                 aria-pressed={allPicked}
                 onClick={() => setPicked(allPicked ? new Set() : new Set(items.map((mail) => mail.id)))}
-                className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1 text-[13px] text-foreground-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1 text-[13px] text-foreground-2 outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <PickMark on={allPicked} partial={picking && !allPicked} />
                 {t("inbox.selectAll")}
@@ -215,7 +218,7 @@ export function MailView({
                       type="button"
                       aria-pressed={filter === value}
                       onClick={() => setFilter(value)}
-                      className="h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+                      className="h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none transition-[color,background-color,box-shadow] duration-150 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
                     >
                       {t(FILTER_LABEL[value])}
                     </button>

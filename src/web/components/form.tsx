@@ -154,8 +154,21 @@ export function SwitchGroup({
           </button>
         }
       />
-      <div id={id} hidden={!expanded} className="mt-4 ml-1.5 grid gap-4 border-l pl-4">
-        {children}
+      <div
+        id={id}
+        inert={!expanded}
+        aria-hidden={!expanded}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        {/* 四周多留一点裁剪边距，展开时控件的焦点光环不会被裁掉 */}
+        <div className="-mx-1 min-h-0 overflow-hidden px-1">
+          <div className="pt-4 pb-1">
+            <div className="ml-1.5 grid gap-4 border-l pl-4">{children}</div>
+          </div>
+        </div>
       </div>
     </div>
   );

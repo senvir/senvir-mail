@@ -56,6 +56,14 @@ export function AddressSwitcher({
   footer?: SwitcherAction[];
 }) {
   const [open, setOpen] = useState(false);
+  // 关闭时留 150ms 播完收起动画再卸载；平时仍不挂载，里面的列表查询只在展开时才跑
+  const [mounted, setMounted] = useState(false);
+  if (open && !mounted) setMounted(true);
+  useEffect(() => {
+    if (open || !mounted) return;
+    const timer = window.setTimeout(() => setMounted(false), 160);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted]);
   const trigger = useRef<HTMLButtonElement>(null);
   const [local, domain] = address ? splitAddress(address) : ["", ""];
   // 收起后把焦点还给标题，键盘用户不会"丢"到页面开头
@@ -95,12 +103,17 @@ export function AddressSwitcher({
               <span className="font-normal text-muted-foreground">{domain}</span>
             </span>
           )}
-          <ChevronDown className="text-muted-foreground" />
+          <ChevronDown
+            className={cn(
+              "text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+              open && "rotate-180",
+            )}
+          />
         </Button>
       </h1>
-      {/* 展开时才挂上，里面的列表查询也就只在展开时才跑 */}
-      {open ? (
+      {mounted ? (
         <SwitchPanel
+          open={open}
           currentId={currentId ?? ALL_ID}
           all={all}
           useOptions={useOptions}
@@ -118,6 +131,7 @@ export function AddressSwitcher({
 }
 
 function SwitchPanel({
+  open,
   currentId,
   all,
   useOptions,
@@ -126,6 +140,7 @@ function SwitchPanel({
   onPick,
   onClose,
 }: {
+  open: boolean;
   currentId: number;
   all?: { label: string; trailing?: ReactNode };
   useOptions: UseAddressOptions;
@@ -149,8 +164,8 @@ function SwitchPanel({
   const optionId = (id: number) => `${listId}-${id}`;
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    if (open) input.current?.focus();
+  }, [open]);
 
   const move = (step: number) => {
     const next = rows[(active + step + rows.length) % rows.length];
@@ -178,7 +193,12 @@ function SwitchPanel({
 
   const current = rows[active];
   return (
-    <div className="absolute top-full left-0 z-20 mt-1 w-88 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+    <div
+      data-state={open ? "open" : "closed"}
+      aria-hidden={!open || undefined}
+      inert={!open}
+      className="data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-top-1 data-[state=open]:slide-in-from-top-1 data-[state=closed]:fill-mode-forwards absolute top-full left-0 z-20 mt-1 w-88 max-w-[calc(100vw-2rem)] origin-top-left overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md duration-150 data-[state=closed]:pointer-events-none data-[state=closed]:animate-out data-[state=open]:animate-in motion-reduce:animate-none"
+    >
       <div className="relative p-1.5">
         <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -221,7 +241,7 @@ function SwitchPanel({
                 onMouseMove={() => setActiveId(row.id)}
                 onClick={() => onPick(row.id)}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-100",
                   index === active && "bg-accent text-accent-foreground",
                 )}
               >
@@ -262,7 +282,7 @@ function SwitchPanel({
                 onClose();
                 onSelect();
               }}
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
+              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
             >
               <Icon className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex-1">{label}</span>

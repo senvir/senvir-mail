@@ -43,6 +43,26 @@ export function useCopy() {
   return { copied, copy };
 }
 
+/** 复制 ↔ 对勾的图标切换：叠在同一格里淡入淡出加微缩放，不跳位 */
+export function CopyGlyph({
+  copied,
+  className,
+  copyClassName,
+}: {
+  copied: boolean;
+  className?: string;
+  copyClassName?: string;
+}) {
+  const motion =
+    "col-start-1 row-start-1 transition-[opacity,transform,color] duration-150 motion-reduce:transition-none";
+  return (
+    <span aria-hidden="true" className="inline-grid shrink-0 place-items-center">
+      <Copy className={cn(motion, className, copyClassName, copied ? "scale-75 opacity-0" : "scale-100 opacity-100")} />
+      <Check className={cn(motion, className, copied ? "scale-100 opacity-100" : "scale-75 opacity-0")} />
+    </span>
+  );
+}
+
 /** 只有图标的小复制钮（列表里的验证码、地址旁边用）。复制成功后图标变成对勾，读屏软件会念"已复制"。 */
 export function CopyIcon({ text, label, className }: { text: string; label: string; className?: string }) {
   const { t } = useTranslation();
@@ -62,7 +82,7 @@ export function CopyIcon({ text, label, className }: { text: string; label: stri
         className,
       )}
     >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      <CopyGlyph copied={copied} className="size-3.5" />
       <span aria-live="polite" className="sr-only">
         {copied ? t("common.copied") : ""}
       </span>
@@ -84,10 +104,33 @@ export function CopyButton({
 }) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
+  const textLabel = label ?? t("common.copy");
   return (
-    <Button type="button" variant={variant} onClick={() => void copy(text)} className={cn("min-w-20", className)}>
-      {copied ? <Check /> : <Copy />}
-      <span aria-live="polite">{copied ? t("common.copied") : (label ?? t("common.copy"))}</span>
+    <Button type="button" variant={variant} onClick={() => void copy(text)} className={cn("min-w-20 px-3", className)}>
+      <CopyGlyph copied={copied} />
+      {/* 两段文字叠在同一格里：淡入淡出切换，按钮宽度也不会跟着抖动 */}
+      <span className="inline-grid place-items-center">
+        <span
+          className={cn(
+            "col-start-1 row-start-1 transition-opacity duration-150 motion-reduce:transition-none",
+            copied ? "opacity-0" : "opacity-100",
+          )}
+        >
+          {textLabel}
+        </span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "col-start-1 row-start-1 transition-opacity duration-150 motion-reduce:transition-none",
+            copied ? "opacity-100" : "opacity-0",
+          )}
+        >
+          {t("common.copied")}
+        </span>
+      </span>
+      <span aria-live="polite" className="sr-only">
+        {copied ? t("common.copied") : ""}
+      </span>
     </Button>
   );
 }

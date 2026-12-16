@@ -32,6 +32,7 @@ import {
   useDeviceKeys,
 } from "@/lib/anon";
 import { splitAddress } from "@/lib/format";
+import { useSpinning } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,7 @@ export function AnonWorkspace({
   const current = list.find((item) => item.id === chosen) ?? list[0] ?? null;
   const messages = useAnonMessages(current?.id ?? null);
   const mails = messages.data?.pages.flatMap((page) => page.items) ?? [];
+  const refreshSpin = useSpinning(messages.isRefetching && !messages.isFetchingNextPage);
 
   useRealtime(identified, isAdmin ? NO_KEYS : keys, {
     onMail: (addressIds) => {
@@ -239,7 +241,11 @@ export function AnonWorkspace({
                   void messages.refetch();
                   void addresses.refetch();
                 }}
-                className={cn(messages.isRefetching && "[&_svg]:animate-spin motion-reduce:[&_svg]:animate-none")}
+                onAnimationIteration={refreshSpin.onAnimationIteration}
+                className={cn(
+                  refreshSpin.spinning &&
+                    "motion-safe:[&_svg]:animate-spin motion-safe:[&_svg]:[animation-duration:700ms]",
+                )}
               />
             </div>
             <div className="overflow-hidden rounded-lg border bg-card">

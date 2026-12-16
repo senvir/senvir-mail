@@ -10,6 +10,24 @@ export function useDebounced<T>(value: T, delay: number): T {
   return settled;
 }
 
+/** 转圈动画至少转完一整圈再停：接口几十毫秒就回来时，图标不会转到一半突然弹回原位 */
+export function useSpinning(active: boolean, durationMs = 700) {
+  const [spinning, setSpinning] = useState(active);
+  if (active && !spinning) setSpinning(true);
+  // 兜底：后台标签页或系统关闭动效时 animationiteration 不会触发，到一圈时间后自然收尾
+  useEffect(() => {
+    if (active || !spinning) return;
+    const timer = window.setTimeout(() => setSpinning(false), durationMs + 50);
+    return () => window.clearTimeout(timer);
+  }, [active, spinning, durationMs]);
+  return {
+    spinning,
+    onAnimationIteration: () => {
+      if (!active) setSpinning(false);
+    },
+  };
+}
+
 /** 多宽算电脑：和样式里的 md 断点一致 */
 export const DESKTOP_QUERY = "(min-width: 768px)";
 

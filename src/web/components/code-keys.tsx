@@ -1,7 +1,7 @@
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { CopyButton, useCopy } from "@/components/copy";
+import { CopyButton, CopyGlyph, useCopy } from "@/components/copy";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +90,7 @@ export function LinkChip({ link, compact = false }: { link: string; compact?: bo
       title={open}
       aria-label={open}
       className={cn(
-        "meta-text relative z-10 inline-flex h-6 items-center gap-1.5 rounded-sm border bg-background text-[13px] text-foreground-2 shadow-xs outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
+        "meta-text relative z-10 inline-flex h-6 items-center gap-1.5 rounded-sm border bg-background text-[13px] text-foreground-2 shadow-xs outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30",
         compact ? "w-6 shrink-0 justify-center" : "min-w-0 max-w-40 px-2",
       )}
     >
@@ -115,10 +115,10 @@ export function CodeChip({ code }: { code: string }) {
       title={copied ? t("common.copied") : t("inbox.copyCode")}
       aria-label={`${t("inbox.copyCode")} ${code}`}
       onClick={() => void copy(code)}
-      className="meta-text relative z-10 inline-flex h-6 max-w-full shrink-0 items-center gap-1.5 rounded-sm border border-(--keycap-border) bg-(image:--keycap-bg) pr-1.5 pl-2 font-medium text-[13px] tracking-[0.06em] shadow-[0_1px_0_var(--input)] outline-none hover:[&_svg]:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="meta-text relative z-10 inline-flex h-6 max-w-full shrink-0 items-center gap-1.5 rounded-sm border border-(--keycap-border) bg-(image:--keycap-bg) pr-1.5 pl-2 font-medium text-[13px] tracking-[0.06em] shadow-[0_1px_0_var(--input)] outline-none transition-colors duration-150 hover:[&_svg]:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
       <span className="truncate">{code}</span>
-      {copied ? <Check className="size-3.5 shrink-0" /> : <Copy className="size-3.5 shrink-0 text-muted-foreground" />}
+      <CopyGlyph copied={copied} className="size-3.5" copyClassName="text-muted-foreground" />
       <span aria-live="polite" className="sr-only">
         {copied ? t("common.copied") : ""}
       </span>

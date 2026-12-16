@@ -234,7 +234,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
                 onChange={() => setStyle(option)}
                 className="peer sr-only"
               />
-              <span className="flex h-7 items-center rounded-sm px-2.5 text-[13px] text-foreground-2 peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50">
+              <span className="flex h-7 items-center rounded-sm px-2.5 text-[13px] text-foreground-2 transition-[color,background-color,box-shadow] duration-150 hover:text-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50">
                 {t(`settings.style.${option}`)}
               </span>
             </label>
@@ -281,7 +281,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
                     type="button"
                     aria-pressed={format === preset}
                     onClick={() => pickFormat(preset)}
-                    className="meta-text h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+                    className="meta-text h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none transition-[color,background-color,box-shadow] duration-150 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
                   >
                     {PRESET_EXAMPLES[preset]}
                   </button>
