@@ -180,17 +180,15 @@ describe("域名和长期邮箱", () => {
     const { mailboxes } = await (await c.get("/mailboxes")).json<{ mailboxes: object[] }>();
     const noForward = { forwardTargetId: null, forwardKeep: true };
     expect(mailboxes).toEqual([
-      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, messages: 2, ...noForward },
-      {
-        id: expect.any(Number),
-        address: "news@example.com",
-        memo: "订阅",
-        paused: false,
-        unread: 0,
-        messages: 0,
-        ...noForward,
-      },
+      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, ...noForward },
+      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0, ...noForward },
     ]);
+    expect(await (await c.get("/mailboxes/totals")).json()).toEqual({
+      totals: expect.arrayContaining([
+        { id: mailboxId, messages: 2 },
+        { id: expect.any(Number), messages: 0 },
+      ]),
+    });
 
     expect(await (await c.get(`/mailboxes/${mailboxId}/stats`)).json()).toEqual({ messages: 2 });
     expect((await c.send("DELETE", `/mailboxes/${mailboxId}`)).status).toBe(200);
@@ -209,13 +207,13 @@ describe("域名和长期邮箱", () => {
     ).mailbox.id;
     await deliver("a@example.com", rawMail({ subject: "one", text: "1" }));
     const list = async () =>
-      (await (await c.get("/mailboxes")).json<{ mailboxes: { id: number; paused: boolean; messages: number }[] }>())
-        .mailboxes;
+      (await (await c.get("/mailboxes")).json<{ mailboxes: { id: number; paused: boolean }[] }>()).mailboxes;
 
     // 邮件数把回收站里的也算上，和删除时一起删掉的数目一致
     const [mail] = (await (await c.get(`/messages?scope=${a}`)).json<ListBody>()).items;
     await c.send("POST", "/messages/batch", { ids: [mail?.id], action: "trash" });
-    expect((await list()).find((m) => m.id === a)?.messages).toBe(1);
+    const { totals } = await (await c.get("/mailboxes/totals")).json<{ totals: { id: number; messages: number }[] }>();
+    expect(totals.find((m) => m.id === a)?.messages).toBe(1);
 
     expect(await (await c.send("POST", "/mailboxes/batch", { ids: [a, b, 999_999], paused: true })).json()).toEqual({
       updated: 2,

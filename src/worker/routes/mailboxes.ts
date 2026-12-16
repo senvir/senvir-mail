@@ -2,13 +2,13 @@ import { and, asc, count, countDistinct, eq, inArray, isNull, sql } from "drizzl
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { ADDRESS_BATCH_MAX, LOCAL_PART, MEMO_MAX } from "../../shared/rules";
+import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses, retireAddressIds } from "../anon";
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
 import { mailOfKind } from "../mail/kind";
 import { dbUsage } from "../storage";
-import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
 
@@ -34,8 +34,6 @@ const mailboxColumns = {
   forwardTargetId: addresses.forwardTargetId,
   forwardKeep: addresses.forwardKeep,
   unread: unreadCount,
-  /** 邮件总数，回收站里的也算：和删除时会一起删掉的数目一致（同 /:id/stats） */
-  messages: sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id)`,
 };
 
 const isLongMailbox = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "long"));
@@ -49,7 +47,6 @@ const mailboxPatch = z.object({
   /** 转发后站内还留不留一份 */
   forwardKeep: z.boolean().optional(),
 });
-const addressIds = z.array(z.number().int().positive()).min(1).max(ADDRESS_BATCH_MAX);
 
 /** 只留传了的字段；一个都没传、或者转发目标还没验证，就给出错误码 */
 async function checkPatch(db: Db, input: z.infer<typeof mailboxPatch>) {
@@ -83,6 +80,21 @@ export const mailboxRoutes = new Hono<AppEnv>()
       .where(eq(addresses.kind, "long"))
       .orderBy(asc(addresses.address));
     return c.json({ mailboxes: rows });
+  })
+
+  /**
+   * 邮箱管理里每个长期邮箱有几封信，回收站里的也算：和删除时会一起删掉的数目一致（同 /:id/stats）。
+   * 要把每封信都数一遍，所以不放进上面那个每个页面都在拉的列表里
+   */
+  .get("/totals", async (c) => {
+    const rows = await c.var.db
+      .select({
+        id: addresses.id,
+        messages: sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id)`,
+      })
+      .from(addresses)
+      .where(eq(addresses.kind, "long"));
+    return c.json({ totals: rows });
   })
 
   /** 侧栏和邮箱管理上的数字：匿名地址有几个、"未认领"里有几个地址收到了信、存储快满了没有 */

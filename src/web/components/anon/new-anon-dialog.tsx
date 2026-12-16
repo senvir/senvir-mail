@@ -25,8 +25,6 @@ import { settingsLink } from "@/lib/settings-tabs";
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 生成好了、或者点了"去设置"，页面要跳走的时候（手机上用来顺手收起抽屉） */
-  onLeave?: () => void;
 };
 
 /**
@@ -35,7 +33,8 @@ type Props = {
  */
 export function NewAnonDialog(props: Props) {
   const { t } = useTranslation();
-  const state = useAnonState();
+  // 点开才去拉：这个弹窗在好几个页面上一直挂着
+  const state = useAnonState(props.open);
   if (state.data) return <NewAnonReady state={state.data} {...props} />;
   return (
     <Notice {...props}>
@@ -44,7 +43,7 @@ export function NewAnonDialog(props: Props) {
   );
 }
 
-function NewAnonReady({ state, open, onOpenChange, onLeave }: Props & { state: AnonState }) {
+function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { generate, dialog } = useGenerate(state);
@@ -55,7 +54,7 @@ function NewAnonReady({ state, open, onOpenChange, onLeave }: Props & { state: A
     state.domains.find((item) => item.id === state.defaultDomainId) ??
     state.domains[0];
 
-  if (!domain) return <EnableDomain open={open} onOpenChange={onOpenChange} onLeave={onLeave} />;
+  if (!domain) return <EnableDomain open={open} onOpenChange={onOpenChange} />;
 
   return (
     <>
@@ -71,7 +70,6 @@ function NewAnonReady({ state, open, onOpenChange, onLeave }: Props & { state: A
           if (result.status === "done") {
             void qc.invalidateQueries({ queryKey: keys.pool });
             void qc.invalidateQueries({ queryKey: keys.counts });
-            onLeave?.();
             void navigate({ to: "/admin/anon/$addressId", params: { addressId: String(result.address.id) } });
           }
           return result;
@@ -86,7 +84,7 @@ function NewAnonReady({ state, open, onOpenChange, onLeave }: Props & { state: A
  * 还没有能生成匿名地址的域名：有只用于长期的域名，就问一句要不要把它改成"两者都用"，改完弹窗直接变成生成表单；
  * 一个域名都没有，才让人去设置里添加。
  */
-function EnableDomain({ open, onOpenChange, onLeave }: Props) {
+function EnableDomain({ open, onOpenChange }: Props) {
   const { t } = useTranslation();
   const domains = useDomains();
   const update = useUpdateDomain();
@@ -95,13 +93,7 @@ function EnableDomain({ open, onOpenChange, onLeave }: Props) {
   const picked = candidates.find((item) => item.id === pickedId) ?? candidates[0];
   const toSettings = (label: string, variant: "default" | "outline") => (
     <Button asChild variant={variant}>
-      <Link
-        {...settingsLink("domains")}
-        onClick={() => {
-          onOpenChange(false);
-          onLeave?.();
-        }}
-      >
+      <Link {...settingsLink("domains")} onClick={() => onOpenChange(false)}>
         {label}
       </Link>
     </Button>

@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { Ellipsis, Forward, MailPlus, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
-import { ErrorText, linkClass } from "@/components/form";
-import { MailboxSettingsDialog, NewMailboxDialog } from "@/components/mailbox-dialogs";
-import { addressLinkClass, MemoInput } from "@/components/manage/memo-input";
+import { ErrorText } from "@/components/form";
+import { ForwardFields, MailboxSettingsDialog, NewMailboxDialog } from "@/components/mailbox-dialogs";
+import { addressLinkClass, Chip, MemoInput } from "@/components/manage/memo-input";
 import { PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
@@ -26,8 +26,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { splitAddress } from "@/lib/format";
 import {
@@ -36,9 +34,9 @@ import {
   useDeleteMailboxes,
   useForwardTargets,
   useMailboxes,
+  useMailboxTotals,
   useUpdateMailbox,
 } from "@/lib/queries";
-import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
 const NO_MAILBOXES: Mailbox[] = [];
@@ -50,6 +48,7 @@ const NO_MAILBOXES: Mailbox[] = [];
 export function LongTab() {
   const { t } = useTranslation();
   const mailboxes = useMailboxes();
+  const totals = useMailboxTotals().data;
   const targets = useForwardTargets();
   const batch = useBatchMailboxes();
   const [query, setQuery] = useState("");
@@ -132,6 +131,7 @@ export function LongTab() {
               <MailboxRow
                 key={mailbox.id}
                 mailbox={mailbox}
+                messages={totals?.get(mailbox.id)}
                 forwardTo={emailOf(mailbox.forwardTargetId)}
                 picked={picks.has(mailbox.id)}
                 onPick={() => picks.toggle(mailbox.id)}
@@ -178,6 +178,7 @@ function BatchButton({ icon, label, onClick }: { icon: ReactNode; label: string;
 
 function MailboxRow({
   mailbox,
+  messages,
   forwardTo,
   picked,
   onPick,
@@ -185,6 +186,8 @@ function MailboxRow({
   onDelete,
 }: {
   mailbox: Mailbox;
+  /** 有几封信；还没数出来时不显示 */
+  messages: number | undefined;
   forwardTo: string | undefined;
   picked: boolean;
   onPick: () => void;
@@ -214,7 +217,7 @@ function MailboxRow({
           {mailbox.unread > 0 ? <Chip solid>{t("nav.unread", { count: mailbox.unread })}</Chip> : null}
         </div>
         <p className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-          <span>{t("pool.mails", { count: mailbox.messages })}</span>
+          {messages === undefined ? null : <span>{t("pool.mails", { count: messages })}</span>}
           {forwardTo ? (
             <span className="min-w-0 truncate">
               {t(mailbox.forwardKeep ? "inbox.forwardNote" : "inbox.forwardOnlyNote", { email: forwardTo })}
@@ -255,19 +258,6 @@ function MailboxRow({
   );
 }
 
-function Chip({ children, solid = false }: { children: ReactNode; solid?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 text-[11px] leading-none",
-        solid ? "border-transparent bg-primary text-primary-foreground" : "text-foreground-2",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
 /** 给选中的邮箱统一设置转发：选一个验证过的目标（或不转发），选要不要在站内留一份。会替掉它们各自原来的设置 */
 function ForwardDialog({
   mailboxes,
@@ -301,7 +291,6 @@ function ForwardForm({ mailboxes, onDone }: { mailboxes: Mailbox[]; onDone: () =
   const [chosen, setChosen] = useState<number | null | undefined>(undefined);
   const [keep, setKeep] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const selectId = useId();
   // 没动过就默认第一个验证过的目标；一个都没有就是"不转发"
   const targetId = chosen === undefined ? (verified[0]?.id ?? null) : chosen;
 
@@ -323,45 +312,14 @@ function ForwardForm({ mailboxes, onDone }: { mailboxes: Mailbox[]; onDone: () =
 
   return (
     <div className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={selectId} className="font-medium text-sm">
-          {t("mailbox.forwardTo")}
-        </label>
-        <Select
-          value={String(targetId ?? "none")}
-          onValueChange={(next) => setChosen(next === "none" ? null : Number(next))}
-        >
-          <SelectTrigger id={selectId}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
-            {verified.map((target) => (
-              <SelectItem key={target.id} value={String(target.id)}>
-                {target.email}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-muted-foreground text-xs">
-          {t("mailbox.forwardHint")}
-          {t("common.gap")}
-          <Link {...settingsLink("forward")} onClick={onDone} className={linkClass}>
-            {t("mailbox.forwardManage")}
-          </Link>
-        </p>
-      </div>
-      {targetId === null ? null : (
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium text-sm">{t("mailbox.forwardKeep")}</p>
-            <p className="mt-0.5 text-muted-foreground text-xs">
-              {keep ? t("mailbox.forwardKeepOn") : t("mailbox.forwardKeepOff")}
-            </p>
-          </div>
-          <Switch checked={keep} onCheckedChange={setKeep} label={t("mailbox.forwardKeep")} className="mt-0.5" />
-        </div>
-      )}
+      <ForwardFields
+        choices={verified}
+        targetId={targetId}
+        onTargetChange={setChosen}
+        keep={keep}
+        onKeepChange={setKeep}
+        onLeave={onDone}
+      />
       <ErrorText>{error}</ErrorText>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>
@@ -389,8 +347,11 @@ function DeleteMailboxesDialog({
 }) {
   const { t } = useTranslation();
   const remove = useDeleteMailboxes();
+  const totals = useMailboxTotals();
   const many = mailboxes.length > 1;
-  const count = mailboxes.reduce((sum, m) => sum + m.messages, 0);
+  // 还没数出来时不让删：不能在不知道有几封信的情况下说"没有邮件"
+  const perMailbox = totals.data;
+  const count = perMailbox ? mailboxes.reduce((sum, m) => sum + (perMailbox.get(m.id) ?? 0), 0) : undefined;
   return (
     <ConfirmDialog
       open={open}
@@ -401,22 +362,24 @@ function DeleteMailboxesDialog({
           : t("mailbox.deleteTitle", { address: mailboxes[0]?.address ?? "" })
       }
       body={
-        many
-          ? count > 0
-            ? t("manage.deleteManyBody", { count })
-            : t("manage.deleteManyBodyEmpty")
-          : count > 0
-            ? t("mailbox.deleteBody", { count })
-            : t("mailbox.deleteBodyEmpty")
+        count === undefined
+          ? t(totals.isError ? "common.failed" : "common.loading")
+          : many
+            ? count > 0
+              ? t("manage.deleteManyBody", { count })
+              : t("manage.deleteManyBodyEmpty")
+            : count > 0
+              ? t("mailbox.deleteBody", { count })
+              : t("mailbox.deleteBodyEmpty")
       }
       confirmLabel={
         many
           ? t("manage.deleteManyAction", { count: mailboxes.length })
-          : count > 0
+          : count
             ? t("mailbox.deleteAction", { count })
             : t("mailbox.deleteActionEmpty")
       }
-      pending={remove.isPending}
+      pending={remove.isPending || count === undefined}
       onConfirm={() =>
         remove.mutate(
           mailboxes.map((m) => m.id),

@@ -34,7 +34,6 @@ function AnonAddressPage() {
         heading={<AnonPicker current={target} />}
         memo={target?.memo}
         back="anon"
-        backLabel={t("pool.back")}
         notFoundTitle={t("pool.notFoundTitle")}
         notFoundBody={t("pool.notFoundBody")}
         actions={[

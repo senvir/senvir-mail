@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { NewAnonDialog } from "@/components/anon/new-anon-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
-import { addressLinkClass, MemoInput } from "@/components/manage/memo-input";
+import { addressLinkClass, Chip, MemoInput } from "@/components/manage/memo-input";
 import { PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
@@ -155,15 +155,9 @@ function PoolRow({
             <span className="font-normal text-muted-foreground">{domain}</span>
           </Link>
           <CopyIcon text={item.address} label={t("inbox.copyAddress")} />
-          <span
-            title={mine ? t("pool.ownerMeHint") : t("pool.ownerVisitorHint")}
-            className={cn(
-              "inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 text-[11px] leading-none",
-              mine ? "border-transparent bg-primary text-primary-foreground" : "text-foreground-2",
-            )}
-          >
+          <Chip solid={mine} title={mine ? t("pool.ownerMeHint") : t("pool.ownerVisitorHint")}>
             {mine ? t("pool.ownerMe") : t("pool.ownerVisitor")}
-          </span>
+          </Chip>
         </div>
         <p className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground text-xs">
           <span>{t("pool.mails", { count: item.messages })}</span>

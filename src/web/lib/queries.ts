@@ -28,6 +28,8 @@ export const keys = {
   health: ["health"] as const,
   domains: ["domains"] as const,
   mailboxes: ["mailboxes"] as const,
+  /** 邮箱管理里每个邮箱有几封信。挂在 mailboxes 下面，邮箱列表重拉时它也跟着重拉 */
+  mailboxTotals: ["mailboxes", "totals"] as const,
   /** 侧栏上"未认领""匿名池"旁边的数字 */
   counts: ["counts"] as const,
   settings: ["settings"] as const,
@@ -58,6 +60,8 @@ const fetchAuth = () => call(api.auth.state.$get());
 const fetchHealth = () => call(api.health.$get());
 const fetchDomains = async () => (await call(api.domains.$get())).domains;
 const fetchMailboxes = async () => (await call(api.mailboxes.$get())).mailboxes;
+const fetchMailboxTotals = async () =>
+  new Map((await call(api.mailboxes.totals.$get())).totals.map((row) => [row.id, row.messages]));
 const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
 const fetchStorage = () => call(api.storage.$get());
@@ -125,6 +129,11 @@ export function useDomains() {
 
 export function useMailboxes() {
   return useQuery({ queryKey: keys.mailboxes, queryFn: fetchMailboxes, refetchInterval: usePollInterval() });
+}
+
+/** 每个长期邮箱有几封信（按邮箱编号查），只有邮箱管理用 */
+export function useMailboxTotals() {
+  return useQuery({ queryKey: keys.mailboxTotals, queryFn: fetchMailboxTotals, refetchInterval: usePollInterval() });
 }
 
 export function useCounts() {

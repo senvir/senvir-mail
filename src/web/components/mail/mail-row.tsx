@@ -169,7 +169,7 @@ export function MailRow({
           {showTo ? (
             <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
               <ArrowRight className="size-3 shrink-0" />
-              {toLink && !selecting && mail.addressId ? (
+              {toLink && !selecting ? (
                 <Link
                   {...(toLink === "anon"
                     ? { to: "/admin/anon/$addressId", params: { addressId: String(mail.addressId) } }

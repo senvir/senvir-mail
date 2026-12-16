@@ -264,7 +264,6 @@ export const en: Messages = {
     deleteManyBody:
       "All mail for these addresses ({{count}}) is deleted forever. If someone writes to them again, they show up here again.",
     deleteManyAction: "Delete addresses ({{count}})",
-    back: "Back to Manage mailboxes",
     detailNote: "Mail is deleted after 30 days",
     notFoundTitle: "No such address",
     notFoundBody: "It may have been deleted, or already made into a mailbox.",
@@ -298,7 +297,6 @@ export const en: Messages = {
     noMatch: "No matching address",
     emptyTitle: "No temp addresses yet",
     emptyBody: "Addresses created here or on the temp mail page show up here.",
-    back: "Back to Manage mailboxes",
     notFoundTitle: "No such address",
     notFoundBody: "It may have been deleted, or already made long-term.",
   },
@@ -319,6 +317,7 @@ export const en: Messages = {
   },
   manage: {
     title: "Manage mailboxes",
+    back: "Back to Manage mailboxes",
     tabs: {
       long: "Long-term",
       anon: "Temp",

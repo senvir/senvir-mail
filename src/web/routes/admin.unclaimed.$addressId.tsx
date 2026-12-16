@@ -55,7 +55,6 @@ function UnclaimedAddressPage() {
           ) : null
         }
         back="unclaimed"
-        backLabel={t("unclaimed.back")}
         note={t("unclaimed.detailNote")}
         notFoundTitle={t("unclaimed.notFoundTitle")}
         notFoundBody={t("unclaimed.notFoundBody")}

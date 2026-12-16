@@ -41,7 +41,6 @@ export function AddressMailPage({
   heading,
   memo,
   back,
-  backLabel,
   note,
   notFoundTitle,
   notFoundBody,
@@ -56,7 +55,6 @@ export function AddressMailPage({
   heading: ReactNode;
   memo?: string;
   back: Back;
-  backLabel: string;
   /** 鼠标放到头部"临时"标记上显示的那句"这个地址是什么情况"；不给就不放这个标记（从侧栏「临时邮箱」进来的不用再提醒） */
   note?: string;
   notFoundTitle: string;
@@ -75,7 +73,7 @@ export function AddressMailPage({
           <EmptyState icon={MailX} title={notFoundTitle} body={notFoundBody}>
             <Button asChild variant="outline">
               <Link to="/admin/manage/$tab" params={{ tab: back }}>
-                {backLabel}
+                {t("manage.back")}
               </Link>
             </Button>
           </EmptyState>

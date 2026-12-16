@@ -257,7 +257,6 @@ export const zh = {
     deleteManyTitle: "删除选中的 {{count}} 个地址的全部邮件？",
     deleteManyBody: "这些地址的 {{count}} 封邮件会彻底删除，无法恢复。以后再有信发到这些地址，它们还会重新出现在这里。",
     deleteManyAction: "删除 {{count}} 个地址",
-    back: "回到邮箱管理",
     detailNote: "邮件 30 天后自动删除",
     notFoundTitle: "没有这个地址",
     notFoundBody: "它可能已经被删除，或者已经建成了正式邮箱。",
@@ -288,7 +287,6 @@ export const zh = {
     noMatch: "没有匹配的地址",
     emptyTitle: "还没有临时邮箱",
     emptyBody: "在这里或临时邮箱页生成的地址都会出现在这里。",
-    back: "回到邮箱管理",
     notFoundTitle: "没有这个地址",
     notFoundBody: "它可能已经被删除，或者已经转成了长期邮箱。",
   },
@@ -309,6 +307,7 @@ export const zh = {
   },
   manage: {
     title: "邮箱管理",
+    back: "回到邮箱管理",
     tabs: {
       long: "长期",
       anon: "临时",

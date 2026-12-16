@@ -1,12 +1,28 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { MEMO_MAX } from "../../../shared/rules";
 
 /** 管理页各行里的地址名：点了去看它的信 */
 export const addressLinkClass =
   "meta-text min-w-0 truncate rounded-sm font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+/** 管理页各行地址名后面的小标记（已暂停、几封未读、我/访客）；solid 是实心的醒目版 */
+export function Chip({ children, solid = false, title }: { children: ReactNode; solid?: boolean; title?: string }) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 text-[11px] leading-none",
+        solid ? "border-transparent bg-primary text-primary-foreground" : "text-foreground-2",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 /**
  * 行里的备注：直接在这儿打字，点到别处或者按回车就保存了，没有单独的保存按钮。

@@ -2,11 +2,11 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { ADDRESS_BATCH_MAX, MEMO_MAX } from "../../shared/rules";
+import { MEMO_MAX } from "../../shared/rules";
 import { IDS_PER_STATEMENT } from "../db";
 import { addresses, messages } from "../db/schema";
 import { mailOfKind } from "../mail/kind";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, listColumns, searchNeedle, toListItem } from "./messages";
 
@@ -117,22 +117,18 @@ export const unclaimedRoutes = new Hono<AppEnv>()
   })
 
   /** 一次删一批，和单个删除一样不记进"用过"名单。只动未认领的地址，别的类型的 id 会被跳过 */
-  .post(
-    "/delete",
-    jsonBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(ADDRESS_BATCH_MAX) })),
-    async (c) => {
-      const db = c.var.db;
-      const { ids } = c.req.valid("json");
-      let deleted = 0;
-      for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
-        const chunk = inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT));
-        const rows = await db
-          .delete(addresses)
-          .where(and(chunk, eq(addresses.kind, "unclaimed")))
-          .returning({ id: addresses.id });
-        deleted += rows.length;
-      }
-      sweepAfterDelete(c, db);
-      return c.json({ deleted });
-    },
-  );
+  .post("/delete", jsonBody(z.object({ ids: addressIds })), async (c) => {
+    const db = c.var.db;
+    const { ids } = c.req.valid("json");
+    let deleted = 0;
+    for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
+      const chunk = inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT));
+      const rows = await db
+        .delete(addresses)
+        .where(and(chunk, eq(addresses.kind, "unclaimed")))
+        .returning({ id: addresses.id });
+      deleted += rows.length;
+    }
+    sweepAfterDelete(c, db);
+    return c.json({ deleted });
+  });
