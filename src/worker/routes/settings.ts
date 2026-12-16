@@ -139,7 +139,11 @@ export const settingsRoutes = new Hono<AppEnv>()
       let anonToSave = anon;
       if (anon) {
         const domainIds = anon.domainIds ? await existingDomainIds(db, anon.domainIds) : undefined;
-        const allowed = new Set(domainIds ?? (await existingDomainIds(db, currentAnon.domainIds)));
+        // 没有默认域名要核对时，不必再查一遍现在还在的域名
+        const needsAllowed = anon.defaultDomainId != null || currentAnon.defaultDomainId != null;
+        const allowed = new Set(
+          needsAllowed ? (domainIds ?? (await existingDomainIds(db, currentAnon.domainIds))) : [],
+        );
         // 这次明确指定的默认域名必须在勾选里。没指定时，旧的如果已经不在，就清掉，别挡住别的保存
         if (anon.defaultDomainId != null && !allowed.has(anon.defaultDomainId)) {
           return c.json({ error: "invalid_input" as const }, 400);
