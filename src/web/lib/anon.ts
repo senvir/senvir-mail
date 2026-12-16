@@ -164,8 +164,8 @@ export type AnonState = Awaited<ReturnType<typeof fetchState>>;
 export type AnonAddress = Awaited<ReturnType<typeof fetchAddresses>>[number];
 type AnonMailPage = Awaited<ReturnType<typeof fetchMessages>>;
 
-export function useAnonState() {
-  return useQuery({ queryKey: anonKeys.state, queryFn: fetchState, staleTime: 60_000 });
+export function useAnonState(enabled = true) {
+  return useQuery({ queryKey: anonKeys.state, queryFn: fetchState, staleTime: 60_000, enabled });
 }
 
 export function useAnonAddresses(enabled: boolean) {

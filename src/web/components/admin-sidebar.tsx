@@ -1,26 +1,10 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  ChevronsUpDown,
-  ExternalLink,
-  Ghost,
-  Inbox,
-  LogOut,
-  type LucideIcon,
-  Plus,
-  Search,
-  Settings,
-  Trash2,
-  UserRound,
-  UserRoundX,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { ChevronsUpDown, ExternalLink, Ghost, Inbox, LogOut, type LucideIcon, Settings, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
-import { IconAction } from "@/components/icon-action";
-import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { ThemeToggle } from "@/components/prefs";
-import { AlertBadge, type StorageAlert, useStorageAlert } from "@/components/storage-alert";
+import { useStorageAlert } from "@/components/storage-alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -29,9 +13,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { NewVersionChip, useHasNewVersion } from "@/components/update";
-import { splitAddress } from "@/lib/format";
-import { type Mailbox, useCounts, useLogout, useMailboxes } from "@/lib/queries";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useHasNewVersion } from "@/components/update";
+import { useCounts, useLogout, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const navItemClass =
@@ -39,195 +23,57 @@ const navItemClass =
 const navActiveClass =
   "bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--highlight)] hover:bg-sidebar-accent";
 
-/** 邮箱超过这么多个时，标题行换成筛选框，列表限高、自己滚动 */
-const FILTER_FROM = 8;
-
 function NavItem({
   to,
-  exact = false,
   icon: Icon,
   label,
   count,
-  alert,
-  newVersion = false,
   onNavigate,
 }: {
   to: string;
-  exact?: boolean;
   icon: LucideIcon;
   label: string;
-  /** 右边的数字（未读数、地址数之类），0 不显示 */
+  /** 右边的灰色数字（未读数），0 不显示 */
   count?: number;
-  /** 右边红色的提醒（存储快满、已满） */
-  alert?: StorageAlert | null;
-  /** 右边的"新版本"小角标（有红色提醒时让位给提醒） */
-  newVersion?: boolean;
   onNavigate?: () => void;
 }) {
-  // 高亮和 aria-current 交给 Link 自己判断，只在 /admin 这一项要求精确匹配（不算网址里"正在看哪封信"的参数）
+  // 高亮和 aria-current 交给 Link 自己判断，不算网址里"正在看哪封信"的参数
   return (
     <Link
       to={to}
       onClick={onNavigate}
-      activeOptions={{ exact, includeSearch: false }}
+      activeOptions={{ exact: true, includeSearch: false }}
       className={navItemClass}
       activeProps={{ className: navActiveClass }}
     >
       <Icon className="size-4 shrink-0 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {count ? <span className="meta-text shrink-0 text-muted-foreground text-xs">{count}</span> : null}
-      {alert ? <AlertBadge alert={alert} /> : newVersion ? <NewVersionChip /> : null}
     </Link>
   );
 }
 
-function MailboxItem({ mailbox, onNavigate }: { mailbox: Mailbox; onNavigate?: () => void }) {
-  const { t } = useTranslation();
-  const [local, domain] = splitAddress(mailbox.address);
-  return (
-    <Link
-      to="/admin/mailbox/$mailboxId"
-      params={{ mailboxId: String(mailbox.id) }}
-      onClick={onNavigate}
-      activeOptions={{ includeSearch: false }}
-      title={mailbox.memo ? `${mailbox.address}\n${mailbox.memo}` : mailbox.address}
-      className={navItemClass}
-      activeProps={{ className: navActiveClass }}
-    >
-      <span className="meta-text min-w-0 flex-1 truncate text-[13px]">
-        <span className={cn(mailbox.unread > 0 ? "font-medium text-sidebar-foreground" : "text-sidebar-foreground/85")}>
-          {local}
-        </span>
-        <span className="text-muted-foreground">{domain}</span>
-      </span>
-      {mailbox.paused ? (
-        <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
-          {t("nav.paused")}
-        </span>
-      ) : null}
-      {mailbox.unread > 0 ? (
-        <span
-          role="img"
-          className="meta-text shrink-0 text-sidebar-foreground text-xs"
-          aria-label={t("nav.unread", { count: mailbox.unread })}
-        >
-          {mailbox.unread}
-        </span>
-      ) : null}
-    </Link>
-  );
-}
-
-/** 长期邮箱这一段：有未读的排前面；多了可以筛选，列表限高，下面还有内容时底部渐隐。 */
-function MailboxSection({ onNavigate }: { onNavigate?: () => void }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const mailboxes = useMailboxes();
-  const [creating, setCreating] = useState(false);
-  const [filter, setFilter] = useState("");
-  const scroller = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-
-  const all = mailboxes.data;
-  const sorted = useMemo(
-    () =>
-      [...(all ?? [])].sort(
-        (a, b) => Number(b.unread > 0) - Number(a.unread > 0) || a.address.localeCompare(b.address),
-      ),
-    [all],
-  );
-  const filterable = sorted.length > FILTER_FROM;
-  const needle = filterable ? filter.trim().toLowerCase() : "";
-  const shown = needle
-    ? sorted.filter((m) => m.address.includes(needle) || m.memo.toLowerCase().includes(needle))
-    : sorted;
-
-  // 下面还有没露出来的邮箱时，底部渐隐，提示可以往下滚
-  const shownCount = shown.length;
-  useEffect(() => {
-    const el = scroller.current;
-    // 一个邮箱都没显示时没有滚动区；显示的个数变了要重新量一次
-    if (!el || shownCount === 0) return;
-    const update = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => {
-      el.removeEventListener("scroll", update);
-      observer.disconnect();
-    };
-  }, [shownCount]);
-
-  const openFirst = () => {
-    const first = shown[0];
-    if (!first) return;
-    onNavigate?.();
-    void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(first.id) } });
+/**
+ * 侧栏各项点过去的地方：已经在看某个地址时点自己那一项，留在这个地址上（以后加了星标、已发送这些，
+ * 在它们之间换来换去时也一样）；从另一边过来就回到"全部"
+ */
+function useNavTargets() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return {
+    inbox: /^\/admin\/mailbox\/\d+/.exec(pathname)?.[0] ?? "/admin",
+    anon: /^\/admin\/anon\/\d+/.exec(pathname)?.[0] ?? "/admin/anon",
   };
-
-  return (
-    <>
-      <div className="mt-5 mb-1 flex h-7 shrink-0 items-center gap-1 pr-1 pl-2">
-        {filterable ? (
-          <div className="relative -ml-1 min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-1.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") openFirst();
-                if (event.key === "Escape" && filter) {
-                  event.stopPropagation();
-                  setFilter("");
-                }
-              }}
-              placeholder={t("nav.filterMailboxes", { count: sorted.length })}
-              aria-label={t("nav.filterLabel")}
-              className="h-7 w-full min-w-0 rounded-md bg-foreground/6 pr-2 pl-6 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 md:text-xs"
-            />
-          </div>
-        ) : (
-          <h2 className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{t("nav.longTerm")}</h2>
-        )}
-        <IconAction icon={Plus} label={t("nav.newMailbox")} onClick={() => setCreating(true)} className="size-6" />
-      </div>
-
-      {sorted.length === 0 ? (
-        <p className="px-2 py-1 text-muted-foreground text-xs">
-          {mailboxes.isPending ? t("common.loading") : t("nav.noMailboxes")}
-        </p>
-      ) : shown.length === 0 ? (
-        <p className="px-2 py-1 text-muted-foreground text-xs">{t("nav.noMatch")}</p>
-      ) : (
-        <div
-          ref={scroller}
-          className={cn(
-            "quiet-scroll -mx-2 grid max-h-[274px] shrink-0 content-start gap-0.5 px-2",
-            more && "fade-bottom",
-          )}
-        >
-          {shown.map((mailbox) => (
-            <MailboxItem key={mailbox.id} mailbox={mailbox} onNavigate={onNavigate} />
-          ))}
-        </div>
-      )}
-
-      <NewMailboxDialog open={creating} onOpenChange={setCreating} onLeave={onNavigate} />
-    </>
-  );
 }
 
-/** 后台侧边栏：顶上是名字和深浅色切换，下面是导航和邮箱列表。手机里放进抽屉，内容不变。 */
+/**
+ * 后台侧边栏：顶上是名字和深浅色切换；上面一区是"看哪一类信"（收件箱、匿名，以后加星标、已发送这些和标签），
+ * 最底下是账号和设置图标。看哪个邮箱、去邮箱管理都在邮件列表头部的下拉里。手机里放进抽屉，内容不变。
+ */
 export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
-  const mailboxes = useMailboxes();
-  // 未认领旁边是邮件数，匿名池旁边是地址数
-  const counts = useCounts();
-  const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
-  const storageAlert = useStorageAlert();
-  const newVersion = useHasNewVersion();
+  const targets = useNavTargets();
+  const unread = (useMailboxes().data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
+  const anonUnread = useCounts().data?.anonUnread;
 
   return (
     <div className="flex h-full flex-col">
@@ -237,44 +83,14 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <nav aria-label={t("nav.label")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
-        <NavItem to="/admin" exact icon={Inbox} label={t("nav.all")} count={unread} onNavigate={onNavigate} />
-
-        <MailboxSection onNavigate={onNavigate} />
-
-        <div className="mt-5 mb-1 flex h-6 shrink-0 items-center px-2 text-muted-foreground text-xs">
-          {t("nav.other")}
-        </div>
-        <NavItem
-          to="/admin/unclaimed"
-          icon={UserRoundX}
-          label={t("nav.unclaimed")}
-          count={counts.data?.unclaimed}
-          onNavigate={onNavigate}
-        />
-        <NavItem
-          to="/admin/pool"
-          icon={Ghost}
-          label={t("nav.pool")}
-          count={counts.data?.pool}
-          onNavigate={onNavigate}
-        />
-        <NavItem to="/admin/trash" icon={Trash2} label={t("nav.trash")} onNavigate={onNavigate} />
-
-        <div className="mt-4 grid shrink-0 gap-0.5">
-          <NavItem
-            to="/admin/settings"
-            icon={Settings}
-            label={t("nav.settings")}
-            alert={storageAlert}
-            newVersion={newVersion}
-            onNavigate={onNavigate}
-          />
-        </div>
+        <NavItem to={targets.inbox} icon={Inbox} label={t("nav.inbox")} count={unread} onNavigate={onNavigate} />
+        <NavItem to={targets.anon} icon={Ghost} label={t("nav.anon")} count={anonUnread} onNavigate={onNavigate} />
+        {/* 下面空着：以后放星标、已发送这些和标签 */}
       </nav>
 
-      {/* 放在导航外面：邮箱多到导航要滚动时，它也一直在最底下 */}
-      <div className="shrink-0 px-2 pb-2">
+      <div className="flex shrink-0 items-center gap-1 px-2 pb-2">
         <AccountMenu onNavigate={onNavigate} />
+        <SettingsLink onNavigate={onNavigate} />
       </div>
     </div>
   );
@@ -289,7 +105,7 @@ function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
       <DropdownMenuTrigger
         className={cn(
           navItemClass,
-          "h-10 w-full text-left data-[state=open]:bg-foreground/6 data-[state=open]:text-sidebar-foreground",
+          "h-10 min-w-0 flex-1 text-left data-[state=open]:bg-foreground/6 data-[state=open]:text-sidebar-foreground",
         )}
       >
         <Avatar className="size-6">
@@ -314,5 +130,43 @@ function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** 账号右边的设置：只有图标。存储快满（红点）或有新版本（黑点）时右上角带个小圆点，说明在提示里 */
+function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useTranslation();
+  const storageAlert = useStorageAlert();
+  const newVersion = useHasNewVersion();
+  const note = storageAlert?.label ?? (newVersion ? t("nav.newVersion") : null);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Link
+          to="/admin/settings"
+          onClick={onNavigate}
+          activeOptions={{ includeSearch: false }}
+          className={cn(navItemClass, "relative size-10 justify-center px-0")}
+          activeProps={{ className: navActiveClass }}
+        >
+          <Settings className="size-4 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
+          <span className="sr-only">{t("nav.settings")}</span>
+          {note ? (
+            <span
+              role="img"
+              aria-label={note}
+              className={cn(
+                "absolute top-2 right-2 size-2 rounded-full ring-2 ring-sidebar",
+                storageAlert ? "bg-destructive" : "bg-foreground",
+              )}
+            />
+          ) : null}
+        </Link>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4}>
+        <span className="block">{t("nav.settings")}</span>
+        {note ? <span className="block opacity-75">{note}</span> : null}
+      </TooltipContent>
+    </Tooltip>
   );
 }

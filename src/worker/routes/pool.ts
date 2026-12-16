@@ -2,11 +2,11 @@ import { and, count, desc, eq, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { MEMO_MAX, POOL_DELETE_MAX } from "../../shared/rules";
-import { deleteAnonAddresses } from "../anon";
+import { MEMO_MAX } from "../../shared/rules";
+import { retireAddressIds } from "../anon";
 import { addresses } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
-import { lastMailAt, mailCount } from "./mailboxes";
+import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
+import { lastMailAt, mailCount, unreadCount } from "./mailboxes";
 import { contains, searchNeedle } from "./messages";
 
 /** 匿名池一页多少个地址 */
@@ -19,6 +19,7 @@ const poolColumns = {
   ownerAdmin: addresses.ownerAdmin,
   createdAt: addresses.createdAt,
   messages: mailCount,
+  unread: unreadCount,
   lastMailAt,
 };
 
@@ -29,6 +30,7 @@ function toPoolItem(row: {
   ownerAdmin: boolean;
   createdAt: Date;
   messages: number;
+  unread: number;
   lastMailAt: number | null;
 }) {
   return {
@@ -38,6 +40,7 @@ function toPoolItem(row: {
     /** 谁生成的：me = 管理员自己登录着生成的；visitor = 访客凭口令生成的 */
     owner: row.ownerAdmin ? ("me" as const) : ("visitor" as const),
     messages: row.messages,
+    unread: row.unread,
     createdAt: row.createdAt.getTime(),
     lastMailAt: row.lastMailAt,
   };
@@ -126,12 +129,8 @@ export const poolRoutes = new Hono<AppEnv>()
   })
 
   /** 删除一批匿名地址（单个删除也走这里）：邮件一起删，地址以后不能再用 */
-  .post(
-    "/delete",
-    jsonBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(POOL_DELETE_MAX) })),
-    async (c) => {
-      const deleted = await deleteAnonAddresses(c.var.db, c.req.valid("json").ids);
-      sweepAfterDelete(c, c.var.db);
-      return c.json({ deleted });
-    },
-  );
+  .post("/delete", jsonBody(z.object({ ids: addressIds })), async (c) => {
+    const deleted = await retireAddressIds(c.var.db, c.req.valid("json").ids, "anon");
+    sweepAfterDelete(c, c.var.db);
+    return c.json({ deleted });
+  });

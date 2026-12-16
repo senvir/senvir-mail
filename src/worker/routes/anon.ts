@@ -10,7 +10,6 @@ import {
   type AnonConfig,
   anonDomains,
   defaultDomain,
-  deleteAnonAddresses,
   getAnonConfig,
   hashKeys,
   insertAnonAddress,
@@ -21,6 +20,7 @@ import {
   prefixProblem,
   rateTake,
   rateWait,
+  retireAddressIds,
   turnstileActive,
   verifyTurnstile,
 } from "../anon";
@@ -254,7 +254,7 @@ export const anonRoutes = new Hono<AnonEnv>()
     const db = c.var.db;
     const own = await ownAddress(db, c.var.viewer, c.req.param("id"));
     if (!own) return c.json({ error: "not_found" as const }, 404);
-    await deleteAnonAddresses(db, [own.id]);
+    await retireAddressIds(db, [own.id], "anon");
     sweepAfterDelete(c, db);
     return c.json({ ok: true });
   })

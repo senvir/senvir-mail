@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, Minus, Paperclip, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -76,6 +77,7 @@ export function MailRow({
   picked,
   selecting,
   showTo,
+  toLink,
   canStar,
   onOpen,
   onPick,
@@ -86,8 +88,10 @@ export function MailRow({
   picked: boolean;
   /** 正在多选：点这一行是选上或取消，不是打开 */
   selecting: boolean;
-  /** 在"全部邮箱"和回收站里，显示这封信是发给哪个地址的 */
+  /** 在"全部邮箱"、所有匿名信和回收站里，显示这封信是发给哪个地址的 */
   showTo: boolean;
+  /** "全部邮箱"和所有匿名信里，收件地址可以点，去看那个邮箱（匿名地址）的信 */
+  toLink?: "mailbox" | "anon";
   canStar: boolean;
   onOpen: () => void;
   onPick: () => void;
@@ -165,7 +169,18 @@ export function MailRow({
           {showTo ? (
             <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
               <ArrowRight className="size-3 shrink-0" />
-              <span className="truncate">{mail.toAddr}</span>
+              {toLink && !selecting ? (
+                <Link
+                  {...(toLink === "anon"
+                    ? { to: "/admin/anon/$addressId", params: { addressId: String(mail.addressId) } }
+                    : { to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mail.addressId) } })}
+                  className="relative z-10 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {mail.toAddr}
+                </Link>
+              ) : (
+                <span className="truncate">{mail.toAddr}</span>
+              )}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{mail.preview}</span>

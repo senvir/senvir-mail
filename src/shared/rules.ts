@@ -158,8 +158,8 @@ export const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
 /** "查看原始邮件"最多显示开头这么多字节，再长的请下载 .eml 看 */
 export const RAW_VIEW_BYTES = 512 * 1024;
 
-/** 后台匿名池一次请求最多删多少个地址；页面上选得更多时分几次发 */
-export const POOL_DELETE_MAX = 200;
+/** 邮箱管理里一次请求最多批量处理多少个地址；页面上选得更多时分几次发 */
+export const ADDRESS_BATCH_MAX = 200;
 
 /** 开放 API 的密钥都以它开头，一眼能认出是 SenvirMail 的密钥 */
 export const API_KEY_PREFIX = "smk_";

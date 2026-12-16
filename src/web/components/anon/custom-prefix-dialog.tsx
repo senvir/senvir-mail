@@ -22,6 +22,7 @@ type AnonDomain = AnonState["domains"][number];
 /**
  * 自己填前缀：前缀 + @ + 域名。被别人占着、以前用过、或者是留给域名管理者的前缀，都会说清楚是哪一种。
  * 生成的事交给外面（onGenerate）：要不要人机验证、次数够不够，都由那边管。
+ * optional 时（后台侧栏的新建）前缀可以不填，不填就按设置里的格式随机生成。
  */
 export function CustomPrefixDialog({
   open,
@@ -30,6 +31,7 @@ export function CustomPrefixDialog({
   domainId,
   onDomainChange,
   onGenerate,
+  optional = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,14 +39,15 @@ export function CustomPrefixDialog({
   domainId: number;
   onDomainChange: (id: number) => void;
   /** 返回的结果里 done 表示生成好了（外面已经切到新地址），这里只管关掉弹窗 */
-  onGenerate: (localPart: string) => Promise<GenerateResult>;
+  onGenerate: (localPart?: string) => Promise<GenerateResult>;
+  optional?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("anon.custom")}</DialogTitle>
+          <DialogTitle>{optional ? t("nav.newAnon") : t("anon.custom")}</DialogTitle>
           <DialogDescription>{t("anon.customHint")}</DialogDescription>
         </DialogHeader>
         {/* 表单放在里面一层：每次打开都是一张新的空表 */}
@@ -54,6 +57,7 @@ export function CustomPrefixDialog({
           onDomainChange={onDomainChange}
           onGenerate={onGenerate}
           onClose={() => onOpenChange(false)}
+          optional={optional}
         />
       </DialogContent>
     </Dialog>
@@ -66,12 +70,14 @@ function PrefixForm({
   onDomainChange,
   onGenerate,
   onClose,
+  optional,
 }: {
   domains: AnonDomain[];
   domainId: number;
   onDomainChange: (id: number) => void;
-  onGenerate: (localPart: string) => Promise<GenerateResult>;
+  onGenerate: (localPart?: string) => Promise<GenerateResult>;
   onClose: () => void;
+  optional: boolean;
 }) {
   const { t } = useTranslation();
   const [prefix, setPrefix] = useState("");
@@ -82,13 +88,13 @@ function PrefixForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const localPart = prefix.trim().toLowerCase();
-    if (!LOCAL_PART.test(localPart)) {
+    if ((localPart || !optional) && !LOCAL_PART.test(localPart)) {
       setError(t("mailbox.invalidLocalPart"));
       return;
     }
     setError(null);
     setPending(true);
-    const result = await onGenerate(localPart);
+    const result = await onGenerate(localPart || undefined);
     setPending(false);
     if (result.status === "done") onClose();
     else if (result.status === "failed") setError(result.message);
@@ -108,6 +114,7 @@ function PrefixForm({
               autoCapitalize="none"
               spellCheck={false}
               maxLength={64}
+              placeholder={optional ? t("anon.randomPlaceholder") : undefined}
               aria-invalid={error ? true : undefined}
               className="meta-text min-w-0 flex-1 bg-card"
             />
@@ -140,7 +147,7 @@ function PrefixForm({
         <Button type="button" variant="outline" onClick={onClose}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" disabled={pending || !prefix.trim()}>
+        <Button type="submit" disabled={pending || (!optional && !prefix.trim())}>
           {t("anon.generate")}
         </Button>
       </DialogFooter>

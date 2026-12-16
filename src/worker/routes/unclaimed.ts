@@ -3,9 +3,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import { MEMO_MAX } from "../../shared/rules";
+import { idIn } from "../db";
 import { addresses, messages } from "../db/schema";
 import { mailOfKind } from "../mail/kind";
-import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, listColumns, searchNeedle, toListItem } from "./messages";
 
@@ -113,4 +114,16 @@ export const unclaimedRoutes = new Hono<AppEnv>()
     if (!row) return c.json({ error: "not_found" as const }, 404);
     sweepAfterDelete(c, c.var.db);
     return c.json({ ok: true });
+  })
+
+  /** 一次删一批，和单个删除一样不记进"用过"名单。只动未认领的地址，别的类型的 id 会被跳过 */
+  .post("/delete", jsonBody(z.object({ ids: addressIds })), async (c) => {
+    const db = c.var.db;
+    const { ids } = c.req.valid("json");
+    const rows = await db
+      .delete(addresses)
+      .where(and(idIn(addresses.id, ids), eq(addresses.kind, "unclaimed")))
+      .returning({ id: addresses.id });
+    sweepAfterDelete(c, db);
+    return c.json({ deleted: rows.length });
   });

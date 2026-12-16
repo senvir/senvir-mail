@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AddressMailPage } from "@/components/address-mail-page";
+import { AddressSwitcher } from "@/components/address-switcher";
 import { ClaimDialog, DeleteUnclaimedDialog } from "@/components/unclaimed-dialogs";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { useUnclaimedAddress, useUnclaimedList } from "@/lib/queries";
@@ -42,13 +43,18 @@ function UnclaimedAddressPage() {
         address={address}
         mailId={mail ?? null}
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
-        switcher={{
-          useOptions: useUnclaimedOptions,
-          placeholder: t("unclaimed.searchPlaceholder"),
-          onSwitch: (id) => void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(id) } }),
-        }}
-        back="/admin/unclaimed"
-        backLabel={t("unclaimed.back")}
+        heading={
+          target ? (
+            <AddressSwitcher
+              address={target.address}
+              currentId={target.id}
+              useOptions={useUnclaimedOptions}
+              placeholder={t("unclaimed.searchPlaceholder")}
+              onSwitch={(id) => void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(id) } })}
+            />
+          ) : null
+        }
+        back="unclaimed"
         note={t("unclaimed.detailNote")}
         notFoundTitle={t("unclaimed.notFoundTitle")}
         notFoundBody={t("unclaimed.notFoundBody")}
@@ -59,10 +65,10 @@ function UnclaimedAddressPage() {
       />
       <ClaimDialog target={target} open={claimOpen} onOpenChange={setClaimOpen} />
       <DeleteUnclaimedDialog
-        target={target}
+        targets={target ? [target] : []}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onDeleted={() => void navigate({ to: "/admin/unclaimed" })}
+        onDeleted={() => void navigate({ to: "/admin/manage/$tab", params: { tab: "unclaimed" } })}
       />
     </>
   );

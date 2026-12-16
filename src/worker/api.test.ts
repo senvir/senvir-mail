@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LOGIN_WINDOW_MS, MAX_LOGIN_FAILS, takeLoginAttempt } from "./auth";
 import { getDb } from "./db";
 import { handleEmail } from "./email";
-import { adminClient, clearData, client, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
+import { adminClient, clearData, client, errorOf, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
 
 interface ListItem {
   id: number;
@@ -183,11 +183,103 @@ describe("域名和长期邮箱", () => {
       { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, ...noForward },
       { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0, ...noForward },
     ]);
+    expect(await (await c.get("/mailboxes/totals")).json()).toEqual({
+      totals: expect.arrayContaining([
+        { id: mailboxId, messages: 2 },
+        { id: expect.any(Number), messages: 0 },
+      ]),
+    });
 
     expect(await (await c.get(`/mailboxes/${mailboxId}/stats`)).json()).toEqual({ messages: 2 });
     expect((await c.send("DELETE", `/mailboxes/${mailboxId}`)).status).toBe(200);
     const left = await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>();
     expect(left?.n).toBe(0);
+  });
+
+  it("批量：暂停恢复、统一转发、删除，只动长期邮箱", async () => {
+    const c = await adminClient();
+    const { mailboxId: a, domainId } = await seedMailbox(c, "a");
+    const b = (
+      await (await c.send("POST", "/mailboxes", { localPart: "b", domainId })).json<{ mailbox: { id: number } }>()
+    ).mailbox.id;
+    const keep = (
+      await (await c.send("POST", "/mailboxes", { localPart: "keep", domainId })).json<{ mailbox: { id: number } }>()
+    ).mailbox.id;
+    await deliver("a@example.com", rawMail({ subject: "one", text: "1" }));
+    const list = async () =>
+      (await (await c.get("/mailboxes")).json<{ mailboxes: { id: number; paused: boolean }[] }>()).mailboxes;
+
+    // 邮件数把回收站里的也算上，和删除时一起删掉的数目一致
+    const [mail] = (await (await c.get(`/messages?scope=${a}`)).json<ListBody>()).items;
+    await c.send("POST", "/messages/batch", { ids: [mail?.id], action: "trash" });
+    const { totals } = await (await c.get("/mailboxes/totals")).json<{ totals: { id: number; messages: number }[] }>();
+    expect(totals.find((m) => m.id === a)?.messages).toBe(1);
+
+    expect(await (await c.send("POST", "/mailboxes/batch", { ids: [a, b, 999_999], paused: true })).json()).toEqual({
+      updated: 2,
+    });
+    expect((await list()).map((m) => [m.id, m.paused])).toEqual([
+      [a, true],
+      [b, true],
+      [keep, false],
+    ]);
+    expect((await c.send("POST", "/mailboxes/batch", { ids: [a] })).status).toBe(400);
+    expect((await c.send("POST", "/mailboxes/batch", { ids: [], paused: false })).status).toBe(400);
+
+    // 转发目标要先通过验证
+    const target = await env.DB.prepare(
+      "INSERT INTO forward_targets (email, verified_at, created_at) VALUES ('me@other.test', NULL, 0) RETURNING id",
+    ).first<{ id: number }>();
+    const fwd = { ids: [a, b], forwardTargetId: target?.id, forwardKeep: false };
+    expect(await errorOf(await c.send("POST", "/mailboxes/batch", fwd))).toBe("target_not_verified");
+    await env.DB.prepare("UPDATE forward_targets SET verified_at = 1").run();
+    expect((await c.send("POST", "/mailboxes/batch", fwd)).status).toBe(200);
+    const forwarded = await env.DB.prepare(
+      "SELECT count(*) AS n FROM addresses WHERE forward_target_id IS NOT NULL AND forward_keep = 0",
+    ).first<{ n: number }>();
+    expect(forwarded?.n).toBe(2);
+
+    // 删除：邮件一起删，地址记进用过的名单；混进来的别的 id 不受影响
+    expect(await (await c.send("POST", "/mailboxes/delete", { ids: [a, b, 999_999] })).json()).toEqual({ deleted: 2 });
+    expect((await list()).map((m) => m.id)).toEqual([keep]);
+    const left = await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>();
+    expect(left?.n).toBe(0);
+    const used = await env.DB.prepare("SELECT count(*) AS n FROM used_addresses").first<{ n: number }>();
+    expect(used?.n).toBe(2);
+  });
+
+  it("批量：一次超过 100 个也行；中途出错整批不生效", async () => {
+    const c = await adminClient();
+    const { domainId } = await seedMailbox(c, "a");
+    const { results } = await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+       INSERT INTO addresses (address, domain_id, kind, created_at) SELECT 'bulk' || i || '@example.com', ?, 'long', 0 FROM n
+       RETURNING id`,
+    )
+      .bind(domainId)
+      .all<{ id: number }>();
+    const ids = results.map((r) => r.id);
+    const last = ids.at(-1);
+    const n = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n;
+
+    // 让最后一个地址改不了、删不掉：前面的也都不能生效
+    await env.DB.prepare(
+      `CREATE TRIGGER no_update BEFORE UPDATE ON addresses WHEN OLD.id = ${last} BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    ).run();
+    await env.DB.prepare(
+      `CREATE TRIGGER no_delete BEFORE DELETE ON addresses WHEN OLD.id = ${last} BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    ).run();
+    expect((await c.send("POST", "/mailboxes/batch", { ids, paused: true })).status).toBe(500);
+    expect(await n("SELECT count(*) AS n FROM addresses WHERE paused = 1")).toBe(0);
+    expect((await c.send("POST", "/mailboxes/delete", { ids })).status).toBe(500);
+    expect(await n("SELECT count(*) AS n FROM addresses WHERE address LIKE 'bulk%'")).toBe(150);
+    expect(await n("SELECT count(*) AS n FROM used_addresses")).toBe(0);
+
+    await env.DB.prepare("DROP TRIGGER no_update").run();
+    await env.DB.prepare("DROP TRIGGER no_delete").run();
+    expect(await (await c.send("POST", "/mailboxes/batch", { ids, paused: true })).json()).toEqual({ updated: 150 });
+    expect(await (await c.send("POST", "/mailboxes/delete", { ids })).json()).toEqual({ deleted: 150 });
+    expect(await n("SELECT count(*) AS n FROM used_addresses")).toBe(150);
   });
 });
 

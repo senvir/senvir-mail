@@ -4,7 +4,7 @@ import { Shuffle } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText } from "@/components/form";
+import { ErrorText, linkClass } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
@@ -40,16 +40,7 @@ const RANDOM_PREFIX_LENGTH = 8;
  * 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。
  * 前缀旁边的按钮随机填一个，填好了照样能改。
  */
-export function NewMailboxDialog({
-  open,
-  onOpenChange,
-  onLeave,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** 建好了、或者点了"去设置"，页面要跳走的时候（手机上用来顺手收起抽屉） */
-  onLeave?: () => void;
-}) {
+export function NewMailboxDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -58,19 +49,13 @@ export function NewMailboxDialog({
           <DialogTitle>{t("mailbox.newTitle")}</DialogTitle>
         </DialogHeader>
         {/* 表单放在里面一层：每次打开都是一张新的空表 */}
-        <NewMailboxForm
-          onClose={() => onOpenChange(false)}
-          onDone={() => {
-            onOpenChange(false);
-            onLeave?.();
-          }}
-        />
+        <NewMailboxForm onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function NewMailboxForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const domains = useDomains();
@@ -91,7 +76,7 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
         <DialogDescription>{t("nav.newMailboxNeedsDomain")}</DialogDescription>
         <DialogFooter>
           <Button asChild>
-            <Link {...settingsLink("domains")} onClick={onDone}>
+            <Link {...settingsLink("domains")} onClick={onClose}>
               {t("inbox.goSettings")}
             </Link>
           </Button>
@@ -112,7 +97,7 @@ function NewMailboxForm({ onClose, onDone }: { onClose: () => void; onDone: () =
       { localPart: prefix, domainId: chosen.id, memo: memo.trim() },
       {
         onSuccess: (mailbox) => {
-          onDone();
+          onClose();
           void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mailbox.id) } });
         },
         onError: (cause) => {
@@ -207,21 +192,97 @@ export function MailboxSettingsDialog({
   mailbox,
   open,
   onOpenChange,
+  onDeleted,
 }: {
   mailbox: Mailbox;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 删掉之后去哪；不给就回"全部邮箱"（在这个邮箱自己的页面上删时，这一页已经没了） */
+  onDeleted?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <MailboxSettingsForm mailbox={mailbox} onDone={() => onOpenChange(false)} />
+        <MailboxSettingsForm mailbox={mailbox} onDone={() => onOpenChange(false)} onDeleted={onDeleted} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: () => void }) {
+/** 转发到哪个目标（或不转发）、转发后站内留不留一份。单个邮箱的设置和邮箱管理里的批量转发共用 */
+export function ForwardFields({
+  choices,
+  targetId,
+  onTargetChange,
+  keep,
+  onKeepChange,
+  onLeave,
+}: {
+  choices: { id: number; email: string }[];
+  targetId: number | null;
+  onTargetChange: (id: number | null) => void;
+  keep: boolean;
+  onKeepChange: (keep: boolean) => void;
+  /** 点"管理转发目标"去设置页时，先把弹窗关掉 */
+  onLeave: () => void;
+}) {
+  const { t } = useTranslation();
+  const selectId = useId();
+  return (
+    <>
+      <div className="grid gap-1.5">
+        <label htmlFor={selectId} className="font-medium text-sm">
+          {t("mailbox.forwardTo")}
+        </label>
+        {/* 选项的值不能是空字符串，"不转发"用 none 代替 */}
+        <Select
+          value={String(targetId ?? "none")}
+          onValueChange={(next) => onTargetChange(next === "none" ? null : Number(next))}
+        >
+          <SelectTrigger id={selectId}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
+            {choices.map((target) => (
+              <SelectItem key={target.id} value={String(target.id)}>
+                {target.email}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-muted-foreground text-xs">
+          {t("mailbox.forwardHint")}
+          {t("common.gap")}
+          <Link {...settingsLink("forward")} onClick={onLeave} className={linkClass}>
+            {t("mailbox.forwardManage")}
+          </Link>
+        </p>
+      </div>
+      {targetId === null ? null : (
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-sm">{t("mailbox.forwardKeep")}</p>
+            <p className="mt-0.5 text-muted-foreground text-xs">
+              {keep ? t("mailbox.forwardKeepOn") : t("mailbox.forwardKeepOff")}
+            </p>
+          </div>
+          <Switch checked={keep} onCheckedChange={onKeepChange} label={t("mailbox.forwardKeep")} className="mt-0.5" />
+        </div>
+      )}
+    </>
+  );
+}
+
+function MailboxSettingsForm({
+  mailbox,
+  onDone,
+  onDeleted,
+}: {
+  mailbox: Mailbox;
+  onDone: () => void;
+  onDeleted?: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const update = useUpdateMailbox();
@@ -234,7 +295,6 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const memoId = useId();
-  const forwardId = useId();
   // 只能选验证过的；这个邮箱现在用着的那个不管怎样都留在选项里
   const choices = (targets.data ?? []).filter((target) => target.verified || target.id === mailbox.forwardTargetId);
   const stats = useQuery({
@@ -274,7 +334,8 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
               remove.mutate(mailbox.id, {
                 onSuccess: () => {
                   onDone();
-                  void navigate({ to: "/admin" });
+                  if (onDeleted) onDeleted();
+                  else void navigate({ to: "/admin" });
                 },
                 onError: fail,
               })
@@ -327,55 +388,14 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
       </div>
       <fieldset className="grid gap-3 border-t pt-4">
         <legend className="sr-only">{t("mailbox.forward")}</legend>
-        <div className="grid gap-1.5">
-          <label htmlFor={forwardId} className="font-medium text-sm">
-            {t("mailbox.forwardTo")}
-          </label>
-          {/* 选项的值不能是空字符串，"不转发"用 none 代替 */}
-          <Select
-            value={String(forwardTargetId ?? "none")}
-            onValueChange={(next) => setForwardTargetId(next === "none" ? null : Number(next))}
-          >
-            <SelectTrigger id={forwardId}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
-              {choices.map((target) => (
-                <SelectItem key={target.id} value={String(target.id)}>
-                  {target.email}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">
-            {t("mailbox.forwardHint")}
-            {t("common.gap")}
-            <Link
-              {...settingsLink("forward")}
-              onClick={onDone}
-              className="rounded-sm text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              {t("mailbox.forwardManage")}
-            </Link>
-          </p>
-        </div>
-        {forwardTargetId === null ? null : (
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="font-medium text-sm">{t("mailbox.forwardKeep")}</p>
-              <p className="mt-0.5 text-muted-foreground text-xs">
-                {forwardKeep ? t("mailbox.forwardKeepOn") : t("mailbox.forwardKeepOff")}
-              </p>
-            </div>
-            <Switch
-              checked={forwardKeep}
-              onCheckedChange={setForwardKeep}
-              label={t("mailbox.forwardKeep")}
-              className="mt-0.5"
-            />
-          </div>
-        )}
+        <ForwardFields
+          choices={choices}
+          targetId={forwardTargetId}
+          onTargetChange={setForwardTargetId}
+          keep={forwardKeep}
+          onKeepChange={setForwardKeep}
+          onLeave={onDone}
+        />
       </fieldset>
       <ErrorText>{error}</ErrorText>
       <DialogFooter className="sm:items-center">

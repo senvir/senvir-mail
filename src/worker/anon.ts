@@ -11,7 +11,7 @@ import {
   RESERVED_LOCAL_PARTS,
 } from "../shared/rules";
 import { hmacHex, safeEqual, sha256Hex } from "./crypto";
-import { type Db, getOrCreateSetting, getSettings, IDS_PER_STATEMENT, setSettings } from "./db";
+import { type Db, getOrCreateSetting, getSettings, idIn, setSettings } from "./db";
 import { addresses, anonRate, domains, usedAddresses } from "./db/schema";
 
 /** 匿名页的设置，都存在 settings 表里 */
@@ -275,15 +275,12 @@ export async function retireAddresses(db: Db, where: SQL | undefined, now = Date
   return removed.length;
 }
 
-/** 删除匿名地址。只动匿名地址，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
-export async function deleteAnonAddresses(db: Db, ids: readonly number[], now = Date.now()): Promise<number> {
-  let deleted = 0;
-  for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
-    deleted += await retireAddresses(
-      db,
-      and(inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT)), eq(addresses.kind, "anon")),
-      now,
-    );
-  }
-  return deleted;
+/** 按 id 退役一批地址，整批一个事务。只动 kind 这一类，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
+export function retireAddressIds(
+  db: Db,
+  ids: readonly number[],
+  kind: "anon" | "long",
+  now = Date.now(),
+): Promise<number> {
+  return retireAddresses(db, and(idIn(addresses.id, ids), eq(addresses.kind, kind)), now);
 }

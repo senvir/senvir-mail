@@ -101,31 +101,39 @@ function ClaimForm({ target, onClose }: { target: UnclaimedTarget; onClose: () =
   );
 }
 
-/** 删掉一个未认领地址的全部邮件前的确认 */
+/** 删掉一个或一批未认领地址（连同全部邮件）前的确认 */
 export function DeleteUnclaimedDialog({
-  target,
+  targets,
   open,
   onOpenChange,
   onDeleted,
 }: {
-  target: UnclaimedTarget | null;
+  targets: UnclaimedTarget[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDeleted?: () => void;
 }) {
   const { t } = useTranslation();
   const remove = useDeleteUnclaimed();
+  const many = targets.length > 1;
+  const messages = targets.reduce((sum, target) => sum + target.messages, 0);
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("unclaimed.deleteTitle", { address: target?.address ?? "" })}
-      body={t("unclaimed.deleteBody", { count: target?.messages ?? 0 })}
-      confirmLabel={t("unclaimed.deleteAll")}
+      title={
+        many
+          ? t("unclaimed.deleteManyTitle", { count: targets.length })
+          : t("unclaimed.deleteTitle", { address: targets[0]?.address ?? "" })
+      }
+      body={many ? t("unclaimed.deleteManyBody", { count: messages }) : t("unclaimed.deleteBody", { count: messages })}
+      confirmLabel={many ? t("unclaimed.deleteManyAction", { count: targets.length }) : t("unclaimed.deleteAll")}
       pending={remove.isPending}
-      onConfirm={() => {
-        if (target) remove.mutate(target.id, { onSuccess: onDeleted, onSettled: () => onOpenChange(false) });
-      }}
+      onConfirm={() =>
+        targets.length === 0
+          ? undefined
+          : remove.mutateAsync(targets.map((target) => target.id)).then(() => onDeleted?.())
+      }
     />
   );
 }

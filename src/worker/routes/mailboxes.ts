@@ -1,13 +1,13 @@
-import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
-import { retireAddresses } from "../anon";
+import { retireAddresses, retireAddressIds } from "../anon";
+import { type Db, idIn } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
-import { mailOfKind } from "../mail/kind";
 import { dbUsage } from "../storage";
-import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
 
@@ -37,6 +37,37 @@ const mailboxColumns = {
 
 const isLongMailbox = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "long"));
 
+/** 单个改和批量改共用的字段 */
+const mailboxPatch = z.object({
+  memo: memo.optional(),
+  paused: z.boolean().optional(),
+  /** 转发到哪个目标（设置里加的、已经通过验证的）；null = 不转发 */
+  forwardTargetId: z.number().int().positive().nullable().optional(),
+  /** 转发后站内还留不留一份 */
+  forwardKeep: z.boolean().optional(),
+});
+
+/** 只留传了的字段；一个都没传、或者转发目标还没验证，就给出错误码 */
+async function checkPatch(db: Db, input: z.infer<typeof mailboxPatch>) {
+  const patch = {
+    ...(input.memo !== undefined ? { memo: input.memo } : {}),
+    ...(input.paused !== undefined ? { paused: input.paused } : {}),
+    ...(input.forwardTargetId !== undefined ? { forwardTargetId: input.forwardTargetId } : {}),
+    ...(input.forwardKeep !== undefined ? { forwardKeep: input.forwardKeep } : {}),
+  };
+  if (Object.keys(patch).length === 0) return { error: "invalid_input" as const };
+  if (input.forwardTargetId != null) {
+    // 没验证的目标 Cloudflare 不给转，选了也白选，所以不让选
+    const target = await db
+      .select({ verifiedAt: forwardTargets.verifiedAt })
+      .from(forwardTargets)
+      .where(eq(forwardTargets.id, input.forwardTargetId))
+      .get();
+    if (!target?.verifiedAt) return { error: "target_not_verified" as const };
+  }
+  return { patch };
+}
+
 export const mailboxRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
@@ -50,19 +81,46 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ mailboxes: rows });
   })
 
-  /** 侧栏上几个入口旁边的提示：匿名池里有几个地址、"未认领"里有几封邮件、存储快满了没有 */
+  /**
+   * 邮箱管理里每个长期邮箱有几封信，回收站里的也算：和删除时会一起删掉的数目一致（同 /:id/stats）。
+   * 要把每封信都数一遍，所以不放进上面那个每个页面都在拉的列表里
+   */
+  .get("/totals", async (c) => {
+    const rows = await c.var.db
+      .select({
+        id: addresses.id,
+        messages: sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id)`,
+      })
+      .from(addresses)
+      .where(eq(addresses.kind, "long"));
+    return c.json({ totals: rows });
+  })
+
+  /** 侧栏和邮箱管理上的数字：匿名地址有几个、"未认领"里有几个地址收到了信、存储快满了没有 */
   .get("/counts", async (c) => {
     const db = c.var.db;
-    const [pool, unclaimed] = await db.batch([
-      db.select({ n: count() }).from(addresses).where(eq(addresses.kind, "anon")),
+    const [anon, unclaimed] = await db.batch([
+      // 匿名地址有几个、一共几封未读，一次查完。未读是逐个地址走"只含未读"的小索引数再加起来，不用把匿名信全读一遍
+      db
+        .select({ n: count(), unread: sql<number>`coalesce(sum(${unreadCount}), 0)` })
+        .from(addresses)
+        .where(eq(addresses.kind, "anon")),
+      // 每个未认领地址只看有没有一封信（索引里找到第一封就停），不用把未认领的信全数一遍：读信、标已读都会刷新这个数
       db
         .select({ n: count() })
-        .from(messages)
-        .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
+        .from(addresses)
+        .where(
+          and(
+            eq(addresses.kind, "unclaimed"),
+            sql`EXISTS (SELECT 1 FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`,
+          ),
+        ),
     ]);
     const usage = await dbUsage(c.env);
     return c.json({
-      pool: pool[0]?.n ?? 0,
+      pool: anon[0]?.n ?? 0,
+      /** 所有匿名地址加起来的未读数：侧栏「匿名」旁边的数字 */
+      anonUnread: anon[0]?.unread ?? 0,
       unclaimed: unclaimed[0]?.n ?? 0,
       /** 数据库用了百分之几、快满了没有：侧栏"设置"旁边的提示和写满时的横幅用 */
       storage: { level: usage.level, percent: usage.percent },
@@ -99,7 +157,7 @@ export const mailboxRoutes = new Hono<AppEnv>()
         })
         .get();
       if (!row) return c.json({ error: "address_taken" as const }, 409);
-      return c.json({ mailbox: { ...row, unread: 0 } }, 201);
+      return c.json({ mailbox: { ...row, unread: 0, messages: 0 } }, 201);
     },
   )
 
@@ -111,44 +169,42 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ messages: row?.n ?? 0 });
   })
 
-  .patch(
-    "/:id",
-    jsonBody(
-      z.object({
-        memo: memo.optional(),
-        paused: z.boolean().optional(),
-        /** 转发到哪个目标（设置里加的、已经通过验证的）；null = 不转发 */
-        forwardTargetId: z.number().int().positive().nullable().optional(),
-        /** 转发后站内还留不留一份 */
-        forwardKeep: z.boolean().optional(),
-      }),
-    ),
-    async (c) => {
-      const db = c.var.db;
-      const id = idParam(c.req.param("id"));
-      if (id === null) return c.json({ error: "not_found" as const }, 404);
-      const input = c.req.valid("json");
-      const patch = {
-        ...(input.memo !== undefined ? { memo: input.memo } : {}),
-        ...(input.paused !== undefined ? { paused: input.paused } : {}),
-        ...(input.forwardTargetId !== undefined ? { forwardTargetId: input.forwardTargetId } : {}),
-        ...(input.forwardKeep !== undefined ? { forwardKeep: input.forwardKeep } : {}),
-      };
-      if (Object.keys(patch).length === 0) return c.json({ error: "invalid_input" as const }, 400);
-      if (input.forwardTargetId != null) {
-        // 没验证的目标 Cloudflare 不给转，选了也白选，所以不让选
-        const target = await db
-          .select({ verifiedAt: forwardTargets.verifiedAt })
-          .from(forwardTargets)
-          .where(eq(forwardTargets.id, input.forwardTargetId))
-          .get();
-        if (!target?.verifiedAt) return c.json({ error: "target_not_verified" as const }, 400);
-      }
-      const row = await db.update(addresses).set(patch).where(isLongMailbox(id)).returning({ id: addresses.id }).get();
-      if (!row) return c.json({ error: "not_found" as const }, 404);
-      return c.json({ ok: true });
-    },
-  )
+  /** 邮箱管理里一次改一批：暂停或恢复收信、统一设置转发。只动长期邮箱，别的类型的 id 会被跳过 */
+  .post("/batch", jsonBody(mailboxPatch.omit({ memo: true }).extend({ ids: addressIds })), async (c) => {
+    const db = c.var.db;
+    const { ids, ...input } = c.req.valid("json");
+    const checked = await checkPatch(db, input);
+    if ("error" in checked) return c.json({ error: checked.error }, 400);
+    const rows = await db
+      .update(addresses)
+      .set(checked.patch)
+      .where(and(idIn(addresses.id, ids), eq(addresses.kind, "long")))
+      .returning({ id: addresses.id });
+    return c.json({ updated: rows.length });
+  })
+
+  /** 一次删一批长期邮箱，和单个删除一样：邮件一起删，地址记进"已用过"名单 */
+  .post("/delete", jsonBody(z.object({ ids: addressIds })), async (c) => {
+    const deleted = await retireAddressIds(c.var.db, c.req.valid("json").ids, "long");
+    sweepAfterDelete(c, c.var.db);
+    return c.json({ deleted });
+  })
+
+  .patch("/:id", jsonBody(mailboxPatch), async (c) => {
+    const db = c.var.db;
+    const id = idParam(c.req.param("id"));
+    if (id === null) return c.json({ error: "not_found" as const }, 404);
+    const checked = await checkPatch(db, c.req.valid("json"));
+    if ("error" in checked) return c.json({ error: checked.error }, 400);
+    const row = await db
+      .update(addresses)
+      .set(checked.patch)
+      .where(isLongMailbox(id))
+      .returning({ id: addresses.id })
+      .get();
+    if (!row) return c.json({ error: "not_found" as const }, 404);
+    return c.json({ ok: true });
+  })
 
   /**
    * 删除邮箱：里面的邮件一起彻底删除（数据库的级联删除），地址记进"已用过"名单。

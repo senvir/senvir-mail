@@ -3,10 +3,12 @@ import { Globe, Inbox, MailPlus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ListHeading } from "@/components/list-heading";
 import { MailView } from "@/components/mail/mail-view";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { LongPicker } from "@/components/view-pickers";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { type MailScope, useDomains, useMailboxes } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
@@ -29,7 +31,6 @@ function InboxPage() {
   const domains = useDomains();
   const mailboxes = useMailboxes();
   const [creating, setCreating] = useState(false);
-  const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
 
   const empty =
     domains.data?.length === 0 ? (
@@ -54,16 +55,7 @@ function InboxPage() {
         scope={ALL}
         selectedId={mail ?? null}
         onSelect={(id, { replace }) => void navigate({ search: mailSearch(id), replace })}
-        title={
-          <>
-            <h1 className="min-w-0 truncate font-medium text-base">{t("inbox.title")}</h1>
-            {unread > 0 ? (
-              <span className="shrink-0 text-[13px] text-muted-foreground">
-                {t("inbox.unreadCount", { count: unread })}
-              </span>
-            ) : null}
-          </>
-        }
+        title={<ListHeading title={<LongPicker current={null} />} />}
         empty={empty}
       />
       <NewMailboxDialog open={creating} onOpenChange={setCreating} />

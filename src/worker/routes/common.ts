@@ -2,8 +2,9 @@ import { zValidator } from "@hono/zod-validator";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
-import type { ZodType } from "zod";
+import { type ZodType, z } from "zod";
 
+import { ADDRESS_BATCH_MAX } from "../../shared/rules";
 import {
   checkSession,
   clearLoginFailures,
@@ -165,6 +166,9 @@ export function sweepAfterDelete(c: Context, db: Db) {
     sweepRawOrphans(c.env as Env, db).catch((cause) => console.error("could not sweep raw messages", cause)),
   );
 }
+
+/** 邮箱管理里多选后一次处理的那批地址 id */
+export const addressIds = z.array(z.number().int().positive()).min(1).max(ADDRESS_BATCH_MAX);
 
 /** 网址里的数字 id；不是正整数时返回 null */
 export function idParam(value: string | undefined): number | null {

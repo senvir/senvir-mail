@@ -142,10 +142,10 @@ function searchCondition(q: string): SQL | undefined {
 }
 
 const listQuery = z.object({
-  /** all：全部长期邮箱；trash：回收站；数字：某一个邮箱 */
+  /** all：全部长期邮箱；anon：全部匿名地址；trash：回收站；数字：某一个邮箱 */
   scope: z
     .string()
-    .regex(/^(?:all|trash|[1-9]\d{0,15})$/)
+    .regex(/^(?:all|anon|trash|[1-9]\d{0,15})$/)
     .default("all"),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
@@ -165,9 +165,9 @@ export const messageRoutes = new Hono<AppEnv>()
       where.push(isNotNull(messages.deletedAt));
     } else {
       where.push(isNull(messages.deletedAt));
-      if (scope === "all") {
-        // "全部邮箱"只汇总长期邮箱，匿名和未认领的邮件不混进来
-        where.push(mailOfKind(db, "long"));
+      if (scope === "all" || scope === "anon") {
+        // "全部邮箱"只汇总长期邮箱，"匿名邮件"只汇总匿名地址，未认领的邮件哪边都不混进来
+        where.push(mailOfKind(db, scope === "all" ? "long" : "anon"));
       } else {
         where.push(eq(messages.addressId, Number(scope)));
       }
