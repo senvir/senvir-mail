@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorText } from "@/components/form";
@@ -36,17 +36,26 @@ export function ConfirmDialog({
 }) {
   const { t } = useTranslation();
   const [error, setError] = useState<unknown>(null);
+  // 每次点确认记一个号，框一关号就作废：关掉后才回来的结果不会给下次打开的框留下旧提示，也不会把它关掉
+  const attempt = useRef(0);
   const changeOpen = (next: boolean) => {
+    attempt.current += 1;
     setError(null);
     onOpenChange(next);
   };
   const confirm = () => {
+    attempt.current += 1;
+    const mine = attempt.current;
     setError(null);
     const result = onConfirm();
     if (result instanceof Promise) {
       result.then(
-        () => changeOpen(false),
-        (cause: unknown) => setError(cause ?? true),
+        () => {
+          if (attempt.current === mine) changeOpen(false);
+        },
+        (cause: unknown) => {
+          if (attempt.current === mine) setError(cause ?? true);
+        },
       );
     }
   };

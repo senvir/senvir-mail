@@ -41,18 +41,22 @@ export function MemoInput({
   const { t } = useTranslation();
   // 正在改的时候才有值；没在改就显示服务器上的备注
   const [draft, setDraft] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  // 没存成的是哪一份；框里还是这一份才标红，接着改了就不红
+  const [failedDraft, setFailedDraft] = useState<string | null>(null);
+  const failed = draft !== null && draft === failedDraft;
 
   const commit = () => {
     if (draft === null) return;
-    const next = draft.trim();
+    const sent = draft;
+    const next = sent.trim();
     if (next === memo) return setDraft(null);
+    // 回来时框里已经换成新打的字了，就不去动它：旧的这次成没成都不清掉、不标红新内容
     onSave(next).then(
       () => {
-        setDraft(null);
-        setFailed(false);
+        setDraft((current) => (current === sent ? null : current));
+        setFailedDraft((current) => (current === sent ? null : current));
       },
-      () => setFailed(true),
+      () => setFailedDraft(sent),
     );
   };
 
@@ -66,10 +70,7 @@ export function MemoInput({
       ) : null}
       <Input
         value={draft ?? memo}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setFailed(false);
-        }}
+        onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
