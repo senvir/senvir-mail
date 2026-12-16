@@ -39,24 +39,23 @@ export function MemoInput({
   onSave: (memo: string) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
-  // 正在改的时候才有值；没在改就显示服务器上的备注
-  const [draft, setDraft] = useState<string | null>(null);
-  // 没存成的是哪一份；框里还是这一份才标红，接着改了就不红
-  const [failedDraft, setFailedDraft] = useState<string | null>(null);
-  const failed = draft !== null && draft === failedDraft;
+  // 正在改的时候才有值；没在改就显示服务器上的备注。"没存成"跟着这份字走，一改字就不算了
+  const [edit, setEdit] = useState<{ text: string; failed: boolean } | null>(null);
+  const draft = edit?.text ?? null;
+  const failed = edit?.failed ?? false;
 
   const commit = () => {
     if (draft === null) return;
     const sent = draft;
     const next = sent.trim();
-    if (next === memo) return setDraft(null);
+    if (next === memo) return setEdit(null);
+    // 重试时先收起红框：再没存成会重新提示一次
+    setEdit({ text: sent, failed: false });
     // 回来时框里已经换成新打的字了，就不去动它：旧的这次成没成都不清掉、不标红新内容
+    const settle = (after: typeof edit) => setEdit((current) => (current?.text === sent ? after : current));
     onSave(next).then(
-      () => {
-        setDraft((current) => (current === sent ? null : current));
-        setFailedDraft((current) => (current === sent ? null : current));
-      },
-      () => setFailedDraft(sent),
+      () => settle(null),
+      () => settle({ text: sent, failed: true }),
     );
   };
 
@@ -70,7 +69,7 @@ export function MemoInput({
       ) : null}
       <Input
         value={draft ?? memo}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => setEdit({ text: event.target.value, failed: false })}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
