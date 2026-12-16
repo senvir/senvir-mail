@@ -232,6 +232,8 @@ export function useUpdatePoolMemo() {
     mutationFn: ({ id, memo }: { id: number; memo: string }) =>
       call(api.pool[":id"].$patch({ param: { id: String(id) }, json: { memo } })),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.pool }),
+    // 一次存完再存下一次：连着改两回时，先发的不会后到、把后改的盖掉
+    scope: { id: "pool-memo" },
   });
 }
 
@@ -384,6 +386,8 @@ export function useUpdateMailbox() {
       void qc.invalidateQueries({ queryKey: keys.forwardTargets });
       return qc.invalidateQueries({ queryKey: keys.mailboxes });
     },
+    // 一次改完再改下一次：连着改两回备注时，先发的不会后到、把后改的盖掉
+    scope: { id: "mailbox-update" },
   });
 }
 
