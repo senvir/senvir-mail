@@ -59,7 +59,7 @@ function AdminLayout() {
 
   // 后台开着就保持实时连接：来了新邮件，或者断线后重新连上，都把邮件列表和各处的数字重新拉一遍
   const refresh = () => void refreshMailData(queryClient);
-  useRealtime(true, [], { onMail: refresh, onResume: refresh });
+  useRealtime(true, { onMail: refresh, onResume: refresh });
 
   // 手机上正在读信时，读信区自己有"返回"那一排，顶上这条就让出来
   const reading = useRouterState({ select: (state) => (state.location.search as MailSearch).mail != null });

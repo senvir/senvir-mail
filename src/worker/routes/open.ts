@@ -282,8 +282,8 @@ export const openRoutes = new Hono<OpenEnv>()
   })
 
   /**
-   * 新建一个匿名地址（只有"读加新建"的密钥能用）。样式、默认域名都跟匿名页的设置走；
-   * 不过人机验证和按 IP 的次数限制，管着它的是"每把密钥每小时新建几个"。地址记在管理员名下，匿名池里看得到
+   * 新建一个临时地址（只有"读加新建"的密钥能用）。样式、默认域名、能用哪些域名都跟临时邮箱的设置走。
+   * 每把密钥每小时能新建几个，另有上限。
    */
   .post("/addresses", async (c) => {
     const key = c.var.apiKey;
@@ -292,11 +292,11 @@ export const openRoutes = new Hono<OpenEnv>()
     const input = parsed.data;
 
     const db = c.var.db;
-    const [config, list, limit] = await Promise.all([
+    const [config, limit] = await Promise.all([
       getAnonConfig(db),
-      anonDomains(db),
       getSetting(db, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
     ]);
+    const list = await anonDomains(db, config.domainIds);
     const domain = input.domain === undefined ? defaultDomain(list, config) : list.find((d) => d.name === input.domain);
     if (!domain) return c.json({ error: "domain_not_found" as const }, 404);
 
@@ -319,7 +319,6 @@ export const openRoutes = new Hono<OpenEnv>()
     }
 
     const row = await insertAnonAddress(db, config, domain, input.prefix, {
-      ownerAdmin: true,
       memo: input.memo ?? "",
       createdByKey: key.id,
     });

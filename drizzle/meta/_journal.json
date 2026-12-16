@@ -57,6 +57,13 @@
       "when": 1797306297692,
       "tag": "0007_open_api_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797411012593,
+      "tag": "0008_anon_admin_only",
+      "breakpoints": true
     }
   ]
 }

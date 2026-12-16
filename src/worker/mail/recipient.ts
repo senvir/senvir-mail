@@ -1,22 +1,13 @@
 import { eq } from "drizzle-orm";
 
 import type { Db } from "../db";
-import {
-  addresses,
-  type DomainPurpose,
-  domains,
-  forwardTargets,
-  type UnknownPolicy,
-  usedAddresses,
-} from "../db/schema";
+import { addresses, domains, forwardTargets, type UnknownPolicy, usedAddresses } from "../db/schema";
 
 export type RecipientDecision =
   | {
       accept: true;
       addressId: number;
       address: string;
-      /** 访客生成的匿名地址才有：实时推送靠它找到该通知哪台设备 */
-      ownerKeyHash: string | null;
       /** 长期邮箱设了转发、而且目标已通过验证时才有：转到哪、站内还留不留 */
       forward: { to: string; keep: boolean } | null;
     }
@@ -26,11 +17,10 @@ export type RecipientDecision =
 export const REJECT_UNKNOWN = "Address does not exist";
 export const REJECT_PAUSED = "This mailbox is not accepting mail right now";
 
-const domainColumns = { id: domains.id, purpose: domains.purpose, unknownPolicy: domains.unknownPolicy };
+const domainColumns = { id: domains.id, unknownPolicy: domains.unknownPolicy };
 
-/** 这个域名现在收不收"没建过的地址"。只用于匿名的域名没有"未认领"，一律不收 */
-const collectsUnknown = (domain: { purpose: DomainPurpose; unknownPolicy: UnknownPolicy }) =>
-  domain.purpose !== "anon" && domain.unknownPolicy === "unclaimed";
+/** 这个域名现在收不收"没建过的地址" */
+const collectsUnknown = (domain: { unknownPolicy: UnknownPolicy }) => domain.unknownPolicy === "unclaimed";
 
 /**
  * 一封信收不收：
@@ -47,11 +37,9 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
       id: addresses.id,
       kind: addresses.kind,
       paused: addresses.paused,
-      ownerKeyHash: addresses.ownerKeyHash,
       forwardKeep: addresses.forwardKeep,
       forwardTo: forwardTargets.email,
       forwardVerifiedAt: forwardTargets.verifiedAt,
-      purpose: domains.purpose,
       unknownPolicy: domains.unknownPolicy,
     })
     .from(addresses)
@@ -66,7 +54,7 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
       row.kind === "long" && row.forwardTo && row.forwardVerifiedAt
         ? { to: row.forwardTo, keep: row.forwardKeep }
         : null;
-    return { accept: true, addressId: row.id, address, ownerKeyHash: row.ownerKeyHash, forward };
+    return { accept: true, addressId: row.id, address, forward };
   }
 
   const at = address.lastIndexOf("@");
@@ -90,5 +78,5 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
       .returning({ id: addresses.id })
       .get()) ?? (await db.select({ id: addresses.id }).from(addresses).where(eq(addresses.address, address)).get());
   if (!created) return reject;
-  return { accept: true, addressId: created.id, address, ownerKeyHash: null, forward: null };
+  return { accept: true, addressId: created.id, address, forward: null };
 }

@@ -132,16 +132,16 @@ describe("登录", () => {
 });
 
 describe("域名和长期邮箱", () => {
-  it("添加域名、改用途；有邮箱时不能移除", async () => {
+  it("添加域名、改没建过的地址怎么处理；有邮箱时不能移除", async () => {
     const c = await adminClient();
-    expect((await c.send("POST", "/domains", { name: "not a domain", purpose: "long" })).status).toBe(400);
+    expect((await c.send("POST", "/domains", { name: "not a domain" })).status).toBe(400);
 
     const { domainId, mailboxId } = await seedMailbox(c, "hello", "Example.COM");
-    expect((await c.send("POST", "/domains", { name: "example.com", purpose: "both" })).status).toBe(409);
+    expect((await c.send("POST", "/domains", { name: "example.com" })).status).toBe(409);
 
-    expect((await c.send("PATCH", `/domains/${domainId}`, { purpose: "both" })).status).toBe(200);
+    expect((await c.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" })).status).toBe(200);
     expect(await (await c.get("/domains")).json()).toEqual({
-      domains: [{ id: domainId, name: "example.com", purpose: "both", unknownPolicy: "reject" }],
+      domains: [{ id: domainId, name: "example.com", unknownPolicy: "unclaimed" }],
     });
     expect((await c.send("PATCH", `/domains/${domainId}`, {})).status).toBe(400);
 
@@ -153,7 +153,7 @@ describe("域名和长期邮箱", () => {
     expect((await c.send("DELETE", `/domains/${domainId}`)).status).toBe(200);
   });
 
-  it("建邮箱：地址要合规、不能重复、域名要能用于长期邮箱", async () => {
+  it("建邮箱：地址要合规、不能重复，任何域名都能建", async () => {
     const c = await adminClient();
     const { domainId } = await seedMailbox(c);
 
@@ -163,10 +163,9 @@ describe("域名和长期邮箱", () => {
     }
     expect((await c.send("POST", "/mailboxes", { localPart: "HELLO", domainId })).status).toBe(409);
 
-    const anon = await c.send("POST", "/domains", { name: "tmp.example", purpose: "anon" });
+    const anon = await c.send("POST", "/domains", { name: "tmp.example" });
     const { domain } = await anon.json<{ domain: { id: number } }>();
-    const res = await c.send("POST", "/mailboxes", { localPart: "x", domainId: domain.id });
-    expect(await res.json()).toEqual({ error: "domain_not_long" });
+    expect((await c.send("POST", "/mailboxes", { localPart: "x", domainId: domain.id })).status).toBe(201);
   });
 
   it("列表带未读数；删除邮箱时邮件一起删掉", async () => {

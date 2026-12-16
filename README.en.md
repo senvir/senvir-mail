@@ -24,7 +24,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 ## Features
 
 - **Long-term mailboxes**: create any number of addresses in the admin console, browse mail by mailbox, unread or starred, and forward mail to an existing mailbox.
-- **Temporary addresses**: generate an address in one click on the anonymous page, with a prefix of random characters or memorable words in a format you can customize; set a passphrase to share the page with others.
+- **Temporary addresses**: once signed in, generate an address in one click on the temp mail page, with a prefix of random characters or memorable words in a format you can customize. The page is not open to anyone else.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
 - **Open API**: with a key, scripts can fetch codes or links, read mail and create anonymous addresses; each key can be limited in permission and in the addresses it can reach.
 - **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.

@@ -619,9 +619,11 @@ function HowToUse() {
   const { t, i18n } = useTranslation();
   const [endpoint, setEndpoint] = useState<Endpoint>("latest");
   const domainsQuery = useDomains();
+  const settings = useServerSettings();
   const domains = domainsQuery.data ?? [];
   const domain = domains[0]?.name ?? "example.com";
-  const anonDomain = domains.find((d) => d.purpose !== "long")?.name;
+  const anonIds = new Set(settings.data?.anon.domainIds ?? []);
+  const anonDomain = domains.find((item) => anonIds.has(item.id))?.name;
   const { request, response } = apiExample(endpoint, domain, anonDomain ?? domain);
   const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";

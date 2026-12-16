@@ -16,7 +16,6 @@ const poolColumns = {
   id: addresses.id,
   address: addresses.address,
   memo: addresses.memo,
-  ownerAdmin: addresses.ownerAdmin,
   createdAt: addresses.createdAt,
   messages: mailCount,
   unread: unreadCount,
@@ -27,7 +26,6 @@ function toPoolItem(row: {
   id: number;
   address: string;
   memo: string;
-  ownerAdmin: boolean;
   createdAt: Date;
   messages: number;
   unread: number;
@@ -37,8 +35,6 @@ function toPoolItem(row: {
     id: row.id,
     address: row.address,
     memo: row.memo,
-    /** 谁生成的：me = 管理员自己登录着生成的；visitor = 访客凭口令生成的 */
-    owner: row.ownerAdmin ? ("me" as const) : ("visitor" as const),
     messages: row.messages,
     unread: row.unread,
     createdAt: row.createdAt.getTime(),
@@ -113,14 +109,13 @@ export const poolRoutes = new Hono<AppEnv>()
 
   /**
    * 转成长期邮箱：只改类型，邮件原样留着，之后不再 30 天自动删除。
-   * 归属也清掉：转正后它是后台的邮箱，原来生成它的那台设备在匿名页上就看不到它了。
    */
   .post("/:id/promote", async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     const row = await c.var.db
       .update(addresses)
-      .set({ kind: "long", ownerAdmin: false, ownerKeyHash: null })
+      .set({ kind: "long" })
       .where(isAnon(id))
       .returning({ id: addresses.id })
       .get();

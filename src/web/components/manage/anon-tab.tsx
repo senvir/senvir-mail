@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { NewAnonDialog } from "@/components/anon/new-anon-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
-import { addressLinkClass, Chip, MemoInput } from "@/components/manage/memo-input";
+import { addressLinkClass, MemoInput } from "@/components/manage/memo-input";
 import { PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
@@ -18,7 +18,7 @@ import { type PoolItem, usePoolList, useUpdatePoolMemo } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
- * 邮箱管理 · 匿名：匿名页生成过的所有地址，不管是谁生成的。
+ * 邮箱管理 · 临时：所有临时地址。
  * 能搜地址或备注、直接在行里写备注、勾选一批删除、把一个地址转成长期邮箱；点地址进去看它的邮件。
  */
 export function AnonTab() {
@@ -138,7 +138,6 @@ function PoolRow({
   const save = useUpdatePoolMemo();
   const [local, domain] = splitAddress(item.address);
   const time = (ms: number) => formatListTime(ms, i18n.language, t("time.yesterday"));
-  const mine = item.owner === "me";
 
   return (
     <li
@@ -155,9 +154,6 @@ function PoolRow({
             <span className="font-normal text-muted-foreground">{domain}</span>
           </Link>
           <CopyIcon text={item.address} label={t("inbox.copyAddress")} />
-          <Chip solid={mine} title={mine ? t("pool.ownerMeHint") : t("pool.ownerVisitorHint")}>
-            {mine ? t("pool.ownerMe") : t("pool.ownerVisitor")}
-          </Chip>
         </div>
         <p className="mt-0.5 flex flex-wrap gap-x-3 text-muted-foreground text-xs">
           <span>{t("pool.mails", { count: item.messages })}</span>

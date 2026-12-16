@@ -1,13 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
-import { type MailEvent, WS_KEY_PREFIX, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
+import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
 
 /**
  * 实时推送的页面这一头：和服务器保持一条 WebSocket 连接，来新邮件时服务器推一条"某个地址来信了"。
  * 连接断了（网络抖动、电脑睡了一觉）会自己重连，间隔越来越长，最长一分钟；
  * 断着的这段时间，各个列表改成每 30 秒自己刷新一次（见 POLL_WHEN_OFFLINE_MS 用的地方），所以最多晚半分钟看到信。
- * 整个页面同一时间只有一条连接：后台一条，或者匿名页一条。
- * 和服务器约定的那几样（子协议名、钥匙前缀、心跳的一问一答、消息的样子）在 shared/realtime.ts，两头用同一份。
+ * 整个页面同一时间只有一条连接。
+ * 和服务器约定的那几样（子协议名、心跳的一问一答、消息的样子）在 shared/realtime.ts，两头用同一份。
  */
 
 /** 每隔这么久发一次心跳。隔太久的话，中间的网络设备会把"没动静"的连接悄悄掐掉 */
@@ -60,19 +60,15 @@ function parseEvent(data: unknown): MailEvent | null {
 
 /**
  * 保持实时连接。
- * - keys：匿名页访客的设备钥匙；后台和登录着的管理员传空数组，凭登录状态连。
  * - onMail：来新邮件了。短时间来很多封时会合并，参数是这段时间里所有来信的地址。
  * - onResume：断过之后重新连上了。断着的时候可能漏了消息，这时要把列表重新拉一次。
  */
 export function useRealtime(
   enabled: boolean,
-  keys: readonly string[],
   handlers: { onMail: (addressIds: number[]) => void; onResume: () => void },
 ) {
   const latest = useRef(handlers);
   latest.current = handlers;
-  // 钥匙变了（比如打开找回链接后多了几把）要重新连，所以把它们拼成一个字符串当依赖
-  const keyList = keys.join(".");
 
   useEffect(() => {
     if (!enabled) return;
@@ -137,10 +133,7 @@ export function useRealtime(
       const scheme = window.location.protocol === "https:" ? "wss" : "ws";
       let ws: WebSocket;
       try {
-        ws = new WebSocket(`${scheme}://${window.location.host}/api/realtime`, [
-          WS_PROTOCOL,
-          ...(keyList ? keyList.split(".").map((key) => WS_KEY_PREFIX + key) : []),
-        ]);
+        ws = new WebSocket(`${scheme}://${window.location.host}/api/realtime`, [WS_PROTOCOL]);
       } catch {
         return;
       }
@@ -185,5 +178,5 @@ export function useRealtime(
       if (socket) drop(socket);
       setLive(false);
     };
-  }, [enabled, keyList]);
+  }, [enabled]);
 }

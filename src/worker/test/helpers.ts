@@ -14,7 +14,6 @@ export async function clearData(): Promise<void> {
       "forward_targets",
       "domains",
       "used_addresses",
-      "anon_rate",
       "sessions",
       "login_throttle",
       "settings",
@@ -104,14 +103,14 @@ export async function adminOn(customEnv: Env): Promise<Client> {
 }
 
 /** 登记一个域名，返回它的 id */
-export async function addDomain(admin: Client, name: string, purpose: "long" | "anon" | "both") {
-  const res = await admin.send("POST", "/domains", { name, purpose });
+export async function addDomain(admin: Client, name: string) {
+  const res = await admin.send("POST", "/domains", { name });
   return (await res.json<{ domain: { id: number } }>()).domain.id;
 }
 
 /** 建一个域名和它下面的一个长期邮箱，返回两者的 id */
 export async function seedMailbox(c: Client, localPart = "hello", domain = "example.com") {
-  const d = await c.send("POST", "/domains", { name: domain, purpose: "long" });
+  const d = await c.send("POST", "/domains", { name: domain });
   const { domain: created } = await d.json<{ domain: { id: number } }>();
   const m = await c.send("POST", "/mailboxes", { localPart, domainId: created.id });
   const { mailbox } = await m.json<{ mailbox: { id: number; address: string } }>();

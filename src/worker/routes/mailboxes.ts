@@ -141,7 +141,6 @@ export const mailboxRoutes = new Hono<AppEnv>()
       const input = c.req.valid("json");
       const domain = await db.select().from(domains).where(eq(domains.id, input.domainId)).get();
       if (!domain) return c.json({ error: "domain_not_found" as const }, 404);
-      if (domain.purpose === "anon") return c.json({ error: "domain_not_long" as const }, 409);
 
       const row = await db
         .insert(addresses)

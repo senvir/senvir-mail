@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -17,7 +18,7 @@ import {
   setCatchAllToWorker,
 } from "../cloudflare";
 import type { Db } from "../db";
-import { DOMAIN_PURPOSES, domains } from "../db/schema";
+import { domains } from "../db/schema";
 import { hub } from "../realtime";
 import { getSetup } from "../setup";
 import {
@@ -143,96 +144,85 @@ export const cloudflareRoutes = new Hono<AppEnv>()
    * 已经配好的部分不重复做。域名原来的"任意前缀都收"要是指着别处（转发到某个邮箱、另一个程序），
    * 先不动它，回 catch_all_in_use 让用户确认，带上 overwrite 再来才改。
    */
-  .post(
-    "/zones/:zoneId/configure",
-    jsonBody(z.object({ purpose: z.enum(DOMAIN_PURPOSES), overwrite: z.boolean().default(false) })),
-    async (c) => {
-      const db = c.var.db;
-      const zoneId = c.req.param("zoneId");
-      if (!CF_ZONE_ID.test(zoneId)) return c.json({ error: "not_found" as const }, 404);
-      const key = await activeKey(c);
-      if (!key) return c.json({ error: "key_required" as const }, 409);
-      const input = c.req.valid("json");
-      const { token } = key;
+  .post("/zones/:zoneId/configure", jsonBody(z.object({ overwrite: z.boolean().default(false) })), async (c) => {
+    const db = c.var.db;
+    const zoneId = c.req.param("zoneId");
+    if (!CF_ZONE_ID.test(zoneId)) return c.json({ error: "not_found" as const }, 404);
+    const key = await activeKey(c);
+    if (!key) return c.json({ error: "key_required" as const }, 409);
+    const input = c.req.valid("json");
+    const { token } = key;
 
-      /** 密钥本身坏了走统一的处理（页面会让换一把）；其余的告诉页面卡在哪一步、大概为什么 */
-      const failed = async (stage: Stage, cause: unknown, reason?: "needs_address") => {
-        if (!(cause instanceof CloudflareError)) throw cause;
-        if (cause.badToken) return cloudflareFailed(c, cause, key);
-        return c.json(
-          {
-            error: "config_failed" as const,
-            stage,
-            reason: reason ?? (cause.forbidden ? "forbidden" : cause.mxConflict ? "mx_conflict" : "other"),
-            detail: cause.detail,
-          },
-          409,
-        );
-      };
+    /** 密钥本身坏了走统一的处理（页面会让换一把）；其余的告诉页面卡在哪一步、大概为什么 */
+    const failed = async (stage: Stage, cause: unknown, reason?: "needs_address") => {
+      if (!(cause instanceof CloudflareError)) throw cause;
+      if (cause.badToken) return cloudflareFailed(c, cause, key);
+      return c.json(
+        {
+          error: "config_failed" as const,
+          stage,
+          reason: reason ?? (cause.forbidden ? "forbidden" : cause.mxConflict ? "mx_conflict" : "other"),
+          detail: cause.detail,
+        },
+        409,
+      );
+    };
 
-      let zone: CfZone;
+    let zone: CfZone;
+    try {
+      zone = await getZone(token, zoneId);
+    } catch (cause) {
+      return failed("zone", cause);
+    }
+    if (zone.status !== "active") {
+      return c.json(
+        { error: "config_failed" as const, stage: "zone" as Stage, reason: "zone_inactive" as const, detail: "" },
+        409,
+      );
+    }
+
+    try {
+      const routing = await getRouting(token, zoneId);
+      if (!(routing.enabled && routing.status === "ready")) await enableRouting(token, zoneId);
+    } catch (cause) {
+      return failed("routing", cause);
+    }
+
+    let current: CfCatchAll | null = null;
+    try {
+      current = await getCatchAll(token, zoneId);
+    } catch (cause) {
+      // 只有"还没有这条规则"（404）可以当成空的往下走。别的读不出来的情况（Cloudflare 一时出错、没权限）
+      // 都不能猜：猜成"没有规则"，就可能不打招呼地把域名原来的转发盖掉
+      if (!(cause instanceof CloudflareError && cause.status === 404)) return failed("catch_all", cause);
+    }
+    const action = current?.enabled ? current.actions[0] : undefined;
+    const mine = action?.type === "worker" && action.value?.[0] === WORKER;
+    if (action && action.type !== "drop" && !mine && !input.overwrite) {
+      return c.json(
+        { error: "catch_all_in_use" as const, current: { type: action.type, value: action.value?.[0] ?? "" } },
+        409,
+      );
+    }
+    if (!mine) {
       try {
-        zone = await getZone(token, zoneId);
+        await setCatchAllToWorker(token, zoneId, WORKER);
       } catch (cause) {
-        return failed("zone", cause);
+        // 文档说指到 Worker 的规则不需要先有验证过的邮箱。万一 Cloudflare 还是不让（不是权限问题），
+        // 而账号里又确实一个验证过的都没有，就按"要先验证一个常用邮箱"来引导
+        const unexplained = cause instanceof CloudflareError && !cause.badToken && !cause.forbidden;
+        const noVerified =
+          unexplained &&
+          (await listAddresses(token, zone.account.id)
+            .then((list) => !list.some((address) => address.verified))
+            .catch(() => false));
+        return failed("catch_all", cause, noVerified ? "needs_address" : undefined);
       }
-      if (zone.status !== "active") {
-        return c.json(
-          { error: "config_failed" as const, stage: "zone" as Stage, reason: "zone_inactive" as const, detail: "" },
-          409,
-        );
-      }
+    }
 
-      try {
-        const routing = await getRouting(token, zoneId);
-        if (!(routing.enabled && routing.status === "ready")) await enableRouting(token, zoneId);
-      } catch (cause) {
-        return failed("routing", cause);
-      }
-
-      let current: CfCatchAll | null = null;
-      try {
-        current = await getCatchAll(token, zoneId);
-      } catch (cause) {
-        // 只有"还没有这条规则"（404）可以当成空的往下走。别的读不出来的情况（Cloudflare 一时出错、没权限）
-        // 都不能猜：猜成"没有规则"，就可能不打招呼地把域名原来的转发盖掉
-        if (!(cause instanceof CloudflareError && cause.status === 404)) return failed("catch_all", cause);
-      }
-      const action = current?.enabled ? current.actions[0] : undefined;
-      const mine = action?.type === "worker" && action.value?.[0] === WORKER;
-      if (action && action.type !== "drop" && !mine && !input.overwrite) {
-        return c.json(
-          { error: "catch_all_in_use" as const, current: { type: action.type, value: action.value?.[0] ?? "" } },
-          409,
-        );
-      }
-      if (!mine) {
-        try {
-          await setCatchAllToWorker(token, zoneId, WORKER);
-        } catch (cause) {
-          // 文档说指到 Worker 的规则不需要先有验证过的邮箱。万一 Cloudflare 还是不让（不是权限问题），
-          // 而账号里又确实一个验证过的都没有，就按"要先验证一个常用邮箱"来引导
-          const unexplained = cause instanceof CloudflareError && !cause.badToken && !cause.forbidden;
-          const noVerified =
-            unexplained &&
-            (await listAddresses(token, zone.account.id)
-              .then((list) => !list.some((address) => address.verified))
-              .catch(() => false));
-          return failed("catch_all", cause, noVerified ? "needs_address" : undefined);
-        }
-      }
-
-      const domain = await db
-        .insert(domains)
-        .values({ name: zone.name, purpose: input.purpose })
-        .onConflictDoUpdate({ target: domains.name, set: { purpose: input.purpose } })
-        .returning({
-          id: domains.id,
-          name: domains.name,
-          purpose: domains.purpose,
-          unknownPolicy: domains.unknownPolicy,
-        })
-        .get();
-      return c.json({ domain });
-    },
-  );
+    const columns = { id: domains.id, name: domains.name, unknownPolicy: domains.unknownPolicy };
+    const domain =
+      (await db.insert(domains).values({ name: zone.name }).onConflictDoNothing().returning(columns).get()) ??
+      (await db.select(columns).from(domains).where(eq(domains.name, zone.name)).get());
+    return c.json({ domain });
+  });
