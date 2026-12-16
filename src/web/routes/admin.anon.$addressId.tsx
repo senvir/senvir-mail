@@ -35,7 +35,6 @@ function AnonAddressPage() {
         memo={target?.memo}
         back="anon"
         backLabel={t("pool.back")}
-        note={t("pool.detailNote")}
         notFoundTitle={t("pool.notFoundTitle")}
         notFoundBody={t("pool.notFoundBody")}
         actions={[

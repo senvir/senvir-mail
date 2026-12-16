@@ -58,7 +58,7 @@ export const en: Messages = {
   nav: {
     label: "Admin navigation",
     inbox: "Inbox",
-    anon: "Anonymous",
+    anon: "Temp mail",
     filterMailboxes: "Filter {{count}} mailboxes",
     filterLabel: "Filter long-term mailboxes",
     noMatch: "No matching mailbox",
@@ -299,7 +299,6 @@ export const en: Messages = {
     emptyTitle: "No anonymous addresses yet",
     emptyBody: "Addresses created here or on the anonymous page show up here.",
     back: "Back to Manage mailboxes",
-    detailNote: "Mail is deleted after 30 days",
     notFoundTitle: "No such address",
     notFoundBody: "It may have been deleted, or already made long-term.",
   },

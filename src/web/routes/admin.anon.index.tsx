@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { NewAnonDialog } from "@/components/anon/new-anon-dialog";
-import { HeadingTag, ListHeading } from "@/components/list-heading";
+import { ListHeading } from "@/components/list-heading";
 import { MailView } from "@/components/mail/mail-view";
 import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -32,12 +32,7 @@ function AnonInboxPage() {
         scope={ANON}
         selectedId={mail ?? null}
         onSelect={(id, { replace }) => void navigate({ search: mailSearch(id), replace })}
-        title={
-          <ListHeading
-            title={<AnonPicker current={null} />}
-            tags={<HeadingTag label={t("address.temporary")} note={t("pool.detailNote")} />}
-          />
-        }
+        title={<ListHeading title={<AnonPicker current={null} />} />}
         actions={<NewAnonButton />}
         empty={
           <EmptyState icon={Ghost} title={t("anonInbox.emptyTitle")} body={t("anonInbox.emptyBody")}>

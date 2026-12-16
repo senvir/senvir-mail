@@ -57,7 +57,7 @@ export const zh = {
   nav: {
     label: "后台导航",
     inbox: "收件箱",
-    anon: "匿名",
+    anon: "临时邮箱",
     filterMailboxes: "筛选 {{count}} 个邮箱",
     filterLabel: "筛选长期邮箱",
     noMatch: "没有匹配的邮箱",
@@ -289,7 +289,6 @@ export const zh = {
     emptyTitle: "还没有匿名地址",
     emptyBody: "在这里或匿名页生成的地址都会出现在这里。",
     back: "回到邮箱管理",
-    detailNote: "邮件 30 天后自动删除",
     notFoundTitle: "没有这个地址",
     notFoundBody: "它可能已经被删除，或者已经转成了长期邮箱。",
   },
