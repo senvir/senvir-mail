@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/senvir/senvir-mail/compare/v0.5.0...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* 邮箱管理页集中管理各类地址，侧栏只放邮件类型，选邮箱改到列表头部 ([#39](https://github.com/senvir/senvir-mail/issues/39)) ([cd0fea3](https://github.com/senvir/senvir-mail/commit/cd0fea3a8912466d76cbc740fc0128fbafa450da))
+
 ## [0.5.0](https://github.com/senvir/senvir-mail/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
