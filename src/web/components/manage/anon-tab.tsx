@@ -165,11 +165,7 @@ function PoolRow({
           {item.lastMailAt === null ? null : <span>{t("pool.lastMail", { time: time(item.lastMailAt) })}</span>}
         </p>
       </div>
-      <MemoInput
-        address={item.address}
-        memo={item.memo}
-        onSave={(memo, done) => save.mutate({ id: item.id, memo }, { onSettled: done })}
-      />
+      <MemoInput address={item.address} memo={item.memo} onSave={(memo) => save.mutateAsync({ id: item.id, memo })} />
       <Button type="button" variant="outline" size="sm" onClick={onPromote}>
         {t("pool.promote")}
       </Button>

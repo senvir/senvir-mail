@@ -99,11 +99,10 @@ export const mailboxRoutes = new Hono<AppEnv>()
   /** 侧栏和邮箱管理上的数字：匿名地址有几个、"未认领"里有几个地址收到了信、存储快满了没有 */
   .get("/counts", async (c) => {
     const db = c.var.db;
-    const [pool, anonUnread, unclaimed] = await db.batch([
-      db.select({ n: count() }).from(addresses).where(eq(addresses.kind, "anon")),
-      // 逐个匿名地址数未读再加起来：每个地址都走"只含未读"的小索引，不用把匿名信全读一遍
+    const [anon, unclaimed] = await db.batch([
+      // 匿名地址有几个、一共几封未读，一次查完。未读是逐个地址走"只含未读"的小索引数再加起来，不用把匿名信全读一遍
       db
-        .select({ n: sql<number>`coalesce(sum(${unreadCount}), 0)` })
+        .select({ n: count(), unread: sql<number>`coalesce(sum(${unreadCount}), 0)` })
         .from(addresses)
         .where(eq(addresses.kind, "anon")),
       // 每个未认领地址只看有没有一封信（索引里找到第一封就停），不用把未认领的信全数一遍：读信、标已读都会刷新这个数
@@ -119,9 +118,9 @@ export const mailboxRoutes = new Hono<AppEnv>()
     ]);
     const usage = await dbUsage(c.env);
     return c.json({
-      pool: pool[0]?.n ?? 0,
+      pool: anon[0]?.n ?? 0,
       /** 所有匿名地址加起来的未读数：侧栏「匿名」旁边的数字 */
-      anonUnread: anonUnread[0]?.n ?? 0,
+      anonUnread: anon[0]?.unread ?? 0,
       unclaimed: unclaimed[0]?.n ?? 0,
       /** 数据库用了百分之几、快满了没有：侧栏"设置"旁边的提示和写满时的横幅用 */
       storage: { level: usage.level, percent: usage.percent },

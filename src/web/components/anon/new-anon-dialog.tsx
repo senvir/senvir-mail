@@ -88,7 +88,8 @@ function EnableDomain({ open, onOpenChange }: Props) {
   const { t } = useTranslation();
   const domains = useDomains();
   const update = useUpdateDomain();
-  const candidates = (domains.data ?? []).filter((item) => item.purpose === "long");
+  // 留着已经是"两者都用"的：刚改完时域名列表可能先回来、匿名设置还没刷新，不能一下子落到"一个域名都没有"
+  const candidates = (domains.data ?? []).filter((item) => item.purpose === "long" || item.purpose === "both");
   const [pickedId, setPickedId] = useState<number | null>(null);
   const picked = candidates.find((item) => item.id === pickedId) ?? candidates[0];
   const toSettings = (label: string, variant: "default" | "outline") => (

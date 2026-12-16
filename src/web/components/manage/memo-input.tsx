@@ -26,7 +26,8 @@ export function Chip({ children, solid = false, title }: { children: ReactNode; 
 
 /**
  * 行里的备注：直接在这儿打字，点到别处或者按回车就保存了，没有单独的保存按钮。
- * onSave 存完（不管成没成）要调 done：等列表拉回来（里面已经是新备注）再放手，中间不会闪回旧的。
+ * onSave 的 Promise 要等列表拉回来（里面已经是新备注）再完成，这样放手时不会闪回旧的；
+ * 没存成就留着刚打的字、框标红，再点到别处会再存一次
  */
 export function MemoInput({
   address,
@@ -35,23 +36,33 @@ export function MemoInput({
 }: {
   address: string;
   memo: string;
-  onSave: (memo: string, done: () => void) => void;
+  onSave: (memo: string) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   // 正在改的时候才有值；没在改就显示服务器上的备注
   const [draft, setDraft] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const commit = () => {
     if (draft === null) return;
     const next = draft.trim();
     if (next === memo) return setDraft(null);
-    onSave(next, () => setDraft(null));
+    onSave(next).then(
+      () => {
+        setDraft(null);
+        setFailed(false);
+      },
+      () => setFailed(true),
+    );
   };
 
   return (
     <Input
       value={draft ?? memo}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        setFailed(false);
+      }}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
@@ -59,6 +70,8 @@ export function MemoInput({
       maxLength={MEMO_MAX}
       placeholder={t("pool.memoPlaceholder")}
       aria-label={t("pool.memoLabel", { address })}
+      aria-invalid={failed || undefined}
+      title={failed ? t("common.failed") : undefined}
       // 窄屏单独占第二行、和行尾按钮并排；ml-5 让字和上面的地址对齐（勾选框 + 间距 - 输入框内边距）
       className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 shadow-none hover:border-input focus-visible:bg-card max-sm:ml-5 sm:w-52 sm:flex-none md:text-[13px] dark:bg-transparent"
     />

@@ -120,10 +120,7 @@ export function DeleteUnclaimedDialog({
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={(next) => {
-        remove.reset();
-        onOpenChange(next);
-      }}
+      onOpenChange={onOpenChange}
       title={
         many
           ? t("unclaimed.deleteManyTitle", { count: targets.length })
@@ -132,19 +129,11 @@ export function DeleteUnclaimedDialog({
       body={many ? t("unclaimed.deleteManyBody", { count: messages }) : t("unclaimed.deleteBody", { count: messages })}
       confirmLabel={many ? t("unclaimed.deleteManyAction", { count: targets.length }) : t("unclaimed.deleteAll")}
       pending={remove.isPending}
-      error={remove.error}
-      onConfirm={() => {
-        if (targets.length === 0) return;
-        remove.mutate(
-          targets.map((target) => target.id),
-          {
-            onSuccess: () => {
-              onDeleted?.();
-              onOpenChange(false);
-            },
-          },
-        );
-      }}
+      onConfirm={() =>
+        targets.length === 0
+          ? undefined
+          : remove.mutateAsync(targets.map((target) => target.id)).then(() => onDeleted?.())
+      }
     />
   );
 }

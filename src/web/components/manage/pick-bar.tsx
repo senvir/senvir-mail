@@ -4,22 +4,29 @@ import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
 
-/** 列表里的勾选。只认还在列表里的（地址被删掉或搜索词变了之后，它的勾选自然作废） */
-export function usePicked<T extends { id: number }>(items: T[]) {
+/**
+ * 列表里的勾选。只认还在列表里的（地址被删掉或搜索词变了之后，它的勾选自然作废）。
+ * onChange：勾选一变就调，比如清掉上一次批量操作没成功的提示
+ */
+export function usePicked<T extends { id: number }>(items: T[], onChange?: () => void) {
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const pickedItems = useMemo(() => items.filter((item) => picked.has(item.id)), [items, picked]);
   const all = pickedItems.length > 0 && pickedItems.length === items.length;
+  const change = (next: (current: ReadonlySet<number>) => ReadonlySet<number>) => {
+    onChange?.();
+    setPicked(next);
+  };
   return {
     pickedItems,
     has: (id: number) => picked.has(id),
     toggle: (id: number) =>
-      setPicked((current) => {
+      change((current) => {
         const copy = new Set(current);
         if (!copy.delete(id)) copy.add(id);
         return copy;
       }),
-    toggleAll: () => setPicked(all ? new Set() : new Set(items.map((item) => item.id))),
-    clear: () => setPicked(new Set()),
+    toggleAll: () => change(() => (all ? new Set() : new Set(items.map((item) => item.id)))),
+    clear: () => change(() => new Set()),
     all,
   };
 }
@@ -27,16 +34,19 @@ export function usePicked<T extends { id: number }>(items: T[]) {
 /**
  * 邮箱管理各栏顶上那一条：最左边是全选。没勾的时候放搜索框（children）；
  * 勾了以后换成"已选 N 个"和批量操作（actions），右边一个叉取消选择。
+ * 批量操作没成功时，"已选 N 个"那里换成红字提示（error）
  */
 export function PickBar({
   picks,
   total,
   actions,
+  error,
   children,
 }: {
   picks: ReturnType<typeof usePicked>;
   total: number;
   actions: ReactNode;
+  error?: string | null;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -57,9 +67,15 @@ export function PickBar({
         />
         {count > 0 ? (
           <>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-2">
-              {t("manage.selected", { count })}
-            </span>
+            {error ? (
+              <span role="alert" className="min-w-0 flex-1 truncate text-[13px] text-destructive">
+                {error}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate text-[13px] text-foreground-2">
+                {t("manage.selected", { count })}
+              </span>
+            )}
             {actions}
             <IconAction icon={X} label={t("inbox.clearSelection")} onClick={picks.clear} />
           </>

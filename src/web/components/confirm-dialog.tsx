@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorText } from "@/components/form";
@@ -14,7 +15,7 @@ import { fallbackErrorKey } from "@/lib/api";
 
 /**
  * 做不可恢复的事之前的二次确认。确认按钮上写的是具体会发生什么，不是"确定"。
- * 传了 error 就在按钮上方提示没成功：失败时框留着，可以直接再点一次
+ * onConfirm 返回 Promise 时由这里收尾：成了就关，没成就留着框、在按钮上方提示，可以直接再点一次
  */
 export function ConfirmDialog({
   open,
@@ -23,7 +24,6 @@ export function ConfirmDialog({
   body,
   confirmLabel,
   pending = false,
-  error,
   onConfirm,
 }: {
   open: boolean;
@@ -32,12 +32,26 @@ export function ConfirmDialog({
   body: string;
   confirmLabel: string;
   pending?: boolean;
-  error?: unknown;
-  onConfirm: () => void;
+  onConfirm: () => unknown;
 }) {
   const { t } = useTranslation();
+  const [error, setError] = useState<unknown>(null);
+  const changeOpen = (next: boolean) => {
+    setError(null);
+    onOpenChange(next);
+  };
+  const confirm = () => {
+    setError(null);
+    const result = onConfirm();
+    if (result instanceof Promise) {
+      result.then(
+        () => changeOpen(false),
+        (cause: unknown) => setError(cause ?? true),
+      );
+    }
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent hideClose>
         <DialogHeader className="pr-0">
           <DialogTitle>{title}</DialogTitle>
@@ -45,10 +59,10 @@ export function ConfirmDialog({
         </DialogHeader>
         <ErrorText>{error ? t(fallbackErrorKey(error)) : null}</ErrorText>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" onClick={() => changeOpen(false)}>
             {t("common.cancel")}
           </Button>
-          <Button type="button" disabled={pending} onClick={onConfirm}>
+          <Button type="button" disabled={pending} onClick={confirm}>
             {confirmLabel}
           </Button>
         </DialogFooter>

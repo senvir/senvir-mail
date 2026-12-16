@@ -131,9 +131,12 @@ export function useMailboxes() {
   return useQuery({ queryKey: keys.mailboxes, queryFn: fetchMailboxes, refetchInterval: usePollInterval() });
 }
 
-/** 每个长期邮箱有几封信（按邮箱编号查），只有邮箱管理用 */
+/**
+ * 每个长期邮箱有几封信（按邮箱编号查），只有邮箱管理用。要把每封信都数一遍，所以不定时刷新：
+ * 键挂在 mailboxes 下面，来了新邮件、实时连接重新连上、邮箱有改动时跟着邮箱列表一起重拉
+ */
 export function useMailboxTotals() {
-  return useQuery({ queryKey: keys.mailboxTotals, queryFn: fetchMailboxTotals, refetchInterval: usePollInterval() });
+  return useQuery({ queryKey: keys.mailboxTotals, queryFn: fetchMailboxTotals });
 }
 
 export function useCounts() {

@@ -58,7 +58,8 @@ export function LongTab() {
     const q = query.trim().toLowerCase();
     return q ? all.filter((m) => m.address.includes(q) || m.memo.toLowerCase().includes(q)) : all;
   }, [all, query]);
-  const picks = usePicked(items);
+  // 勾选一变，上一次暂停、恢复没成功的提示就不再算数
+  const picks = usePicked(items, batch.reset);
   const picked = picks.pickedItems;
   const emailOf = (id: number | null) => targets.data?.find((target) => target.id === id)?.email;
 
@@ -81,6 +82,7 @@ export function LongTab() {
       <PickBar
         picks={picks}
         total={items.length}
+        error={batch.error ? t(fallbackErrorKey(batch.error)) : null}
         actions={
           <>
             {picked.some((m) => !m.paused) ? (
@@ -228,7 +230,7 @@ function MailboxRow({
       <MemoInput
         address={mailbox.address}
         memo={mailbox.memo}
-        onSave={(memo, done) => save.mutate({ id: mailbox.id, memo }, { onSettled: done })}
+        onSave={(memo) => save.mutateAsync({ id: mailbox.id, memo })}
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -355,10 +357,7 @@ function DeleteMailboxesDialog({
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={(next) => {
-        remove.reset();
-        onOpenChange(next);
-      }}
+      onOpenChange={onOpenChange}
       title={
         many
           ? t("manage.deleteManyTitle", { count: mailboxes.length })
@@ -383,18 +382,7 @@ function DeleteMailboxesDialog({
             : t("mailbox.deleteActionEmpty")
       }
       pending={remove.isPending || count === undefined}
-      error={remove.error}
-      onConfirm={() =>
-        remove.mutate(
-          mailboxes.map((m) => m.id),
-          {
-            onSuccess: () => {
-              onDeleted();
-              onOpenChange(false);
-            },
-          },
-        )
-      }
+      onConfirm={() => remove.mutateAsync(mailboxes.map((m) => m.id)).then(onDeleted)}
     />
   );
 }

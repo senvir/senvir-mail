@@ -33,7 +33,8 @@ function ManagePage() {
   const { t } = useTranslation();
   const tab = toManageTab(Route.useParams().tab) ?? "long";
   // 手机上在回收站里读信时，读信区占满整屏，标题和页签让出来（和别处读信时一样）
-  const reading = Route.useSearch().mail !== undefined;
+  const { mail } = Route.useSearch();
+  const reading = tab === "trash" && mail !== undefined;
   const mailboxes = useMailboxes();
   const counts = useCounts();
   // 页签上的数字：都是页面上已经有的数，不为这儿多问服务器。回收站没有现成的数，就不标
