@@ -12,9 +12,9 @@ import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { DeletePoolDialog, type PoolTarget, PromoteDialog } from "@/components/pool-dialogs";
 import { Button } from "@/components/ui/button";
-import { formatListTime } from "@/lib/format";
+import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { type PoolItem, usePoolList, useSplitAddress, useUpdatePoolMemo } from "@/lib/queries";
+import { type PoolItem, usePoolList, useUpdatePoolMemo } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
@@ -136,7 +136,7 @@ function PoolRow({
 }) {
   const { t, i18n } = useTranslation();
   const save = useUpdatePoolMemo();
-  const [local, domain] = useSplitAddress()(item.address);
+  const [local, domain] = splitAddress(item.address);
   const time = (ms: number) => formatListTime(ms, i18n.language, t("time.yesterday"));
   const mine = item.owner === "me";
 

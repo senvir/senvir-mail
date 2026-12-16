@@ -52,7 +52,7 @@ export const en: Messages = {
     wrongResetCode: "That doesn't match the value of RESET_ADMIN. Tries left: {{count}}.",
     noReset:
       "No reset is waiting: the RESET_ADMIN value was already used, or it was removed. Change it to a new value in the Cloudflare dashboard, deploy, then reload this page and try again.",
-    goAnon: "Go to the anonymous page",
+    goAnon: "Go to the temp mail page",
     logout: "Sign out",
   },
   nav: {
@@ -66,15 +66,15 @@ export const en: Messages = {
     unread: "{{count}} unread",
     unclaimedWithMail: "Unclaimed mail at {{count}} addresses",
     manageMailboxes: "Manage mailboxes…",
-    manageAnon: "Manage anonymous addresses…",
+    manageAnon: "Manage temp addresses…",
     filterAnon: "Filter {{count}} addresses",
-    newAnon: "New anonymous address",
+    newAnon: "New temp address",
     storageUsed: "Database {{percent}}% full",
     storageFull: "Full",
     newVersion: "New version",
     settings: "Settings",
     admin: "Admin",
-    openAnon: "Open anonymous page",
+    openAnon: "Open temp mail page",
     newMailbox: "New mailbox",
     newMailboxNeedsDomain: "Add a domain for long-term mailboxes in Settings first",
     openMenu: "Open navigation",
@@ -271,7 +271,7 @@ export const en: Messages = {
   },
   pool: {
     searchPlaceholder: "Search address or note",
-    searchLabel: "Search anonymous addresses",
+    searchLabel: "Search temp addresses",
     memoPlaceholder: "Add a note",
     memoLabel: "Note for {{address}}",
     ownerMe: "Me",
@@ -284,7 +284,7 @@ export const en: Messages = {
     promote: "Make long-term",
     promoteTitle: "Make {{address}} a long-term mailbox?",
     promoteBody:
-      "All mail is kept and is no longer deleted after 30 days. The address moves to the long-term mailboxes on the left and disappears from the anonymous page.",
+      "All mail is kept and is no longer deleted after 30 days. The address becomes a long-term mailbox and leaves Temp mail.",
     delete: "Delete address",
     deleteTitle: "Delete {{address}}?",
     deleteBody:
@@ -294,10 +294,10 @@ export const en: Messages = {
       "Their mail is deleted too and can't be recovered. These addresses can never be used again, and mail sent to them is bounced.",
     deleteManyAction: "Delete addresses ({{count}})",
     loadMore: "Load more",
-    loadFailed: "Anonymous addresses didn't load.",
+    loadFailed: "Temp addresses didn't load.",
     noMatch: "No matching address",
-    emptyTitle: "No anonymous addresses yet",
-    emptyBody: "Addresses created here or on the anonymous page show up here.",
+    emptyTitle: "No temp addresses yet",
+    emptyBody: "Addresses created here or on the temp mail page show up here.",
     back: "Back to Manage mailboxes",
     notFoundTitle: "No such address",
     notFoundBody: "It may have been deleted, or already made long-term.",
@@ -313,15 +313,15 @@ export const en: Messages = {
     deleteConfirmBody: "This can't be undone.",
   },
   anonInbox: {
-    allAddresses: "All anonymous addresses",
-    emptyTitle: "No anonymous mail yet",
-    emptyBody: "Mail received by anonymous addresses shows up here, newest first.",
+    allAddresses: "All temp addresses",
+    emptyTitle: "No mail yet",
+    emptyBody: "Mail received by temp addresses shows up here, newest first.",
   },
   manage: {
     title: "Manage mailboxes",
     tabs: {
       long: "Long-term",
-      anon: "Anonymous",
+      anon: "Temp",
       unclaimed: "Unclaimed",
       trash: "Trash",
     },
@@ -367,12 +367,12 @@ export const en: Messages = {
     colSize: "Size",
     view: "View",
     viewOf: "View {{name}}",
-    allAnon: "Anonymous pool (all addresses)",
+    allAnon: "Temp mail (all addresses)",
     allUnclaimed: "Unclaimed (all addresses)",
     runNow: "Run cleanup now",
     runNowHint: "This button only appears during development and acceptance testing, never in a normal deployment.",
     runResult:
-      "This run deleted: trash {{trash}}, anonymous {{anon}}, unclaimed {{unclaimed}}, long-term read {{longRead}}.",
+      "This run deleted: trash {{trash}}, temp mail {{anon}}, unclaimed {{unclaimed}}, long-term read {{longRead}}.",
     fullBanner: "The database is full and new mail is being rejected.",
     fullBannerLink: "Free some space",
   },
@@ -381,7 +381,7 @@ export const en: Messages = {
     jump: "Settings sections",
     tabs: {
       domains: "Domains & forwarding",
-      anon: "Anonymous page",
+      anon: "Temp mail",
       storage: "Storage & cleanup",
       account: "Account & security",
       api: "Open API",
@@ -396,7 +396,7 @@ export const en: Messages = {
     purpose: "Used for",
     purposeOf: "What {{domain}} is used for",
     purposeLong: "Long-term",
-    purposeAnon: "Anonymous",
+    purposeAnon: "Temp mail",
     purposeBoth: "Both",
     removeDomain: "Remove",
     removeDomainLabel: "Remove {{domain}}",
@@ -411,18 +411,17 @@ export const en: Messages = {
     unknownOf: "What to do with mail to addresses you haven't created on {{domain}}",
     unknownReject: "Bounce",
     unknownCollect: "Keep as unclaimed",
-    unknownAnonOnly: "Anonymous only, always bounced",
-    anonPage: "Anonymous page",
+    unknownAnonOnly: "Temp mail only, always bounced",
+    anonPage: "Temp mail page",
     anonPageHint:
-      "The anonymous page is this site's home page. Send friends the link and the passphrase, and they can create temporary addresses there.",
+      "The temp mail page is this site's home page. Send friends the link and the passphrase, and they can create temporary addresses there.",
     passphrase: "Passphrase",
     passphraseHint:
       "Leave it empty to keep the page private: only you, signed in, can use it. After a change, everyone has to enter the new passphrase.",
     defaultDomain: "Default domain",
     defaultDomainAuto: "Automatic (first usable domain)",
-    defaultDomainHint: "New addresses use it by default. Visitors can switch to another anonymous domain.",
-    noAnonDomain:
-      "No domain can be used for anonymous mailboxes yet. Above, set a domain to “Anonymous mailboxes” or “Both”.",
+    defaultDomainHint: "New addresses use it by default. Visitors can switch to another temp mail domain.",
+    noAnonDomain: "No domain can be used for temp mail yet. Above, set a domain to “Temp mail” or “Both”.",
     addressStyle: "Address style",
     style: { random: "Random characters", words: "Memorable words" },
     samples: "Examples",
@@ -477,7 +476,7 @@ export const en: Messages = {
     reading: "Reading",
     blockImages: "Block remote images in emails",
     blockImagesHint:
-      "When on, images show only after you choose “Load images”, so senders can't tell whether you opened the email. When off, images load on their own and senders can see when and roughly where you opened it. The anonymous page ignores this switch: images there are always blocked until loaded by hand.",
+      "When on, images show only after you choose “Load images”, so senders can't tell whether you opened the email. When off, images load on their own and senders can see when and roughly where you opened it. The temp mail page ignores this switch: images there are always blocked until loaded by hand.",
     cleanup: "Auto cleanup",
     cleanupMain: "Clean up mail automatically",
     cleanupMainHint:
@@ -486,7 +485,7 @@ export const en: Messages = {
     trashDays: "Days mail stays in the trash before it is emptied",
     trashDaysUnit: "days",
     trashDaysHint: "From 1 to 365. Nothing is emptied automatically while the switch above is off.",
-    cleanupAnon: "Mail in anonymous mailboxes older than {{days}} days",
+    cleanupAnon: "Mail in temp mail older than {{days}} days",
     cleanupAnonHint: "Only the mail goes. The address stays.",
     cleanupUnclaimed: "Mail at unclaimed addresses older than {{days}} days",
     cleanupUnclaimedHint: "Unclaimed addresses left with no mail are removed too.",
@@ -537,7 +536,7 @@ export const en: Messages = {
       key: "Connect Cloudflare",
       domains: "Pick domains",
       configure: "Set up receiving",
-      passphrase: "Anonymous page",
+      passphrase: "Temp mail page",
       test: "Test email",
       storage: "Attachments",
       upgrade: "Updates",
@@ -585,9 +584,9 @@ export const en: Messages = {
     domainsLater: "Skip domains for now",
     configureTitle: "Setting up receiving",
     configureIntro: "Setting up the domains you picked. This usually takes under a minute.",
-    passphraseTitle: "Set the anonymous page passphrase",
+    passphraseTitle: "Set the temp mail page passphrase",
     passphraseIntro:
-      "The anonymous page is a public address. Set a passphrase and share it with the link, and friends can create temporary addresses there.",
+      "The temp mail page is a public address. Set a passphrase and share it with the link, and friends can create temporary addresses there.",
     passphraseHint: "You don't need it once you're signed in. You can change it in settings.",
     passphraseSkip: "Skip (only you can use the page, signed in)",
     testTitle: "Send a test email",
@@ -733,7 +732,7 @@ export const en: Messages = {
     added: "Added",
     inactive: "Not active in Cloudflare yet",
     explainLong: "Mailboxes you create in the admin. Mail is kept.",
-    explainAnon: "Temporary addresses made on the anonymous page, for sign-ups and verification codes.",
+    explainAnon: "Temporary addresses made on the temp mail page, for sign-ups and verification codes.",
     existingMailWarning:
       "Careful: if a domain receives mail through another provider, that mailbox stops receiving once the domain is pointed here.",
     pickIntro:
@@ -825,7 +824,7 @@ export const en: Messages = {
   },
   apiKeys: {
     title: "Open API keys",
-    hint: "For your own scripts: they can fetch codes or links, read mail, or create anonymous addresses without signing in.",
+    hint: "For your own scripts: they can fetch codes or links, read mail, or create temp addresses without signing in.",
     create: "Create key",
     empty: "No keys yet.",
     colName: "Name",
@@ -838,7 +837,7 @@ export const en: Messages = {
     more: "More actions for “{{name}}”",
     permissions: {
       read: "Read only",
-      write: "Read + create anonymous addresses",
+      write: "Read + create temp addresses",
     },
     scopes: {
       all: "All addresses",
@@ -848,7 +847,7 @@ export const en: Messages = {
     selectedCount: "{{count}} selected addresses",
     kinds: {
       long: "Mailbox",
-      anon: "Anonymous",
+      anon: "Temp",
       unclaimed: "Unclaimed",
     },
     name: "Name",
@@ -895,10 +894,10 @@ export const en: Messages = {
       message:
         "The id comes from the mail list. text is the plain-text body; truncated is true when it was cut short. Attachments come with their file name and size only.",
       create:
-        "Needs a key with “Read + create anonymous addresses”. Everything is optional: prefix (random, in the address format set under “Anonymous page”, if left out), domain (the default anonymous domain if left out) and memo. The new address shows up in the anonymous address pool.",
+        "Needs a key with “Read + create temp addresses”. Everything is optional: prefix (random, in the address format set under “Temp mail” in Settings, if left out), domain (the default temp mail domain if left out) and memo. The new address shows up in Temp mail.",
     },
     noAnonDomain:
-      "No domain can be used for anonymous mailboxes yet, so creating one returns domain_not_found. Under “Domains & forwarding”, set a domain to “Anonymous mailboxes” or “Both”.",
+      "No domain can be used for temp mail yet, so creating one returns domain_not_found. Under “Domains & forwarding”, set a domain to “Temp mail” or “Both”.",
     accessNote:
       "If the site is behind Cloudflare Access, add a Bypass rule for /api/open/, or scripts will be blocked.",
     docsLink: "Full reference: parameters and error codes for every endpoint",
@@ -953,7 +952,7 @@ export const en: Messages = {
     wrongPassphrase: "Wrong passphrase. Tries left: {{count}}.",
     recovered: "The mailboxes from the recovery link were added to this device.",
     noDomainTitle: "No domain available yet",
-    noDomainAdmin: "In Settings, set a domain to “Anonymous mailboxes” or “Both” first.",
+    noDomainAdmin: "In Settings, set a domain to “Temp mail” or “Both” first.",
     noDomainVisitor: "The admin hasn't picked a domain for temporary addresses yet. Check back later.",
     addressLabel: "Your temporary address",
     startTitle: "Create a temporary address",
@@ -966,7 +965,7 @@ export const en: Messages = {
     customHint: "Letters, numbers, dots, hyphens and underscores only.",
     randomPlaceholder: "Leave empty for a random one",
     enableDomainBody:
-      "No domain can create anonymous addresses yet. Set the domain below to “Both”? Its long-term mailboxes keep working.",
+      "No domain can create temp addresses yet. Set the domain below to “Both”? Its long-term mailboxes keep working.",
     enableDomain: "Set to Both",
     prefix: "Prefix",
     taken: "Someone is using that address right now. Pick another prefix.",

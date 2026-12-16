@@ -29,13 +29,13 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { splitAddress } from "@/lib/format";
 import {
   type Mailbox,
   useBatchMailboxes,
   useDeleteMailboxes,
   useForwardTargets,
   useMailboxes,
-  useSplitAddress,
   useUpdateMailbox,
 } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
@@ -193,7 +193,7 @@ function MailboxRow({
 }) {
   const { t } = useTranslation();
   const save = useUpdateMailbox();
-  const [local, domain] = useSplitAddress()(mailbox.address);
+  const [local, domain] = splitAddress(mailbox.address);
 
   return (
     <li

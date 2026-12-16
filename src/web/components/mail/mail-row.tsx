@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { CodeChip, LinkChip } from "@/components/code-keys";
 import { formatListTime } from "@/lib/format";
-import { type MailItem, useSplitAddress } from "@/lib/queries";
+import type { MailItem } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** 两种邮件行里铺满整行的那个按钮：点哪儿都是打开，所以光标用普通箭头，不用全局给按钮的手型 */
@@ -100,9 +100,6 @@ export function MailRow({
   const { t, i18n } = useTranslation();
   const { from, subject, files, label } = useRowText(mail);
   const activate = selecting ? onPick : onOpen;
-  const split = useSplitAddress();
-  // 只有一个域名时不带后缀（见 useSplitAddress）
-  const toText = split(mail.toAddr).join("");
 
   return (
     <li
@@ -177,15 +174,12 @@ export function MailRow({
                   {...(toLink === "anon"
                     ? { to: "/admin/anon/$addressId", params: { addressId: String(mail.addressId) } }
                     : { to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mail.addressId) } })}
-                  title={mail.toAddr}
                   className="relative z-10 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  {toText}
+                  {mail.toAddr}
                 </Link>
               ) : (
-                <span className="truncate" title={mail.toAddr}>
-                  {toText}
-                </span>
+                <span className="truncate">{mail.toAddr}</span>
               )}
             </span>
           ) : (

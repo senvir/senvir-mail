@@ -2,9 +2,10 @@ import { Check, ChevronDown, type LucideIcon, Search } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { useSplitAddress } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export interface AddressOption {
@@ -56,8 +57,7 @@ export function AddressSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const split = useSplitAddress();
-  const [local, domain] = address ? split(address) : ["", ""];
+  const [local, domain] = address ? splitAddress(address) : ["", ""];
   // 收起后把焦点还给标题，键盘用户不会"丢"到页面开头
   const close = () => {
     setOpen(false);
@@ -74,27 +74,29 @@ export function AddressSwitcher({
       }}
     >
       <h1 className="flex min-w-0">
-        <button
+        {/* 和头部其他按钮同一个按钮组件、同一个高度，选"全部"和选某个地址时大小不变 */}
+        <Button
           ref={trigger}
-          type="button"
+          variant="ghost"
+          size="sm"
           title={address ?? undefined}
           aria-haspopup="listbox"
           aria-expanded={open}
           // 展开时再点它要能收起：这次按下不能把焦点从搜索框抢走，否则搜索框一失焦先把面板收了，紧接着的点击又把它打开
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => (open ? close() : setOpen(true))}
-          className="-ml-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-left font-medium outline-none hover:bg-foreground/6 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="-ml-2.5 min-w-0 shrink justify-start"
         >
           {address === null ? (
-            <span className="min-w-0 truncate text-base">{all?.label}</span>
+            <span className="min-w-0 truncate">{all?.label}</span>
           ) : (
-            <span className="meta-text min-w-0 truncate text-sm">
+            <span className="meta-text min-w-0 truncate">
               {local}
               <span className="font-normal text-muted-foreground">{domain}</span>
             </span>
           )}
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-        </button>
+          <ChevronDown className="text-muted-foreground" />
+        </Button>
       </h1>
       {/* 展开时才挂上，里面的列表查询也就只在展开时才跑 */}
       {open ? (
@@ -133,7 +135,6 @@ function SwitchPanel({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const split = useSplitAddress();
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
   // shortcut: 查询失败时也显示"没有匹配的地址"，要分开提示就给 UseAddressOptions 加个 error
@@ -206,7 +207,7 @@ function SwitchPanel({
           className="max-h-[min(18rem,50dvh)] overflow-y-auto p-1 pt-0"
         >
           {rows.map((row, index) => {
-            const [local, domain] = split(row.address);
+            const [local, domain] = splitAddress(row.address);
             const isAll = row.id === ALL_ID;
             return (
               // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘操作都在搜索框上（aria-activedescendant），选项本身不进 Tab 顺序

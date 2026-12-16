@@ -10,7 +10,6 @@ import {
 
 import { anonKeys } from "@/lib/anon";
 import { api, call, errorCode } from "@/lib/api";
-import { splitAddress } from "@/lib/format";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
@@ -117,19 +116,6 @@ export function useHealth() {
 
 export function useDomains() {
   return useQuery({ queryKey: keys.domains, queryFn: fetchDomains });
-}
-
-/**
- * 把地址拆成前缀和"@域名"用来显示。只有一个域名时后缀全都一样，就不显示（域名那半给空）；
- * 有两个以上域名才带上，免得同名前缀分不清。复制、弹窗里还是用完整地址
- */
-export function useSplitAddress() {
-  const many = (useDomains().data?.length ?? 0) > 1;
-  return (address: string): [local: string, domain: string] => {
-    if (!address.includes("@")) return [address, ""];
-    const [local, domain] = splitAddress(address);
-    return [local, many ? domain : ""];
-  };
 }
 
 /*
