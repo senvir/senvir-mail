@@ -57,23 +57,31 @@ export function MemoInput({
   };
 
   return (
-    <Input
-      value={draft ?? memo}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        setFailed(false);
-      }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-      maxLength={MEMO_MAX}
-      placeholder={t("pool.memoPlaceholder")}
-      aria-label={t("pool.memoLabel", { address })}
-      aria-invalid={failed || undefined}
-      title={failed ? t("common.failed") : undefined}
-      // 窄屏单独占第二行、和行尾按钮并排；ml-5 让字和上面的地址对齐（勾选框 + 间距 - 输入框内边距）
-      className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 shadow-none hover:border-input focus-visible:bg-card max-sm:ml-5 sm:w-52 sm:flex-none md:text-[13px] dark:bg-transparent"
-    />
+    <>
+      {/* 存的时候人已经离开了输入框：读屏软件靠这一句才知道没存成（看得见的人看红框） */}
+      {failed ? (
+        <span role="alert" className="sr-only">
+          {t("common.failed")}
+        </span>
+      ) : null}
+      <Input
+        value={draft ?? memo}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setFailed(false);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+        maxLength={MEMO_MAX}
+        placeholder={t("pool.memoPlaceholder")}
+        aria-label={t("pool.memoLabel", { address })}
+        aria-invalid={failed || undefined}
+        title={failed ? t("common.failed") : undefined}
+        // 窄屏单独占第二行、和行尾按钮并排；ml-5 让字和上面的地址对齐（勾选框 + 间距 - 输入框内边距）
+        className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 shadow-none hover:border-input focus-visible:bg-card max-sm:ml-5 sm:w-52 sm:flex-none md:text-[13px] dark:bg-transparent"
+      />
+    </>
   );
 }
