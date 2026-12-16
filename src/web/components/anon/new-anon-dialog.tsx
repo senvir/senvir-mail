@@ -55,21 +55,21 @@ function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState 
 
   return (
     <CustomPrefixDialog
-        optional
-        open={open}
-        onOpenChange={onOpenChange}
-        domains={state.domains}
-        domainId={domain.id}
-        onDomainChange={setDomainId}
-        onGenerate={async (localPart) => {
-          const result = await generate({ domainId: domain.id, localPart });
-          if (result.status === "done") {
-            void qc.invalidateQueries({ queryKey: keys.pool });
-            void qc.invalidateQueries({ queryKey: keys.counts });
-            void navigate({ to: "/admin/anon/$addressId", params: { addressId: String(result.address.id) } });
-          }
-          return result;
-        }}
+      optional
+      open={open}
+      onOpenChange={onOpenChange}
+      domains={state.domains}
+      domainId={domain.id}
+      onDomainChange={setDomainId}
+      onGenerate={async (localPart) => {
+        const result = await generate({ domainId: domain.id, localPart });
+        if (result.status === "done") {
+          void qc.invalidateQueries({ queryKey: keys.pool });
+          void qc.invalidateQueries({ queryKey: keys.counts });
+          void navigate({ to: "/admin/anon/$addressId", params: { addressId: String(result.address.id) } });
+        }
+        return result;
+      }}
     />
   );
 }
