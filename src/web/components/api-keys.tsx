@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { pickedAnonDomain } from "@/lib/anon";
 import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
 import { passwordErrorText } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
@@ -622,8 +623,12 @@ function HowToUse() {
   const settings = useServerSettings();
   const domains = domainsQuery.data ?? [];
   const domain = domains[0]?.name ?? "example.com";
-  const anonIds = new Set(settings.data?.anon.domainIds ?? []);
-  const anonDomain = domains.find((item) => anonIds.has(item.id))?.name;
+  const anonIds = settings.data?.anon.domainIds ?? [];
+  const anonDomain = pickedAnonDomain(
+    domains.filter((item) => anonIds.includes(item.id)),
+    null,
+    settings.data?.anon.defaultDomainId ?? null,
+  )?.name;
   const { request, response } = apiExample(endpoint, domain, anonDomain ?? domain);
   const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";

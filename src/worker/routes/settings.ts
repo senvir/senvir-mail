@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -139,21 +139,23 @@ export const settingsRoutes = new Hono<AppEnv>()
       let anonToSave = anon;
       if (anon) {
         const domainIds = anon.domainIds ? await existingDomainIds(db, anon.domainIds) : undefined;
-        const allowed = domainIds ?? currentAnon.domainIds;
-        const nextDefault = anon.defaultDomainId === undefined ? currentAnon.defaultDomainId : anon.defaultDomainId;
-        if (nextDefault != null && !allowed.includes(nextDefault)) {
+        const allowed = new Set(domainIds ?? (await existingDomainIds(db, currentAnon.domainIds)));
+        // 这次明确指定的默认域名必须在勾选里。没指定时，旧的如果已经不在，就清掉，别挡住别的保存
+        if (anon.defaultDomainId != null && !allowed.has(anon.defaultDomainId)) {
           return c.json({ error: "invalid_input" as const }, 400);
         }
-        // 没改列表时，存着的编号可能指向已经删掉的域名
-        if (
-          nextDefault != null &&
-          domainIds == null &&
-          !(await db.select({ id: domains.id }).from(domains).where(eq(domains.id, nextDefault)).get())
-        ) {
-          return c.json({ error: "invalid_input" as const }, 400);
-        }
-        nextAnon = { ...currentAnon, ...anon, ...(domainIds ? { domainIds } : {}) };
-        anonToSave = domainIds ? { ...anon, domainIds } : anon;
+        const clearDefault =
+          anon.defaultDomainId === undefined &&
+          currentAnon.defaultDomainId != null &&
+          !allowed.has(currentAnon.defaultDomainId);
+        const nextDefault =
+          anon.defaultDomainId !== undefined ? anon.defaultDomainId : clearDefault ? null : currentAnon.defaultDomainId;
+        nextAnon = { ...currentAnon, ...anon, ...(domainIds ? { domainIds } : {}), defaultDomainId: nextDefault };
+        anonToSave = {
+          ...anon,
+          ...(domainIds ? { domainIds } : {}),
+          ...(clearDefault || anon.defaultDomainId !== undefined ? { defaultDomainId: nextDefault } : {}),
+        };
       }
 
       // 这几项一次写完；匿名页那组字段各自是一批

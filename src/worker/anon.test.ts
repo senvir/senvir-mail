@@ -84,6 +84,24 @@ describe("临时邮箱要登录", () => {
     expect(await errorOf(await admin.send("POST", "/anon/addresses", { domainId: gone }))).toBe("domain_not_found");
     expect(await errorOf(await admin.send("POST", "/anon/addresses", { domainId: 999999 }))).toBe("domain_not_found");
   });
+
+  it("默认域名已经不在勾选里时，改别的设置仍能保存，并把它清掉", async () => {
+    const kept = await enableDomain("kept.example");
+    expect((await admin.send("PATCH", "/settings", { anon: { defaultDomainId: kept } })).status).toBe(200);
+    expect((await admin.send("DELETE", `/domains/${kept}`)).status).toBe(200);
+
+    const saved = await admin.send("PATCH", "/settings", { anon: { prefixLength: 10 } });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ anon: { defaultDomainId: null, prefixLength: 10 } });
+
+    const other = await addDomain(admin, "other.example");
+    expect(await errorOf(await admin.send("PATCH", "/settings", { anon: { defaultDomainId: other } }))).toBe(
+      "invalid_input",
+    );
+    const switched = await admin.send("PATCH", "/settings", { anon: { domainIds: [other] } });
+    expect(switched.status).toBe(200);
+    expect(await switched.json()).toMatchObject({ anon: { domainIds: [other], defaultDomainId: null } });
+  });
 });
 
 describe("生成匿名地址", () => {
