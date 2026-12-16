@@ -16,6 +16,7 @@ import {
   ORIGIN,
   PASSWORD,
   rawMail,
+  seedMailbox,
 } from "./test/helpers";
 
 const PASSPHRASE = "open sesame";
@@ -392,6 +393,24 @@ describe("后台：匿名池", () => {
     expect((await client("198.51.100.51").get("/pool")).status).toBe(401);
   });
 
+  it("所有匿名信：只列匿名地址的信，长期邮箱的信不混进来", async () => {
+    const v = await visitor("198.51.100.54", key("a"));
+    await generate(v, { localPart: "anon-a" });
+    await generate(admin, { localPart: "anon-b" });
+    const longDomain = await addDomain(admin, "long.test", "long");
+    await admin.send("POST", "/mailboxes", { localPart: "long", domainId: longDomain });
+    await deliver("anon-a@example.com", rawMail({ subject: "a1", text: "x" }));
+    await deliver("anon-b@example.com", rawMail({ subject: "b1", text: "x" }));
+    await deliver("long@long.test", rawMail({ subject: "l1", text: "x" }));
+
+    const list = async (scope: string) =>
+      (await (await admin.get(`/messages?scope=${scope}`)).json<{ items: { subject: string }[] }>()).items
+        .map((m) => m.subject)
+        .sort();
+    expect(await list("anon")).toEqual(["a1", "b1"]);
+    expect(await list("all")).toEqual(["l1"]);
+  });
+
   it("转成长期邮箱：邮件留着，出现在长期邮箱里，匿名页上不再有它", async () => {
     const v = await visitor("198.51.100.52", key("a"));
     const box = await generate(v, { localPart: "keep-me" });
@@ -460,7 +479,8 @@ describe("后台：未认领", () => {
       { address: "sales@example.com", messages: 4, latest: [{ subject: "s4" }, { subject: "s3" }, { subject: "s2" }] },
     ]);
     expect((await unclaimed("?q=SALE")).groups.map((g) => g.address)).toEqual(["sales@example.com"]);
-    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 0, unclaimed: 5 });
+    // 角标数的是有信的地址个数，不是信的封数
+    expect(await (await admin.get("/mailboxes/counts")).json()).toMatchObject({ pool: 0, unclaimed: 2 });
 
     // 未认领的邮件不混进"全部邮箱"
     expect((await (await admin.get("/messages")).json<{ items: object[] }>()).items).toHaveLength(0);
@@ -491,6 +511,21 @@ describe("后台：未认领", () => {
     // 没被谁用过，以后再来信还会重新出现
     expect(await deliver("jobs@example.com")).toBeNull();
     expect((await unclaimed()).total).toEqual({ addresses: 1, messages: 1 });
+  });
+
+  it("批量删除未认领：只删未认领的地址，不记进用过的名单", async () => {
+    await admin.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" });
+    await deliver("a@example.com");
+    await deliver("b@example.com");
+    await deliver("c@example.com");
+    const ids = (await unclaimed()).groups.filter((g) => g.address !== "c@example.com").map((g) => g.id);
+    const { mailboxId } = await seedMailbox(admin, "kept", "other.test");
+
+    const res = await admin.send("POST", "/unclaimed/delete", { ids: [...ids, mailboxId] });
+    expect(await res.json()).toEqual({ deleted: 2 });
+    expect((await unclaimed()).groups.map((g) => g.address)).toEqual(["c@example.com"]);
+    expect((await admin.get(`/mailboxes/${mailboxId}/stats`)).status).toBe(200);
+    expect(await deliver("a@example.com")).toBeNull();
   });
 
   it("域名改回拒收后，未认领里的地址也不再收；只用于匿名的域名一律拒收", async () => {

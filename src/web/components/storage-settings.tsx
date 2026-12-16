@@ -102,7 +102,9 @@ function StorageUsage({ info }: { info: StorageInfo }) {
               </Button>
             ) : null}
             <Button asChild variant="outline" size="sm">
-              <Link to="/admin/trash">{t("storage.goTrash")}</Link>
+              <Link to="/admin/manage/$tab" params={{ tab: "trash" }}>
+                {t("storage.goTrash")}
+              </Link>
             </Button>
           </div>
         </div>
@@ -237,7 +239,8 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                     </Link>
                   ) : (
                     <Link
-                      to={row.kind === "anon" ? "/admin/pool" : "/admin/unclaimed"}
+                      to="/admin/manage/$tab"
+                      params={{ tab: row.kind === "anon" ? "anon" : "unclaimed" }}
                       aria-label={label}
                       className={linkClass}
                     >

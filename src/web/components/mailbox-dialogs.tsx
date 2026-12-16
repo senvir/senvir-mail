@@ -207,21 +207,32 @@ export function MailboxSettingsDialog({
   mailbox,
   open,
   onOpenChange,
+  onDeleted,
 }: {
   mailbox: Mailbox;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 删掉之后去哪；不给就回"全部邮箱"（在这个邮箱自己的页面上删时，这一页已经没了） */
+  onDeleted?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <MailboxSettingsForm mailbox={mailbox} onDone={() => onOpenChange(false)} />
+        <MailboxSettingsForm mailbox={mailbox} onDone={() => onOpenChange(false)} onDeleted={onDeleted} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: () => void }) {
+function MailboxSettingsForm({
+  mailbox,
+  onDone,
+  onDeleted,
+}: {
+  mailbox: Mailbox;
+  onDone: () => void;
+  onDeleted?: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const update = useUpdateMailbox();
@@ -274,7 +285,8 @@ function MailboxSettingsForm({ mailbox, onDone }: { mailbox: Mailbox; onDone: ()
               remove.mutate(mailbox.id, {
                 onSuccess: () => {
                   onDone();
-                  void navigate({ to: "/admin" });
+                  if (onDeleted) onDeleted();
+                  else void navigate({ to: "/admin" });
                 },
                 onError: fail,
               })

@@ -275,13 +275,18 @@ export async function retireAddresses(db: Db, where: SQL | undefined, now = Date
   return removed.length;
 }
 
-/** 删除匿名地址。只动匿名地址，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
-export async function deleteAnonAddresses(db: Db, ids: readonly number[], now = Date.now()): Promise<number> {
+/** 按 id 退役一批地址。只动 kind 这一类，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
+export async function retireAddressIds(
+  db: Db,
+  ids: readonly number[],
+  kind: "anon" | "long",
+  now = Date.now(),
+): Promise<number> {
   let deleted = 0;
   for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
     deleted += await retireAddresses(
       db,
-      and(inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT)), eq(addresses.kind, "anon")),
+      and(inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT)), eq(addresses.kind, kind)),
       now,
     );
   }

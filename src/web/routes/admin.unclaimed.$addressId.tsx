@@ -47,7 +47,7 @@ function UnclaimedAddressPage() {
           placeholder: t("unclaimed.searchPlaceholder"),
           onSwitch: (id) => void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(id) } }),
         }}
-        back="/admin/unclaimed"
+        back="unclaimed"
         backLabel={t("unclaimed.back")}
         note={t("unclaimed.detailNote")}
         notFoundTitle={t("unclaimed.notFoundTitle")}
@@ -59,10 +59,10 @@ function UnclaimedAddressPage() {
       />
       <ClaimDialog target={target} open={claimOpen} onOpenChange={setClaimOpen} />
       <DeleteUnclaimedDialog
-        target={target}
+        targets={target ? [target] : []}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onDeleted={() => void navigate({ to: "/admin/unclaimed" })}
+        onDeleted={() => void navigate({ to: "/admin/manage/$tab", params: { tab: "unclaimed" } })}
       />
     </>
   );

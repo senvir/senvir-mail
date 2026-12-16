@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LOGIN_WINDOW_MS, MAX_LOGIN_FAILS, takeLoginAttempt } from "./auth";
 import { getDb } from "./db";
 import { handleEmail } from "./email";
-import { adminClient, clearData, client, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
+import { adminClient, clearData, client, errorOf, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
 
 interface ListItem {
   id: number;
@@ -180,14 +180,74 @@ describe("域名和长期邮箱", () => {
     const { mailboxes } = await (await c.get("/mailboxes")).json<{ mailboxes: object[] }>();
     const noForward = { forwardTargetId: null, forwardKeep: true };
     expect(mailboxes).toEqual([
-      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, ...noForward },
-      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0, ...noForward },
+      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, messages: 2, ...noForward },
+      {
+        id: expect.any(Number),
+        address: "news@example.com",
+        memo: "订阅",
+        paused: false,
+        unread: 0,
+        messages: 0,
+        ...noForward,
+      },
     ]);
 
     expect(await (await c.get(`/mailboxes/${mailboxId}/stats`)).json()).toEqual({ messages: 2 });
     expect((await c.send("DELETE", `/mailboxes/${mailboxId}`)).status).toBe(200);
     const left = await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>();
     expect(left?.n).toBe(0);
+  });
+
+  it("批量：暂停恢复、统一转发、删除，只动长期邮箱", async () => {
+    const c = await adminClient();
+    const { mailboxId: a, domainId } = await seedMailbox(c, "a");
+    const b = (
+      await (await c.send("POST", "/mailboxes", { localPart: "b", domainId })).json<{ mailbox: { id: number } }>()
+    ).mailbox.id;
+    const keep = (
+      await (await c.send("POST", "/mailboxes", { localPart: "keep", domainId })).json<{ mailbox: { id: number } }>()
+    ).mailbox.id;
+    await deliver("a@example.com", rawMail({ subject: "one", text: "1" }));
+    const list = async () =>
+      (await (await c.get("/mailboxes")).json<{ mailboxes: { id: number; paused: boolean; messages: number }[] }>())
+        .mailboxes;
+
+    // 邮件数把回收站里的也算上，和删除时一起删掉的数目一致
+    const [mail] = (await (await c.get(`/messages?scope=${a}`)).json<ListBody>()).items;
+    await c.send("POST", "/messages/batch", { ids: [mail?.id], action: "trash" });
+    expect((await list()).find((m) => m.id === a)?.messages).toBe(1);
+
+    expect(await (await c.send("POST", "/mailboxes/batch", { ids: [a, b, 999_999], paused: true })).json()).toEqual({
+      updated: 2,
+    });
+    expect((await list()).map((m) => [m.id, m.paused])).toEqual([
+      [a, true],
+      [b, true],
+      [keep, false],
+    ]);
+    expect((await c.send("POST", "/mailboxes/batch", { ids: [a] })).status).toBe(400);
+    expect((await c.send("POST", "/mailboxes/batch", { ids: [], paused: false })).status).toBe(400);
+
+    // 转发目标要先通过验证
+    const target = await env.DB.prepare(
+      "INSERT INTO forward_targets (email, verified_at, created_at) VALUES ('me@other.test', NULL, 0) RETURNING id",
+    ).first<{ id: number }>();
+    const fwd = { ids: [a, b], forwardTargetId: target?.id, forwardKeep: false };
+    expect(await errorOf(await c.send("POST", "/mailboxes/batch", fwd))).toBe("target_not_verified");
+    await env.DB.prepare("UPDATE forward_targets SET verified_at = 1").run();
+    expect((await c.send("POST", "/mailboxes/batch", fwd)).status).toBe(200);
+    const forwarded = await env.DB.prepare(
+      "SELECT count(*) AS n FROM addresses WHERE forward_target_id IS NOT NULL AND forward_keep = 0",
+    ).first<{ n: number }>();
+    expect(forwarded?.n).toBe(2);
+
+    // 删除：邮件一起删，地址记进用过的名单；混进来的别的 id 不受影响
+    expect(await (await c.send("POST", "/mailboxes/delete", { ids: [a, b, 999_999] })).json()).toEqual({ deleted: 2 });
+    expect((await list()).map((m) => m.id)).toEqual([keep]);
+    const left = await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>();
+    expect(left?.n).toBe(0);
+    const used = await env.DB.prepare("SELECT count(*) AS n FROM used_addresses").first<{ n: number }>();
+    expect(used?.n).toBe(2);
   });
 });
 

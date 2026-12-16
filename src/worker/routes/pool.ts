@@ -2,8 +2,8 @@ import { and, count, desc, eq, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { MEMO_MAX, POOL_DELETE_MAX } from "../../shared/rules";
-import { deleteAnonAddresses } from "../anon";
+import { ADDRESS_BATCH_MAX, MEMO_MAX } from "../../shared/rules";
+import { retireAddressIds } from "../anon";
 import { addresses } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
@@ -128,9 +128,9 @@ export const poolRoutes = new Hono<AppEnv>()
   /** 删除一批匿名地址（单个删除也走这里）：邮件一起删，地址以后不能再用 */
   .post(
     "/delete",
-    jsonBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(POOL_DELETE_MAX) })),
+    jsonBody(z.object({ ids: z.array(z.number().int().positive()).min(1).max(ADDRESS_BATCH_MAX) })),
     async (c) => {
-      const deleted = await deleteAnonAddresses(c.var.db, c.req.valid("json").ids);
+      const deleted = await retireAddressIds(c.var.db, c.req.valid("json").ids, "anon");
       sweepAfterDelete(c, c.var.db);
       return c.json({ deleted });
     },

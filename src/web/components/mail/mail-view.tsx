@@ -255,6 +255,7 @@ export function MailView({
                   picked={picked?.has(mail.id) ?? false}
                   selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
+                  toAnonLink={scope.kind === "anon"}
                   canStar={!inTrash}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
