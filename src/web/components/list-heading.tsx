@@ -2,38 +2,21 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 
 /**
- * 邮件列表头部左边那一行：标题（多半是邮箱下拉）后面跟着备注、未读这些灰字，再是两个字的小标记。
- * 只占一行，放不下时先截备注，未读和小标记不截，备注截没了才截地址；手机上备注不显示（下拉里看得到）。
+ * 邮件列表头部左边那一行：标题（多半是邮箱下拉）后面跟着灰色的备注，再是两个字的小标记。
+ * 未读数只在侧栏和下拉里显示，这里不重复。只占一行，放不下时先截备注，小标记不截，备注截没了才截地址；
+ * 手机上备注不显示（下拉里看得到）。
  */
-export function ListHeading({
-  title,
-  memo = "",
-  meta = [],
-  tags,
-}: {
-  title: ReactNode;
-  memo?: string;
-  /** 备注后面的灰字，比如"3 封未读"；空的不显示 */
-  meta?: (string | null)[];
-  tags?: ReactNode;
-}) {
-  const rest = meta.filter((part): part is string => Boolean(part)).join(" · ");
-  const grey = "text-[13px] text-muted-foreground";
+export function ListHeading({ title, memo = "", tags }: { title: ReactNode; memo?: string; tags?: ReactNode }) {
   return (
     // 按内容宽、放不下才缩：多出来的地方留给后面的空白，不和它平分
     <div className="flex min-w-0 items-center gap-2">
       {title}
       {/* 备注缩得比地址快得多（按宽度乘系数分摊），所以总是它先被截 */}
-      {memo ? <span className={cn(grey, "min-w-0 shrink-[10000] truncate max-sm:hidden")}>{memo}</span> : null}
-      {memo && rest ? (
-        <span aria-hidden className={cn(grey, "max-sm:hidden")}>
-          ·
-        </span>
+      {memo ? (
+        <span className="min-w-0 shrink-[10000] truncate text-[13px] text-muted-foreground max-sm:hidden">{memo}</span>
       ) : null}
-      {rest ? <span className={cn(grey, "shrink-0")}>{rest}</span> : null}
       {tags}
     </div>
   );

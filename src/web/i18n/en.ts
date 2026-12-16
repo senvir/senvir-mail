@@ -64,7 +64,6 @@ export const en: Messages = {
     noMatch: "No matching mailbox",
     paused: "Paused",
     unread: "{{count}} unread",
-    manage: "Manage mailboxes",
     unclaimedWithMail: "Unclaimed mail at {{count}} addresses",
     manageMailboxes: "Manage mailboxes…",
     manageAnon: "Manage anonymous addresses…",
@@ -99,7 +98,6 @@ export const en: Messages = {
   inbox: {
     title: "All mailboxes",
     listLabel: "Email list",
-    unreadCount: "{{count}} unread",
     searchPlaceholder: "Search mail",
     searchLabel: "Search sender, subject, body",
     filterLabel: "Filter",

@@ -73,12 +73,13 @@ function useAnonOptions(q: string) {
   };
 }
 
-/** 收件箱头部的标题：选看全部长期邮箱还是其中一个；底部能新建邮箱、去邮箱管理 */
+/** 收件箱头部的标题：选看全部长期邮箱还是其中一个；底部能新建邮箱、去邮箱管理（未认领有信时带个数字） */
 export function LongPicker({ current }: { current: Current }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const mailboxes = useMailboxes().data ?? [];
   const unread = mailboxes.reduce((sum, mailbox) => sum + mailbox.unread, 0);
+  const unclaimed = useCounts().data?.unclaimed ?? 0;
   const [creating, setCreating] = useState(false);
   return (
     <>
@@ -102,6 +103,15 @@ export function LongPicker({ current }: { current: Current }) {
             icon: ListChecks,
             label: t("nav.manageMailboxes"),
             onSelect: () => void navigate({ to: "/admin/manage/$tab", params: { tab: "long" } }),
+            trailing: unclaimed ? (
+              <span
+                role="img"
+                aria-label={t("nav.unclaimedWithMail", { count: unclaimed })}
+                className="meta-text min-w-4.5 shrink-0 rounded-full bg-foreground px-1.5 text-center font-medium text-[11px] text-background leading-4.5"
+              >
+                {unclaimed}
+              </span>
+            ) : null,
           },
         ]}
       />

@@ -21,7 +21,7 @@ export const Route = createFileRoute("/admin/mailbox/$mailboxId")({
   component: MailboxPage,
 });
 
-/** 单个长期邮箱：头部是邮箱下拉（选中这个）、备注和未读，右边复制地址和"邮箱设置"；下面只列发给这个地址的邮件。 */
+/** 单个长期邮箱：头部是邮箱下拉（选中这个）和备注，右边复制地址和"邮箱设置"；下面只列发给这个地址的邮件。 */
 function MailboxPage() {
   const { t } = useTranslation();
   const { mailboxId } = Route.useParams();
@@ -66,7 +66,6 @@ function MailboxPage() {
           <ListHeading
             title={<LongPicker current={mailbox} />}
             memo={mailbox.memo}
-            meta={[mailbox.unread > 0 ? t("inbox.unreadCount", { count: mailbox.unread }) : null]}
             tags={
               <>
                 {mailbox.paused ? <HeadingTag label={t("nav.paused")} note={t("inbox.pausedNote")} /> : null}

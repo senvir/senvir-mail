@@ -31,7 +31,6 @@ function InboxPage() {
   const domains = useDomains();
   const mailboxes = useMailboxes();
   const [creating, setCreating] = useState(false);
-  const unread = (mailboxes.data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
 
   const empty =
     domains.data?.length === 0 ? (
@@ -56,12 +55,7 @@ function InboxPage() {
         scope={ALL}
         selectedId={mail ?? null}
         onSelect={(id, { replace }) => void navigate({ search: mailSearch(id), replace })}
-        title={
-          <ListHeading
-            title={<LongPicker current={null} />}
-            meta={[unread > 0 ? t("inbox.unreadCount", { count: unread }) : null]}
-          />
-        }
+        title={<ListHeading title={<LongPicker current={null} />} />}
         empty={empty}
       />
       <NewMailboxDialog open={creating} onOpenChange={setCreating} />

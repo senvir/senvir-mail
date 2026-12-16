@@ -30,7 +30,7 @@ export interface AddressAction {
 
 /**
  * 匿名地址、未认领地址点进去后的整页：这个地址收到的邮件（列表 + 读信区）。
- * 头部一行：地址下拉（各页自己给）、备注和未读、可选的"临时"小标记（鼠标放上去才显示说明）；右边复制地址和收着各种操作的「⋯」。
+ * 头部一行：地址下拉（各页自己给）、备注、一个"临时"小标记（鼠标放上去才显示说明）；右边复制地址和收着各种操作的「⋯」。
  * 两处只有文案、菜单里的操作、头部的下拉和弹窗不一样，那些由各自的页面给。
  * 地址还没读出来时显示"加载中"或报错；地址已经不在了（删掉了、转成长期邮箱了）就说明白，并给一个回列表的按钮。
  */
@@ -40,7 +40,6 @@ export function AddressMailPage({
   onSelect,
   heading,
   memo,
-  meta,
   back,
   backLabel,
   note,
@@ -56,11 +55,10 @@ export function AddressMailPage({
   /** 头部左边的地址下拉（地址读出来了才显示） */
   heading: ReactNode;
   memo?: string;
-  meta?: (string | null)[];
   back: Back;
   backLabel: string;
-  /** 鼠标放到头部"临时"标记上显示的那句"这个地址是什么情况"；不给就不放这个标记 */
-  note?: string;
+  /** 鼠标放到头部"临时"标记上显示的那句"这个地址是什么情况" */
+  note: string;
   notFoundTitle: string;
   notFoundBody: string;
   /** 「⋯」菜单里的操作（转成长期邮箱、删除…） */
@@ -97,12 +95,7 @@ export function AddressMailPage({
       selectedId={mailId}
       onSelect={onSelect}
       title={
-        <ListHeading
-          title={heading}
-          memo={memo}
-          meta={meta}
-          tags={note ? <HeadingTag label={t("address.temporary")} note={note} /> : null}
-        />
+        <ListHeading title={heading} memo={memo} tags={<HeadingTag label={t("address.temporary")} note={note} />} />
       }
       actions={
         <>

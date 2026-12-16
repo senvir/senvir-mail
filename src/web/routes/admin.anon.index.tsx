@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { AnonPicker, NewAnonButton } from "@/components/view-pickers";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
-import { type MailScope, useCounts } from "@/lib/queries";
+import type { MailScope } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/anon/")({
   validateSearch: validateMailSearch,
@@ -25,7 +25,6 @@ function AnonInboxPage() {
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [creating, setCreating] = useState(false);
-  const unread = useCounts().data?.anonUnread ?? 0;
 
   return (
     <>
@@ -36,7 +35,6 @@ function AnonInboxPage() {
         title={
           <ListHeading
             title={<AnonPicker current={null} />}
-            meta={[unread > 0 ? t("inbox.unreadCount", { count: unread }) : null]}
             tags={<HeadingTag label={t("address.temporary")} note={t("pool.detailNote")} />}
           />
         }

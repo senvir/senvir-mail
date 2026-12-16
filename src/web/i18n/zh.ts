@@ -63,7 +63,6 @@ export const zh = {
     noMatch: "没有匹配的邮箱",
     paused: "已暂停",
     unread: "{{count}} 封未读",
-    manage: "邮箱管理",
     unclaimedWithMail: "未认领里 {{count}} 个地址有信",
     manageMailboxes: "管理邮箱…",
     manageAnon: "管理匿名地址…",
@@ -98,7 +97,6 @@ export const zh = {
   inbox: {
     title: "全部邮箱",
     listLabel: "邮件列表",
-    unreadCount: "{{count}} 封未读",
     searchPlaceholder: "搜索邮件",
     searchLabel: "搜索发件人、主题、正文",
     filterLabel: "筛选",

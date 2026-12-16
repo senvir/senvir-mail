@@ -24,6 +24,8 @@ export interface SwitcherAction {
   icon: LucideIcon;
   label: string;
   onSelect: () => void;
+  /** 行尾的小标记（比如未认领有几个地址有信） */
+  trailing?: ReactNode;
 }
 
 /** 列表里"全部"那一项的编号。数据库里的编号从 1 开始，不会撞上 */
@@ -251,7 +253,7 @@ function SwitchPanel({
       ) : null}
       {footer.length > 0 ? (
         <div className="grid gap-px border-t p-1">
-          {footer.map(({ icon: Icon, label, onSelect }) => (
+          {footer.map(({ icon: Icon, label, onSelect, trailing }) => (
             <button
               key={label}
               type="button"
@@ -262,7 +264,8 @@ function SwitchPanel({
               className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
             >
               <Icon className="size-4 shrink-0 text-muted-foreground" />
-              {label}
+              <span className="flex-1">{label}</span>
+              {trailing}
             </button>
           ))}
         </div>

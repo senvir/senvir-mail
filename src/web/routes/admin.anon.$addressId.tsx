@@ -33,9 +33,9 @@ function AnonAddressPage() {
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
         heading={<AnonPicker current={target} />}
         memo={target?.memo}
-        meta={[target?.unread ? t("inbox.unreadCount", { count: target.unread }) : null]}
         back="anon"
         backLabel={t("pool.back")}
+        note={t("pool.detailNote")}
         notFoundTitle={t("pool.notFoundTitle")}
         notFoundBody={t("pool.notFoundBody")}
         actions={[
