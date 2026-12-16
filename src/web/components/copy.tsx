@@ -43,6 +43,10 @@ export function useCopy() {
   return { copied, copy };
 }
 
+const GLYPH_MOTION =
+  "col-start-1 row-start-1 transition-[opacity,transform,color] duration-150 motion-reduce:transition-none";
+const TEXT_FADE = "col-start-1 row-start-1 transition-opacity duration-150 motion-reduce:transition-none";
+
 /** 复制 ↔ 对勾的图标切换：叠在同一格里淡入淡出加微缩放，不跳位 */
 export function CopyGlyph({
   copied,
@@ -53,12 +57,12 @@ export function CopyGlyph({
   className?: string;
   copyClassName?: string;
 }) {
-  const motion =
-    "col-start-1 row-start-1 transition-[opacity,transform,color] duration-150 motion-reduce:transition-none";
   return (
     <span aria-hidden="true" className="inline-grid shrink-0 place-items-center">
-      <Copy className={cn(motion, className, copyClassName, copied ? "scale-75 opacity-0" : "scale-100 opacity-100")} />
-      <Check className={cn(motion, className, copied ? "scale-100 opacity-100" : "scale-75 opacity-0")} />
+      <Copy
+        className={cn(GLYPH_MOTION, className, copyClassName, copied ? "scale-75 opacity-0" : "scale-100 opacity-100")}
+      />
+      <Check className={cn(GLYPH_MOTION, className, copied ? "scale-100 opacity-100" : "scale-75 opacity-0")} />
     </span>
   );
 }
@@ -110,21 +114,10 @@ export function CopyButton({
       <CopyGlyph copied={copied} />
       {/* 两段文字叠在同一格里：淡入淡出切换，按钮宽度也不会跟着抖动 */}
       <span className="inline-grid place-items-center">
-        <span
-          className={cn(
-            "col-start-1 row-start-1 transition-opacity duration-150 motion-reduce:transition-none",
-            copied ? "opacity-0" : "opacity-100",
-          )}
-        >
+        <span aria-hidden={copied || undefined} className={cn(TEXT_FADE, copied ? "opacity-0" : "opacity-100")}>
           {textLabel}
         </span>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "col-start-1 row-start-1 transition-opacity duration-150 motion-reduce:transition-none",
-            copied ? "opacity-100" : "opacity-0",
-          )}
-        >
+        <span aria-hidden="true" className={cn(TEXT_FADE, copied ? "opacity-100" : "opacity-0")}>
           {t("common.copied")}
         </span>
       </span>

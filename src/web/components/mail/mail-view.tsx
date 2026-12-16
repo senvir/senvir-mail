@@ -115,15 +115,7 @@ export function MailView({
           {title}
           <span className="flex-1" />
           {actions}
-          <IconAction
-            icon={RefreshCw}
-            label={t("common.refresh")}
-            onClick={refresh}
-            onAnimationIteration={refreshSpin.onAnimationIteration}
-            className={cn(
-              refreshSpin.spinning && "motion-safe:[&_svg]:animate-spin motion-safe:[&_svg]:[animation-duration:700ms]",
-            )}
-          />
+          <IconAction icon={RefreshCw} label={t("common.refresh")} onClick={refresh} {...refreshSpin} />
         </header>
 
         <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">

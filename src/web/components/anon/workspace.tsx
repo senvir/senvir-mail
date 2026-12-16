@@ -35,7 +35,6 @@ import { splitAddress } from "@/lib/format";
 import { useSpinning } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { settingsLink } from "@/lib/settings-tabs";
-import { cn } from "@/lib/utils";
 
 const NO_KEYS: readonly string[] = [];
 
@@ -241,11 +240,7 @@ export function AnonWorkspace({
                   void messages.refetch();
                   void addresses.refetch();
                 }}
-                onAnimationIteration={refreshSpin.onAnimationIteration}
-                className={cn(
-                  refreshSpin.spinning &&
-                    "motion-safe:[&_svg]:animate-spin motion-safe:[&_svg]:[animation-duration:700ms]",
-                )}
+                {...refreshSpin}
               />
             </div>
             <div className="overflow-hidden rounded-lg border bg-card">
