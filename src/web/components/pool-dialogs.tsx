@@ -61,18 +61,27 @@ export function DeletePoolDialog({
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        remove.reset();
+        onOpenChange(next);
+      }}
       title={
         many ? t("pool.deleteManyTitle", { count }) : t("pool.deleteTitle", { address: targets[0]?.address ?? "" })
       }
       body={many ? t("pool.deleteManyBody") : t("pool.deleteBody")}
       confirmLabel={many ? t("pool.deleteManyAction", { count }) : t("pool.delete")}
       pending={remove.isPending}
+      error={remove.error}
       onConfirm={() => {
         if (count === 0) return;
         remove.mutate(
           targets.map((target) => target.id),
-          { onSuccess: onDeleted, onSettled: () => onOpenChange(false) },
+          {
+            onSuccess: () => {
+              onDeleted?.();
+              onOpenChange(false);
+            },
+          },
         );
       }}
     />

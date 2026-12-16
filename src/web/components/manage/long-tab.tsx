@@ -355,7 +355,10 @@ function DeleteMailboxesDialog({
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        remove.reset();
+        onOpenChange(next);
+      }}
       title={
         many
           ? t("manage.deleteManyTitle", { count: mailboxes.length })
@@ -380,10 +383,16 @@ function DeleteMailboxesDialog({
             : t("mailbox.deleteActionEmpty")
       }
       pending={remove.isPending || count === undefined}
+      error={remove.error}
       onConfirm={() =>
         remove.mutate(
           mailboxes.map((m) => m.id),
-          { onSuccess: onDeleted, onSettled: () => onOpenChange(false) },
+          {
+            onSuccess: () => {
+              onDeleted();
+              onOpenChange(false);
+            },
+          },
         )
       }
     />

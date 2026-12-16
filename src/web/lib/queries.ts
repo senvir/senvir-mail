@@ -241,7 +241,10 @@ export function usePromoteAddress() {
   });
 }
 
-/** 服务端一次最多收 ADDRESS_BATCH_MAX 个地址，选得更多就分几次发 */
+/**
+ * 服务端一次最多收 ADDRESS_BATCH_MAX 个地址，选得更多就分几次发。
+ * 每一次在服务端都是要么全成、要么全不动；中途哪次失败就停下，前面成了的已经生效，调用方在 onSettled 里重拉列表
+ */
 async function inBatches(ids: number[], send: (chunk: number[]) => Promise<unknown>) {
   for (let i = 0; i < ids.length; i += ADDRESS_BATCH_MAX) await send(ids.slice(i, i + ADDRESS_BATCH_MAX));
 }

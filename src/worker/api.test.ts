@@ -247,6 +247,40 @@ describe("域名和长期邮箱", () => {
     const used = await env.DB.prepare("SELECT count(*) AS n FROM used_addresses").first<{ n: number }>();
     expect(used?.n).toBe(2);
   });
+
+  it("批量：一次超过 100 个也行；中途出错整批不生效", async () => {
+    const c = await adminClient();
+    const { domainId } = await seedMailbox(c, "a");
+    const { results } = await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+       INSERT INTO addresses (address, domain_id, kind, created_at) SELECT 'bulk' || i || '@example.com', ?, 'long', 0 FROM n
+       RETURNING id`,
+    )
+      .bind(domainId)
+      .all<{ id: number }>();
+    const ids = results.map((r) => r.id);
+    const last = ids.at(-1);
+    const n = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n;
+
+    // 让最后一个地址改不了、删不掉：前面的也都不能生效
+    await env.DB.prepare(
+      `CREATE TRIGGER no_update BEFORE UPDATE ON addresses WHEN OLD.id = ${last} BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    ).run();
+    await env.DB.prepare(
+      `CREATE TRIGGER no_delete BEFORE DELETE ON addresses WHEN OLD.id = ${last} BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    ).run();
+    expect((await c.send("POST", "/mailboxes/batch", { ids, paused: true })).status).toBe(500);
+    expect(await n("SELECT count(*) AS n FROM addresses WHERE paused = 1")).toBe(0);
+    expect((await c.send("POST", "/mailboxes/delete", { ids })).status).toBe(500);
+    expect(await n("SELECT count(*) AS n FROM addresses WHERE address LIKE 'bulk%'")).toBe(150);
+    expect(await n("SELECT count(*) AS n FROM used_addresses")).toBe(0);
+
+    await env.DB.prepare("DROP TRIGGER no_update").run();
+    await env.DB.prepare("DROP TRIGGER no_delete").run();
+    expect(await (await c.send("POST", "/mailboxes/batch", { ids, paused: true })).json()).toEqual({ updated: 150 });
+    expect(await (await c.send("POST", "/mailboxes/delete", { ids })).json()).toEqual({ deleted: 150 });
+    expect(await n("SELECT count(*) AS n FROM used_addresses")).toBe(150);
+  });
 });
 
 describe("邮件", () => {

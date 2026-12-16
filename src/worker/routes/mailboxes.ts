@@ -1,12 +1,11 @@
-import { and, asc, count, countDistinct, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import { retireAddresses, retireAddressIds } from "../anon";
-import { type Db, IDS_PER_STATEMENT } from "../db";
+import { type Db, idIn } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
-import { mailOfKind } from "../mail/kind";
 import { dbUsage } from "../storage";
 import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
@@ -107,10 +106,16 @@ export const mailboxRoutes = new Hono<AppEnv>()
         .select({ n: sql<number>`coalesce(sum(${unreadCount}), 0)` })
         .from(addresses)
         .where(eq(addresses.kind, "anon")),
+      // 每个未认领地址只看有没有一封信（索引里找到第一封就停），不用把未认领的信全数一遍：读信、标已读都会刷新这个数
       db
-        .select({ n: countDistinct(messages.addressId) })
-        .from(messages)
-        .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
+        .select({ n: count() })
+        .from(addresses)
+        .where(
+          and(
+            eq(addresses.kind, "unclaimed"),
+            sql`EXISTS (SELECT 1 FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`,
+          ),
+        ),
     ]);
     const usage = await dbUsage(c.env);
     return c.json({
@@ -171,17 +176,12 @@ export const mailboxRoutes = new Hono<AppEnv>()
     const { ids, ...input } = c.req.valid("json");
     const checked = await checkPatch(db, input);
     if ("error" in checked) return c.json({ error: checked.error }, 400);
-    let updated = 0;
-    for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
-      const chunk = inArray(addresses.id, ids.slice(i, i + IDS_PER_STATEMENT));
-      const rows = await db
-        .update(addresses)
-        .set(checked.patch)
-        .where(and(chunk, eq(addresses.kind, "long")))
-        .returning({ id: addresses.id });
-      updated += rows.length;
-    }
-    return c.json({ updated });
+    const rows = await db
+      .update(addresses)
+      .set(checked.patch)
+      .where(and(idIn(addresses.id, ids), eq(addresses.kind, "long")))
+      .returning({ id: addresses.id });
+    return c.json({ updated: rows.length });
   })
 
   /** 一次删一批长期邮箱，和单个删除一样：邮件一起删，地址记进"已用过"名单 */

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { ErrorText } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,8 +10,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { fallbackErrorKey } from "@/lib/api";
 
-/** 做不可恢复的事之前的二次确认。确认按钮上写的是具体会发生什么，不是"确定"。 */
+/**
+ * 做不可恢复的事之前的二次确认。确认按钮上写的是具体会发生什么，不是"确定"。
+ * 传了 error 就在按钮上方提示没成功：失败时框留着，可以直接再点一次
+ */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -18,6 +23,7 @@ export function ConfirmDialog({
   body,
   confirmLabel,
   pending = false,
+  error,
   onConfirm,
 }: {
   open: boolean;
@@ -26,6 +32,7 @@ export function ConfirmDialog({
   body: string;
   confirmLabel: string;
   pending?: boolean;
+  error?: unknown;
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
@@ -36,6 +43,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{body}</DialogDescription>
         </DialogHeader>
+        <ErrorText>{error ? t(fallbackErrorKey(error)) : null}</ErrorText>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
