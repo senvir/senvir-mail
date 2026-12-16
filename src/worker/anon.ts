@@ -110,13 +110,7 @@ export async function insertAnonAddress(
   const create = (part: string) =>
     db
       .insert(addresses)
-      .values({
-        address: `${part}@${domain.name}`,
-        domainId: domain.id,
-        kind: "anon",
-        memo: fields.memo ?? "",
-        createdByKey: fields.createdByKey,
-      })
+      .values({ address: `${part}@${domain.name}`, domainId: domain.id, kind: "anon", ...fields })
       .onConflictDoNothing()
       .returning({
         id: addresses.id,

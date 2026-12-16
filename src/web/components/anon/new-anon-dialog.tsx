@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { type AnonState, anonKeys, pickedAnonDomain, useAnonState } from "@/lib/anon";
+import { type AnonState, pickedAnonDomain, useAnonState } from "@/lib/anon";
 import { fallbackErrorKey } from "@/lib/api";
 import { keys, useDomains, useUpdateSettings } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
@@ -46,7 +46,7 @@ export function NewAnonDialog(props: Props) {
 function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { generate, dialog } = useGenerate();
+  const { generate } = useGenerate();
   // 新地址用哪个域名：没挑过就用设置里的默认域名，和临时邮箱页一样
   const [domainId, setDomainId] = useState<number | null>(null);
   const domain = pickedAnonDomain(state.domains, domainId, state.defaultDomainId);
@@ -54,8 +54,7 @@ function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState 
   if (!domain) return <EnableDomain open={open} onOpenChange={onOpenChange} />;
 
   return (
-    <>
-      <CustomPrefixDialog
+    <CustomPrefixDialog
         optional
         open={open}
         onOpenChange={onOpenChange}
@@ -71,9 +70,7 @@ function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState 
           }
           return result;
         }}
-      />
-      {dialog}
-    </>
+    />
   );
 }
 
@@ -83,7 +80,6 @@ function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState 
  */
 function EnableDomain({ open, onOpenChange }: Props) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   const domains = useDomains();
   const update = useUpdateSettings();
   const candidates = domains.data ?? [];
@@ -128,12 +124,7 @@ function EnableDomain({ open, onOpenChange }: Props) {
             <Button
               type="button"
               disabled={update.isPending}
-              onClick={() =>
-                update.mutate(
-                  { anon: { domainIds: [picked.id] } },
-                  { onSuccess: () => void qc.invalidateQueries({ queryKey: anonKeys.state }) },
-                )
-              }
+              onClick={() => update.mutate({ anon: { domainIds: [picked.id] } })}
             >
               {t("anon.enableDomain")}
             </Button>

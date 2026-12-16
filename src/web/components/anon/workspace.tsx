@@ -68,7 +68,7 @@ export function AnonWorkspace({
   // 新地址用哪个域名：没挑过就用管理员设的默认域名
   const [domainId, setDomainId] = useState<number | null>(null);
   const domain = pickedAnonDomain(state.domains, domainId, state.defaultDomainId);
-  const { generate, pending, dialog } = useGenerate();
+  const { generate, pending } = useGenerate();
   const [error, setError] = useState<string | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [removing, setRemoving] = useState<AnonAddress | null>(null);
@@ -320,7 +320,6 @@ export function AnonWorkspace({
           onGenerate={make}
         />
       ) : null}
-      {dialog}
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}

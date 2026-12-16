@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -220,9 +219,11 @@ export const cloudflareRoutes = new Hono<AppEnv>()
       }
     }
 
-    const columns = { id: domains.id, name: domains.name, unknownPolicy: domains.unknownPolicy };
-    const domain =
-      (await db.insert(domains).values({ name: zone.name }).onConflictDoNothing().returning(columns).get()) ??
-      (await db.select(columns).from(domains).where(eq(domains.name, zone.name)).get());
+    const domain = await db
+      .insert(domains)
+      .values({ name: zone.name })
+      .onConflictDoUpdate({ target: domains.name, set: { name: zone.name } })
+      .returning({ id: domains.id, name: domains.name, unknownPolicy: domains.unknownPolicy })
+      .get();
     return c.json({ domain });
   });

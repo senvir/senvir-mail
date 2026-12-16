@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type AnonAddress, useGenerateAddress } from "@/lib/anon";
@@ -14,7 +14,6 @@ export type GenerateResult =
 export function useGenerate(): {
   generate: (input: { domainId: number; localPart?: string }) => Promise<GenerateResult>;
   pending: boolean;
-  dialog: ReactNode;
 } {
   const { t } = useTranslation();
   const create = useGenerateAddress();
@@ -47,5 +46,5 @@ export function useGenerate(): {
     }
   };
 
-  return { generate, pending: busy, dialog: null };
+  return { generate, pending: busy };
 }

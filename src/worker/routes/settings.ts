@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -12,7 +12,7 @@ import {
   FILES_LIMIT_GB,
   TRASH_DAYS,
 } from "../../shared/rules";
-import { type AnonConfig, anonDomains, getAnonConfig, saveAnonConfig } from "../anon";
+import { type AnonConfig, getAnonConfig, saveAnonConfig } from "../anon";
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
@@ -138,13 +138,22 @@ export const settingsRoutes = new Hono<AppEnv>()
       // 删掉的域名、乱填的编号不存进去；没改域名列表时不动它
       let anonToSave = anon;
       if (anon) {
-        const domainIds = anon.domainIds ? await existingDomainIds(db, anon.domainIds) : currentAnon.domainIds;
-        nextAnon = { ...currentAnon, ...anon, domainIds };
-        const listed = new Set((await anonDomains(db, domainIds)).map((domain) => domain.id));
-        if (nextAnon.defaultDomainId != null && !listed.has(nextAnon.defaultDomainId)) {
+        const domainIds = anon.domainIds ? await existingDomainIds(db, anon.domainIds) : undefined;
+        const allowed = domainIds ?? currentAnon.domainIds;
+        const nextDefault = anon.defaultDomainId === undefined ? currentAnon.defaultDomainId : anon.defaultDomainId;
+        if (nextDefault != null && !allowed.includes(nextDefault)) {
           return c.json({ error: "invalid_input" as const }, 400);
         }
-        anonToSave = anon.domainIds ? { ...anon, domainIds } : anon;
+        // 没改列表时，存着的编号可能指向已经删掉的域名
+        if (
+          nextDefault != null &&
+          domainIds == null &&
+          !(await db.select({ id: domains.id }).from(domains).where(eq(domains.id, nextDefault)).get())
+        ) {
+          return c.json({ error: "invalid_input" as const }, 400);
+        }
+        nextAnon = { ...currentAnon, ...anon, ...(domainIds ? { domainIds } : {}) };
+        anonToSave = domainIds ? { ...anon, domainIds } : anon;
       }
 
       // 这几项一次写完；匿名页那组字段各自是一批

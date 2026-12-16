@@ -37,10 +37,12 @@ export const domainRoutes = new Hono<AppEnv>()
   .patch("/:id", jsonBody(z.object({ unknownPolicy: z.enum(UNKNOWN_POLICIES) })), async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const input = c.req.valid("json");
-    const patch = { unknownPolicy: input.unknownPolicy };
-    if (Object.keys(patch).length === 0) return c.json({ error: "invalid_input" as const }, 400);
-    const row = await c.var.db.update(domains).set(patch).where(eq(domains.id, id)).returning(domainColumns).get();
+    const row = await c.var.db
+      .update(domains)
+      .set(c.req.valid("json"))
+      .where(eq(domains.id, id))
+      .returning(domainColumns)
+      .get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
     return c.json({ domain: row });
   })

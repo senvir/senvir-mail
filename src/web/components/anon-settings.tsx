@@ -8,6 +8,7 @@ import { Loading } from "@/components/page-pending";
 import { useSettingsSave } from "@/components/settings-save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { pickedAnonDomain } from "@/lib/anon";
 import { fallbackErrorKey } from "@/lib/api";
 import { readNumber } from "@/lib/number";
 import {
@@ -61,9 +62,11 @@ export function AnonSettingsSection() {
   return <AnonSettingsForm saved={settings.data.anon} domains={domains.data} />;
 }
 
-const sameIds = (a: readonly number[], b: readonly number[]) =>
-  a.length === b.length &&
-  [...a].sort((x, y) => x - y).every((id, index) => id === [...b].sort((x, y) => x - y)[index]);
+const sameIds = (a: readonly number[], b: readonly number[]) => {
+  if (a.length !== b.length) return false;
+  const ids = new Set(b);
+  return a.every((id) => ids.has(id));
+};
 
 function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Domain[] }) {
   const { t, i18n } = useTranslation();
@@ -80,7 +83,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   // 默认域名不在勾选里（或者那个域名已经删了），就当成"自动"
   const usableDefault = chosen.some((domain) => domain.id === defaultDomainId) ? defaultDomainId : null;
   // 示例带上默认域名，就是会拿到的完整地址
-  const sampleDomain = (chosen.find((domain) => domain.id === usableDefault) ?? chosen[0])?.name;
+  const sampleDomain = pickedAnonDomain(chosen, null, usableDefault)?.name;
   const format = normalizeFormat(wordFormat);
   const problem = formatProblem(format);
   const combinations = formatCombinations(format);
