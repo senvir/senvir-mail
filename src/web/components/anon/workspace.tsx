@@ -263,7 +263,6 @@ export function AnonWorkspace({
               <h2 className="font-medium text-sm">{t("anon.myAddresses")}</h2>
               <span className="meta-text text-muted-foreground text-xs">{list.length}</span>
             </div>
-            <p className="mb-3 text-[13px] text-muted-foreground">{t("anon.myAddressesHint")}</p>
             <ul className="divide-y overflow-hidden rounded-lg border bg-card">
               {list.map((item) => {
                 const [local, host] = splitAddress(item.address);

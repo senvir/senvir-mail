@@ -931,7 +931,6 @@ export const en: Messages = {
       "Enter the address above on the site you're signing up for. Mail shows up here as it arrives, no refresh needed.",
     backToInbox: "Back to inbox",
     myAddresses: "My addresses",
-    myAddressesHint: "Sign in on another device and these addresses are there too.",
     viewing: "Viewing",
     newMail: "New mail: {{count}}",
     switchTo: "Switch",

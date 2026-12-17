@@ -877,7 +877,6 @@ export const zh = {
     waitingBody: "把上面的地址填到要注册的网站。邮件一到就会出现在这里，不用刷新。",
     backToInbox: "返回收件箱",
     myAddresses: "我的地址",
-    myAddressesHint: "换一台设备，登录后也能看到这些地址。",
     viewing: "正在看",
     newMail: "{{count}} 封新邮件",
     switchTo: "切换",
