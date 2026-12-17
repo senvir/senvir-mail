@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/senvir/senvir-mail/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* 临时邮箱改为仅登录后可用 ([#42](https://github.com/senvir/senvir-mail/issues/42))
+
+### Features
+
+* 临时邮箱改为仅登录后可用 ([#42](https://github.com/senvir/senvir-mail/issues/42)) ([6630699](https://github.com/senvir/senvir-mail/commit/6630699c022153f2cd2480310b9b08d657e97ad8))
+
+
+### Bug Fixes
+
+* 优化界面过渡与刷新转圈，减少状态切换生硬感 ([#41](https://github.com/senvir/senvir-mail/issues/41)) ([97523a4](https://github.com/senvir/senvir-mail/commit/97523a4c554f9343a96b882a25f34db13640a6e5))
+
 ## [0.6.0](https://github.com/senvir/senvir-mail/compare/v0.5.0...v0.6.0) (2026-12-16)
 
 
