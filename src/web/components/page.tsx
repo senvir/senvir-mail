@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useImeInput } from "@/lib/use-ime-input";
 import { cn } from "@/lib/utils";
 
-/** 列表上方的搜索框（收件箱、匿名池、未认领共用）。label 是给读屏用的名字 */
+/** 列表上方的搜索框（收件箱、匿名池、未认领共用）。label 是给读屏用的名字；end 是贴在框右边的小东西（比如快捷键标记，手机上不显示，所以 md 以上才给它留位置） */
 export function SearchField({
   value,
   onChange,
@@ -14,6 +15,7 @@ export function SearchField({
   label,
   title,
   className,
+  end,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -21,19 +23,21 @@ export function SearchField({
   label: string;
   title?: string;
   className?: string;
+  end?: ReactNode;
 }) {
+  const ime = useImeInput(value, onChange);
   return (
     <div className={cn("relative min-w-0 flex-1", className)}>
       <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        {...ime}
         placeholder={placeholder}
         aria-label={label}
         title={title}
-        className="h-8 bg-card pr-2 pl-8 shadow-none md:text-[13px]"
+        className={cn("h-8 bg-card pl-8 shadow-none md:text-[13px]", end ? "pr-2 md:pr-14" : "pr-2")}
       />
+      {end ? <div className="absolute top-1/2 right-1 -translate-y-1/2">{end}</div> : null}
     </div>
   );
 }

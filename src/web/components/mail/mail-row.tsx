@@ -78,6 +78,7 @@ export function MailRow({
   selecting,
   showTo,
   toLink,
+  place,
   canStar,
   onOpen,
   onPick,
@@ -92,6 +93,8 @@ export function MailRow({
   showTo: boolean;
   /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
   toLink?: boolean;
+  /** 收件地址后面再写一句这封信在哪（分类名、未认领）。搜索结果跨分类，要靠它分清 */
+  place?: string | null;
   canStar: boolean;
   onOpen: () => void;
   onPick: () => void;
@@ -181,6 +184,7 @@ export function MailRow({
               ) : (
                 <span className="truncate">{mail.toAddr}</span>
               )}
+              {place ? <span className="max-w-[40%] shrink-0 truncate">· {place}</span> : null}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{mail.preview}</span>

@@ -13,6 +13,7 @@ import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
 import { openRoutes } from "./routes/open";
 import { realtimeRoutes } from "./routes/realtime";
+import { searchRoutes } from "./routes/search";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
 import { storageRoutes } from "./routes/storage";
@@ -45,6 +46,7 @@ const routes = app
   .route("/categories", categoryRoutes)
   .route("/mailboxes", mailboxRoutes)
   .route("/messages", messageRoutes)
+  .route("/search", searchRoutes)
   .route("/settings", settingsRoutes)
   .route("/storage", storageRoutes)
   .route("/setup", setupRoutes)

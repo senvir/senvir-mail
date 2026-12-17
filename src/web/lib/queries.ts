@@ -1,6 +1,7 @@
 import {
   type InfiniteData,
   keepPreviousData,
+  type Query,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -12,18 +13,20 @@ import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
-/** 邮件列表看的是哪一处：某个分类、所有星标邮件、回收站，或者某一个邮箱 */
+/** 邮件列表看的是哪一处：某个分类、所有星标邮件、回收站、某一个邮箱，或者一次全局搜索的结果 */
 export type MailScope =
   | { kind: "category"; id: number }
   | { kind: "starred" }
   | { kind: "trash" }
-  | { kind: "mailbox"; id: number };
+  | { kind: "mailbox"; id: number }
+  | { kind: "search"; q: string };
 export type MailFilter = "all" | "unread" | "starred";
 export type MailAction = "read" | "unread" | "star" | "unstar" | "trash" | "restore" | "delete";
 
 export const scopeKey = (scope: MailScope) => {
   if (scope.kind === "category") return `category:${scope.id}`;
   if (scope.kind === "mailbox") return String(scope.id);
+  if (scope.kind === "search") return `search:${scope.q}`;
   return scope.kind;
 };
 
@@ -61,6 +64,9 @@ export const keys = {
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
 };
 
+/** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:词" */
+const isSearchList = (query: Query) => String(query.queryKey[2]).startsWith("search:");
+
 const fetchAuth = () => call(api.auth.state.$get());
 const fetchHealth = () => call(api.health.$get());
 const fetchDomains = async () => (await call(api.domains.$get())).domains;
@@ -75,11 +81,13 @@ const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q }
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
-  call(
-    api.messages.$get({
-      query: { scope: scopeKey(scope), filter, ...(q ? { q } : {}), ...(before ? { before } : {}) },
-    }),
-  );
+  scope.kind === "search"
+    ? call(api.search.$get({ query: { q: scope.q, ...(before ? { before } : {}) } }))
+    : call(
+        api.messages.$get({
+          query: { scope: scopeKey(scope), filter, ...(q ? { q } : {}), ...(before ? { before } : {}) },
+        }),
+      );
 const fetchDetail = async (id: number) => (await call(api.messages[":id"].$get({ param: { id: String(id) } }))).message;
 const fetchSetup = () => call(api.setup.$get());
 const fetchCfKey = () => call(api.cloudflare.key.$get());
@@ -170,23 +178,29 @@ export function useRunCleanup() {
 
 export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
   const poll = usePollInterval();
+  const search = scope.kind === "search";
   return useInfiniteQuery({
     queryKey: keys.list(scope, filter, q),
     queryFn: ({ pageParam }) => fetchList(scope, filter, q, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
     // 回收站不会自己多出邮件，不用刷
-    refetchInterval: scope.kind === "trash" ? false : poll,
+    refetchInterval: scope.kind === "trash" || search ? false : poll,
+    // 搜索结果是查一次的快照：新邮件、切回窗口都不重拉（重拉要把翻过的每一段再扫一遍，读行数很贵）。
+    // 想看新的就换个词，或者点刷新；星标、已读、删除仍然直接改在这份结果上
+    // shortcut: 操作失败时这份结果不会回滚重拉（静态的不响应失效），下次刷新才对上；要改就让操作失败时只重拉搜索结果的第一页
+    staleTime: search ? "static" : undefined,
   });
 }
 
-/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
-export function useUnclaimedList(q: string, keep = false) {
+/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"）；enabled 给 false 就先不查 */
+export function useUnclaimedList(q: string, keep = false, enabled = true) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
     queryFn: () => fetchUnclaimed(q),
     refetchInterval: usePollInterval(),
     placeholderData: keep ? keepPreviousData : undefined,
+    enabled,
   });
 }
 
@@ -271,7 +285,15 @@ export function useMailAction() {
     mutationFn: ({ ids, action }: { ids: number[]; action: MailAction; quiet?: boolean }) =>
       call(api.messages.batch.$post({ json: { ids, action } })),
     onMutate: async ({ ids, action }) => {
-      await qc.cancelQueries({ queryKey: keys.lists });
+      await qc.cancelQueries({ queryKey: keys.lists, predicate: (query) => !isSearchList(query) });
+      // 搜索结果不能取消：取消了这个静态查询就再也不会重查（isStatic() 在还没拿到数据时是 false，不能用它判断）。
+      // 还在查的就等它回来再改，免得晚到的旧结果盖掉刚改的已读、星标；刚打开结果页时，读信区自动标已读就会走到这里
+      await Promise.allSettled(
+        qc
+          .getQueryCache()
+          .findAll({ queryKey: keys.lists, predicate: isSearchList, fetchStatus: "fetching" })
+          .map((query) => query.promise),
+      );
       const hit = new Set(ids);
       const patch = FLAG_PATCH[action];
       qc.setQueriesData<InfiniteData<MailPage>>({ queryKey: keys.lists }, (data) =>

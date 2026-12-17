@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ShortcutMark } from "@/components/global-search";
 import { IconAction } from "@/components/icon-action";
 import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
@@ -21,13 +22,14 @@ import {
   useMailAction,
   useMailList,
 } from "@/lib/queries";
+import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
 
 const FILTERS = ["all", "unread", "starred"] as const;
 const FILTER_LABEL = { all: "inbox.filterAll", unread: "inbox.filterUnread", starred: "inbox.filterStarred" } as const;
 
 /**
- * 收件箱的主体：左边邮件列表，右边读信区。全部邮箱、单个邮箱、回收站三处共用。
+ * 收件箱的主体：左边邮件列表，右边读信区。全部邮箱、单个邮箱、星标、回收站和搜索结果共用。
  * 电脑上两栏并排；手机上一次只显示一栏，点开邮件后列表让位给读信区。
  * 现在看的是哪一封记在网址里（由外面的页面传进来），所以刷新、前进后退都不会丢。
  */
@@ -37,6 +39,7 @@ export function MailView({
   onSelect,
   title,
   actions,
+  toolbar,
   empty,
 }: {
   scope: MailScope;
@@ -46,12 +49,16 @@ export function MailView({
   title: ReactNode;
   /** 列表头部右边、刷新钮之前的操作 */
   actions?: ReactNode;
+  /** 换掉工具栏里的搜索框和筛选（搜索结果页用：搜的词是页面定的，不在列表里再筛一遍） */
+  toolbar?: ReactNode;
   /** 一封邮件都没有时显示什么（搜不到结果时另有说明，不用这个） */
   empty: ReactNode;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const inTrash = scope.kind === "trash";
+  const searching = scope.kind === "search";
+  const place = useMailPlace();
   const showFilter = !inTrash && scope.kind !== "starred";
   const [filter, setFilter] = useState<MailFilter>("all");
   const [query, setQuery] = useState("");
@@ -192,22 +199,28 @@ export function MailView({
                 onClick={() => setPicked(new Set())}
                 className="-ml-1"
               />
-              <SearchField
-                value={query}
-                onChange={setQuery}
-                placeholder={t("inbox.searchPlaceholder")}
-                label={t("inbox.searchLabel")}
-                title={t("inbox.searchLabel")}
-              />
-              {showFilter ? (
-                <ToggleGroup
-                  className="mr-2 shrink-0"
-                  label={t("inbox.filterLabel")}
-                  value={filter}
-                  options={FILTERS.map((value) => ({ value, label: t(FILTER_LABEL[value]) }))}
-                  onChange={setFilter}
-                />
-              ) : null}
+              {toolbar ?? (
+                <>
+                  <SearchField
+                    value={query}
+                    onChange={setQuery}
+                    placeholder={t("inbox.searchPlaceholder")}
+                    label={t("inbox.searchLabel")}
+                    title={t("inbox.searchLabel")}
+                    // 框里有字时右边是清除叉，快捷键标记先让出来
+                    end={query ? undefined : <ShortcutMark />}
+                  />
+                  {showFilter ? (
+                    <ToggleGroup
+                      className="mr-2 shrink-0"
+                      label={t("inbox.filterLabel")}
+                      value={filter}
+                      options={FILTERS.map((value) => ({ value, label: t(FILTER_LABEL[value]) }))}
+                      onChange={setFilter}
+                    />
+                  ) : null}
+                </>
+              )}
             </>
           )}
         </div>
@@ -216,7 +229,7 @@ export function MailView({
           <Loading />
         ) : list.isError ? (
           <LoadFailed text={t("inbox.loadFailed")} onRetry={() => void list.refetch()} />
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && !(searching && list.hasNextPage) ? (
           <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
             {q || filter !== "all" ? (
               <EmptyState icon={SearchX} title={t("inbox.noResultsTitle")} body={t("inbox.noResultsBody")} />
@@ -226,6 +239,10 @@ export function MailView({
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* 搜索一次只查最近的一段邮件，这一段里可能一封都没有，但后面还有，所以空列表下面也要有"继续"（别处的空列表走上面的空状态） */}
+            {items.length === 0 ? (
+              <p className="px-6 pt-8 pb-1 text-center text-muted-foreground text-sm">{t("search.notRecentList")}</p>
+            ) : null}
             <ul className="divide-y">
               {items.map((mail) => (
                 <MailRow
@@ -236,6 +253,7 @@ export function MailView({
                   selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
                   toLink={scope.kind !== "mailbox"}
+                  place={searching ? place(mail) : null}
                   canStar={!inTrash}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
@@ -252,7 +270,7 @@ export function MailView({
                   disabled={list.isFetchingNextPage}
                   onClick={() => void list.fetchNextPage()}
                 >
-                  {list.isFetchingNextPage ? t("common.loading") : t("inbox.loadMore")}
+                  {list.isFetchingNextPage ? t("common.loading") : t(searching ? "search.continue" : "inbox.loadMore")}
                 </Button>
               </div>
             ) : null}
