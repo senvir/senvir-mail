@@ -1,15 +1,13 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { AnonGate } from "@/components/anon/gate";
 import { AnonWorkspace } from "@/components/anon/workspace";
 import { Brand } from "@/components/brand";
-import { EmptyState } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
 import { Button } from "@/components/ui/button";
 import { useAnonState } from "@/lib/anon";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
+import { useAuthState } from "@/lib/queries";
 
 export const Route = createFileRoute("/")({
   validateSearch: validateMailSearch,
@@ -17,20 +15,16 @@ export const Route = createFileRoute("/")({
 });
 
 /**
- * 首页 = 匿名页（临时邮箱）。一打开先问服务器"我现在算谁"，再决定显示什么：
- * - 管理员没设口令：不对外开放，只有登录后的管理员能用；
- * - 设了口令、这个浏览器还没输过：先输口令；
- * - 输过口令的访客、或者登录着的管理员：直接用。
+ * 首页 = 临时邮箱页。必须登录才能用：没登录去后台（全新部署在那边走首次引导，否则是登录页）。
  */
 function HomePage() {
   const { t } = useTranslation();
-  const state = useAnonState();
+  const auth = useAuthState();
+  const state = useAnonState(auth.data?.authed === true);
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const access = state.data?.access;
 
-  // 全新部署：还没人设过密码，先去走首次引导
-  if (state.data?.fresh) return <Navigate to="/admin" replace />;
+  if (auth.data && !auth.data.authed) return <Navigate to="/admin" replace />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -43,17 +37,25 @@ function HomePage() {
           <LanguageSelect label={t("prefs.language")} variant="ghost" collapse />
           <ThemeSelect label={t("prefs.appearance")} variant="ghost" collapse />
           <Button asChild variant="outline" size="sm" className="ml-1">
-            <Link to="/admin">{access === "admin" ? t("anon.enterAdmin") : t("nav.adminLogin")}</Link>
+            <Link to="/admin">{t("anon.enterAdmin")}</Link>
           </Button>
         </div>
       </header>
 
-      {!state.data ? (
+      {!auth.data || !state.data ? (
         <main className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-muted-foreground text-sm">
-          {state.isError ? (
+          {auth.isError || state.isError ? (
             <>
               <p role="alert">{t("anon.loadFailed")}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void state.refetch()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void auth.refetch();
+                  void state.refetch();
+                }}
+              >
                 {t("common.retry")}
               </Button>
             </>
@@ -61,12 +63,6 @@ function HomePage() {
             <p role="status">{t("common.loading")}</p>
           )}
         </main>
-      ) : access === "closed" ? (
-        <main className="flex flex-1 items-center justify-center px-4 py-10">
-          <EmptyState icon={Lock} title={t("anon.closedTitle")} body={t("anon.closedBody")} />
-        </main>
-      ) : access === "locked" ? (
-        <AnonGate />
       ) : (
         <AnonWorkspace
           state={state.data}

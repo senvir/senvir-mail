@@ -93,7 +93,6 @@ export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
 export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
 export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
-export type DomainPurpose = Domain["purpose"];
 export type Mailbox = Awaited<ReturnType<typeof fetchMailboxes>>[number];
 export type UnknownPolicy = Domain["unknownPolicy"];
 export type ServerSettings = Awaited<ReturnType<typeof fetchSettings>>;
@@ -433,7 +432,7 @@ export function useDeleteMailboxes() {
 
 export const fetchMailboxStats = (id: number) => call(api.mailboxes[":id"].stats.$get({ param: { id: String(id) } }));
 
-/** 域名加了、删了、改了用途：域名列表重取，匿名地址能用哪些域名也跟着变 */
+/** 域名加了、删了、改了：域名列表重取，临时地址能用哪些域名也跟着变 */
 function refreshDomains(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: anonKeys.state });
   return qc.invalidateQueries({ queryKey: keys.domains });
@@ -442,7 +441,7 @@ function refreshDomains(qc: QueryClient) {
 export function useCreateDomain() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { name: string; purpose: DomainPurpose }) => call(api.domains.$post({ json: input })),
+    mutationFn: (input: { name: string }) => call(api.domains.$post({ json: input })),
     onSuccess: () => refreshDomains(qc),
   });
 }
@@ -450,8 +449,8 @@ export function useCreateDomain() {
 export function useUpdateDomain() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...patch }: { id: number; purpose?: DomainPurpose; unknownPolicy?: UnknownPolicy }) =>
-      call(api.domains[":id"].$patch({ param: { id: String(id) }, json: patch })),
+    mutationFn: ({ id, unknownPolicy }: { id: number; unknownPolicy: UnknownPolicy }) =>
+      call(api.domains[":id"].$patch({ param: { id: String(id) }, json: { unknownPolicy } })),
     onSettled: () => refreshDomains(qc),
   });
 }
@@ -512,8 +511,8 @@ export function useDeleteApiKey() {
   });
 }
 
-/** 匿名页设置里能改的项。人机验证的私钥只能写、不能读，所以单独有一项 turnstileSecret */
-export type AnonSettingsPatch = Partial<Omit<AnonSettings, "turnstileHasSecret">> & { turnstileSecret?: string };
+/** 临时邮箱设置里能改的项 */
+export type AnonSettingsPatch = Partial<AnonSettings>;
 
 /** 改设置：只传要改的那几项，服务器返回改完后的全部设置 */
 export function useUpdateSettings() {
@@ -720,7 +719,7 @@ export function useCfZones(enabled: boolean) {
 export function useConfigureZone() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ zoneId, ...input }: { zoneId: string; purpose: DomainPurpose; overwrite?: boolean }) =>
+    mutationFn: ({ zoneId, ...input }: { zoneId: string; overwrite?: boolean }) =>
       call(api.cloudflare.zones[":zoneId"].configure.$post({ param: { zoneId }, json: input })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.cfZones });

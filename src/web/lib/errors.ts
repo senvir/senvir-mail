@@ -11,14 +11,13 @@ export function newPasswordProblem(t: TFunction, password: string, again: string
 }
 
 /**
- * 有次数限制的那几处（登录、解开密钥、开关两步验证、忘记密码时的重置、匿名页的口令）共用的报错说法：
- * 密码、验证码、重置用的那串字或口令不对（还能试几次）、试太多次被暂时限制（要等多久）。不是这几种时返回 null。
+ * 有次数限制的那几处（登录、解开密钥、开关两步验证、忘记密码时的重置）共用的报错说法：
+ * 密码、验证码或重置用的那串字不对（还能试几次）、试太多次被暂时限制（要等多久）。不是这几种时返回 null。
  */
 export function passwordErrorText(t: TFunction, cause: unknown): string | null {
   if (!(cause instanceof ApiError)) return null;
   const count = Number(cause.data.remaining) || 0;
   if (cause.code === "wrong_password") return t("auth.wrongPassword", { count });
-  if (cause.code === "wrong_passphrase") return t("anon.wrongPassphrase", { count });
   if (cause.code === "wrong_code") {
     // 开启两步验证时验证码不对不算次数（那时密码已经对了），所以没有"还能试几次"
     return cause.data.remaining === undefined ? t("auth.wrongCodePlain") : t("auth.wrongCode", { count });

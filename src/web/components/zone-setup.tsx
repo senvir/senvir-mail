@@ -3,7 +3,7 @@ import { Check, Loader2, Minus, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
+import { ManualRoutingSteps } from "@/components/domain-parts";
 import { ErrorText, Field, linkClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,13 +11,11 @@ import { ApiError, errorCode, fallbackErrorKey } from "@/lib/api";
 import { keyErrorText } from "@/lib/errors";
 import {
   type CfZone,
-  type DomainPurpose,
   needsKey,
   useAddForwardTarget,
   useCfZones,
   useConfigureZone,
   useCreateDomain,
-  useDomains,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -25,43 +23,34 @@ import { cn } from "@/lib/utils";
 export interface ZoneJob {
   zoneId: string;
   name: string;
-  purpose: DomainPurpose;
 }
 
 /**
- * "选域名"这张表的状态：密钥看得到哪些域名、勾了哪些、各自什么用途。
+ * "选域名"这张表的状态：密钥看得到哪些域名、勾了哪些。
  * 只有一个能选的域名时默认勾上；有好几个时一个都不默认勾，免得顺手把不想动的域名也配了。
  */
 export function useZonePicker(enabled: boolean) {
   const zones = useCfZones(enabled);
-  const domains = useDomains();
-  const [picks, setPicks] = useState<Record<string, { on?: boolean; purpose?: DomainPurpose }>>({});
+  const [picks, setPicks] = useState<Record<string, { on?: boolean }>>({});
 
   const list = zones.data ?? [];
   const fresh = list.filter((zone) => zone.active && !zone.added);
   const pickOf = (zone: CfZone) => ({
     on: zone.active && (picks[zone.id]?.on ?? (fresh.length === 1 && fresh[0]?.id === zone.id)),
-    // 已经添加过的域名沿用它现在的用途，重新检查配置时不会顺手把用途改掉
-    purpose: picks[zone.id]?.purpose ?? domains.data?.find((domain) => domain.name === zone.name)?.purpose ?? "both",
   });
-  const patch = (id: string, change: { on?: boolean; purpose?: DomainPurpose }) =>
-    setPicks((current) => ({ ...current, [id]: { ...current[id], ...change } }));
 
   return {
     zones,
     list,
     pickOf,
-    toggle: (zone: CfZone, on: boolean) => patch(zone.id, { on }),
-    setPurpose: (zone: CfZone, purpose: DomainPurpose) => patch(zone.id, { purpose }),
-    jobs: list
-      .filter((zone) => pickOf(zone).on)
-      .map((zone): ZoneJob => ({ zoneId: zone.id, name: zone.name, purpose: pickOf(zone).purpose })),
+    toggle: (zone: CfZone, on: boolean) => setPicks((current) => ({ ...current, [zone.id]: { on } })),
+    jobs: list.filter((zone) => pickOf(zone).on).map((zone): ZoneJob => ({ zoneId: zone.id, name: zone.name })),
   };
 }
 
 type ZonePicker = ReturnType<typeof useZonePicker>;
 
-/** 选域名：每行一个域名，勾选要用的并选好用途 */
+/** 选域名：每行一个域名，勾选要配收信的 */
 export function ZoneTable({ picker }: { picker: ZonePicker }) {
   const { t } = useTranslation();
   const { zones, list } = picker;
@@ -95,30 +84,10 @@ export function ZoneTable({ picker }: { picker: ZonePicker }) {
                 </span>
               ) : null}
             </label>
-            <PurposeSelect
-              value={pick.purpose}
-              label={t("settings.purposeOf", { domain: zone.name })}
-              onChange={(purpose) => picker.setPurpose(zone, purpose)}
-              disabled={!pick.on}
-              className="h-8 w-32 shrink-0 md:text-[13px]"
-            />
           </li>
         );
       })}
     </ul>
-  );
-}
-
-/** 选域名时配的两句解释：长期和匿名各是什么 */
-export function PurposeExplain() {
-  const { t } = useTranslation();
-  return (
-    <dl className="grid gap-x-3 gap-y-1 text-foreground-2 text-sm sm:grid-cols-[auto_1fr]">
-      <dt className="font-medium text-foreground">{t("settings.purposeLong")}</dt>
-      <dd>{t("zones.explainLong")}</dd>
-      <dt className="font-medium text-foreground">{t("settings.purposeAnon")}</dt>
-      <dd>{t("zones.explainAnon")}</dd>
-    </dl>
   );
 }
 
@@ -183,7 +152,7 @@ export function ZoneRun({
     if (!job) return;
     set(index, { kind: "running" });
     try {
-      await configure.mutateAsync({ zoneId: job.zoneId, purpose: job.purpose, overwrite });
+      await configure.mutateAsync({ zoneId: job.zoneId, overwrite });
       set(index, { kind: "done", unchecked: false });
     } catch (cause) {
       set(index, readFailure(cause, t(fallbackErrorKey(cause))));
@@ -196,7 +165,7 @@ export function ZoneRun({
     if (!job) return;
     set(index, { kind: "running" });
     try {
-      await create.mutateAsync({ name: job.name, purpose: job.purpose });
+      await create.mutateAsync({ name: job.name });
       set(index, { kind: "done", unchecked: true });
     } catch (cause) {
       // 已经添加过也算成了

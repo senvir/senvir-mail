@@ -306,40 +306,26 @@ describe("附件存储：删邮件时连同原文删掉", () => {
   });
 });
 
-describe("匿名页：原文和附件", () => {
-  const key = (name: string) => name.padEnd(24, "x");
-
-  async function visitor(ip: string, deviceKey: string): Promise<Client> {
-    const c = client(ip, { authorization: `Keys ${deviceKey}` });
-    const res = await c.send("POST", "/anon/unlock", { passphrase: "open sesame" });
-    if (res.status !== 200) throw new Error(`unlock failed: ${res.status}`);
-    return c;
-  }
-
-  it("访客只能取自己地址上邮件的原文和附件；删掉地址后原文也删掉", async () => {
-    await admin.send("POST", "/domains", { name: "tmp.example", purpose: "anon" });
-    await admin.send("PATCH", "/settings", { anon: { passphrase: "open sesame" } });
-    const alice = await visitor("198.51.100.30", key("alice"));
-    const bob = await visitor("198.51.100.31", key("bob"));
-    const created = await alice.send("POST", "/anon/addresses", {});
+describe("临时邮箱页：原文和附件", () => {
+  it("登录后能取原文和附件；没登录不行；删掉地址后原文也删掉", async () => {
+    const added = await admin.send("POST", "/domains", { name: "tmp.example" });
+    const { domain } = await added.json<{ domain: { id: number } }>();
+    await admin.send("PATCH", "/settings", { anon: { domainIds: [domain.id] } });
+    const created = await admin.send("POST", "/anon/addresses", {});
     const { address } = await created.json<{ address: { id: number; address: string } }>();
 
     const raw = mailWithFiles("for alice", address.address);
     const row = await receive(address.address, raw);
 
-    expect((await detailOf(alice, `/anon/messages/${row.id}`)).hasRaw).toBe(true);
-    expect(await textOf(await alice.get(`/anon/messages/${row.id}/raw`))).toBe(raw);
-    const image = await alice.get(`/anon/messages/${row.id}/attachments/0`);
+    expect((await detailOf(admin, `/anon/messages/${row.id}`)).hasRaw).toBe(true);
+    expect(await textOf(await admin.get(`/anon/messages/${row.id}/raw`))).toBe(raw);
+    const image = await admin.get(`/anon/messages/${row.id}/attachments/0`);
     expect(image.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytesOf(PNG));
 
-    expect((await bob.get(`/anon/messages/${row.id}`)).status).toBe(404);
-    expect((await bob.get(`/anon/messages/${row.id}/raw`)).status).toBe(404);
-    expect((await bob.get(`/anon/messages/${row.id}/attachments/0`)).status).toBe(404);
-    // 没输过口令的人
     expect((await client("198.51.100.32").get(`/anon/messages/${row.id}/raw`)).status).toBe(401);
 
-    expect((await alice.send("DELETE", `/anon/addresses/${address.id}`)).status).toBe(200);
+    expect((await admin.send("DELETE", `/anon/addresses/${address.id}`)).status).toBe(200);
     await vi.waitFor(async () => expect(await filesInBucket()).toEqual([]));
   });
 });
@@ -475,7 +461,9 @@ describe("自动清理", () => {
   async function seedAll() {
     const { domainId } = await seedMailbox(admin);
     await admin.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" });
-    await admin.send("POST", "/domains", { name: "tmp.example", purpose: "anon" });
+    const added = await admin.send("POST", "/domains", { name: "tmp.example" });
+    const { domain } = await added.json<{ domain: { id: number } }>();
+    await admin.send("PATCH", "/settings", { anon: { domainIds: [domain.id] } });
     const created = await admin.send("POST", "/anon/addresses", {});
     const anon = (await created.json<{ address: { address: string } }>()).address.address;
 

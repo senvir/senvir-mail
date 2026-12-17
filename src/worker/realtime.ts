@@ -18,30 +18,19 @@ interface IngestMeta {
   rawSize: number;
   /** 要不要把原文存进附件存储（接上了才存） */
   keepRaw: boolean;
-  /** 访客生成的匿名地址：归属的那把设备钥匙的摘要。有的话，新邮件也通知那台设备 */
-  ownerKeyHash: string | null;
 }
 
 /** 转给 Durable Object 时，用这个头告诉它这条连接要听哪些频道 */
 export const TAGS_HEADER = "x-sm-tags";
-/** 后台页面听的频道：所有地址的新邮件 */
+/** 登录后的页面听的频道：所有地址的新邮件 */
 export const ADMIN_TAG = "admin";
-/** 匿名页听的频道：一把设备钥匙名下地址的新邮件 */
-export const anonTag = (keyHash: string) => `anon:${keyHash}`;
-/** 访客的连接另外按来源 IP 归一组，只用来数数（见下面的上限），不往里发消息 */
-export const ipTag = (ip: string) => `ip:${ip}`;
 /**
  * 完整正文最多补到这么大（字符数）。再大的（正文里塞了几十兆内嵌图片的那种）就不补了，读信时显示截断的那一份，
  * 要看全可以下载 .eml：这个服务的内存有限，原文、解析结果、拼好的 JSON 要同时放得下。
  */
 const FULL_BODY_MAX = 6_000_000;
-/** 同一个频道（同一把钥匙、同一个来源 IP、后台）最多同时连这么多条，防止有人开一大堆连接 */
+/** 同一个频道最多同时连这么多条，防止有人开一大堆连接 */
 const MAX_SOCKETS_PER_TAG = 50;
-/**
- * 所有访客的连接加起来最多这么多条。每把随机钥匙都是一个新频道，光按频道数拦不住有人换着钥匙不停地连；
- * 连满以后新来的访客页面连不上实时推送，会自己退回定时刷新，照样能用。后台的连接不占这个数。
- */
-const MAX_VISITOR_SOCKETS = 200;
 
 /**
  * 后台唯一的常驻服务（Durable Object），全站只用一个实例（名字见 hub()）。干三件事：
@@ -60,10 +49,7 @@ export class RealtimeHub extends DurableObject<Env> {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
     const tags = (request.headers.get(TAGS_HEADER) ?? "").split(",").filter(Boolean);
     if (tags.length === 0) return new Response("no channel", { status: 400 });
-    const tooMany =
-      tags.some((tag) => this.ctx.getWebSockets(tag).length >= MAX_SOCKETS_PER_TAG) ||
-      (!tags.includes(ADMIN_TAG) &&
-        this.ctx.getWebSockets().length - this.ctx.getWebSockets(ADMIN_TAG).length >= MAX_VISITOR_SOCKETS);
+    const tooMany = tags.some((tag) => this.ctx.getWebSockets(tag).length >= MAX_SOCKETS_PER_TAG);
     if (tooMany) return new Response("too many connections", { status: 429 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, tags);
@@ -128,7 +114,7 @@ export class RealtimeHub extends DurableObject<Env> {
       if (bucket && r2Key) await bucket.delete(r2Key).catch(() => {});
       throw cause;
     }
-    this.broadcast([ADMIN_TAG, ...(meta.ownerKeyHash ? [anonTag(meta.ownerKeyHash)] : [])], {
+    this.broadcast([ADMIN_TAG], {
       type: "mail",
       addressId: meta.addressId,
       id: row.id,

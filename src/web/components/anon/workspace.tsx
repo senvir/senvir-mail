@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Globe, PencilLine, RefreshCw, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AddressKeys } from "@/components/anon/address-keys";
@@ -9,10 +9,9 @@ import { CustomPrefixDialog } from "@/components/anon/custom-prefix-dialog";
 import { AnonReading } from "@/components/anon/reading";
 import { type GenerateResult, useGenerate } from "@/components/anon/use-generate";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { CopyButton, useCopy } from "@/components/copy";
+import { CopyButton } from "@/components/copy";
 import { ErrorText } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
-import { LiveDot } from "@/components/live-dot";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
 import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -21,28 +20,20 @@ import {
   type AnonAddress,
   type AnonState,
   anonKeys,
-  ensureDeviceKey,
+  pickedAnonDomain,
   readCurrentAddress,
-  recoveredKeys,
-  recoveryLink,
   rememberCurrentAddress,
   useAnonAddresses,
   useAnonMessages,
   useDeleteAnonAddress,
-  useDeviceKeys,
 } from "@/lib/anon";
 import { splitAddress } from "@/lib/format";
 import { useRealtime } from "@/lib/realtime";
-import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
-const NO_KEYS: readonly string[] = [];
-
 /**
- * 匿名页进了门之后的样子：最上面是正在用的临时地址（键帽 + 复制），下面是它的收件箱，再下面是名下的所有地址。
- * 点开一封信时，整页换成读信。
- *
- * 访客靠这台设备上的"钥匙"认人；管理员登录着的话靠登录状态，生成的地址记在账号下。
+ * 临时邮箱页：最上面是正在用的临时地址（键帽 + 复制），下面是它的收件箱，再下面是所有临时地址。
+ * 点开一封信时，整页换成读信。必须登录才能到这里。
  */
 export function AnonWorkspace({
   state,
@@ -56,22 +47,14 @@ export function AnonWorkspace({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const isAdmin = state.access === "admin";
-  const keys = useDeviceKeys();
-  // 访客第一次来：给这台设备配一把钥匙。管理员不用，登录状态就是他的身份
-  useEffect(() => {
-    if (!isAdmin) ensureDeviceKey();
-  }, [isAdmin]);
-  const identified = isAdmin || keys.length > 0;
-
-  const addresses = useAnonAddresses(identified);
+  const addresses = useAnonAddresses(true);
   const list = addresses.data ?? [];
   const [chosen, setChosen] = useState<number | null>(readCurrentAddress);
   const current = list.find((item) => item.id === chosen) ?? list[0] ?? null;
   const messages = useAnonMessages(current?.id ?? null);
   const mails = messages.data?.pages.flatMap((page) => page.items) ?? [];
 
-  useRealtime(identified, isAdmin ? NO_KEYS : keys, {
+  useRealtime(true, {
     onMail: (addressIds) => {
       void qc.invalidateQueries({ queryKey: anonKeys.addresses });
       for (const id of addressIds) void qc.invalidateQueries({ queryKey: anonKeys.messagesOf(id) });
@@ -84,11 +67,8 @@ export function AnonWorkspace({
 
   // 新地址用哪个域名：没挑过就用管理员设的默认域名
   const [domainId, setDomainId] = useState<number | null>(null);
-  const domain =
-    state.domains.find((item) => item.id === domainId) ??
-    state.domains.find((item) => item.id === state.defaultDomainId) ??
-    state.domains[0];
-  const { generate, pending, dialog } = useGenerate(state);
+  const domain = pickedAnonDomain(state.domains, domainId, state.defaultDomainId);
+  const { generate, pending } = useGenerate();
   const [error, setError] = useState<string | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [removing, setRemoving] = useState<AnonAddress | null>(null);
@@ -145,7 +125,7 @@ export function AnonWorkspace({
     );
   }
 
-  const noDomain = isAdmin ? t("anon.noDomainAdmin") : t("anon.noDomainVisitor");
+  const noDomain = t("anon.noDomainAdmin");
   const domainPicker =
     domain && state.domains.length > 1 ? (
       <DomainPicker domains={state.domains} value={domain.id} onChange={setDomainId} />
@@ -153,12 +133,6 @@ export function AnonWorkspace({
 
   return (
     <main className="mx-auto w-full max-w-[640px] flex-1 px-4 pt-8 pb-10 md:px-6 md:pt-10">
-      {recoveredKeys > 0 ? (
-        <p role="status" className="mb-6 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-2">
-          {t("anon.recovered")}
-        </p>
-      ) : null}
-
       {current ? (
         <section className="grid gap-4">
           <h1 className="font-normal text-muted-foreground text-xs leading-4">{t("anon.addressLabel")}</h1>
@@ -216,11 +190,11 @@ export function AnonWorkspace({
       ) : (
         <div className="py-16">
           <EmptyState icon={Globe} title={t("anon.noDomainTitle")} body={noDomain}>
-            {isAdmin ? (
-              <Button asChild variant="outline">
-                <Link {...settingsLink("domains")}>{t("unclaimed.goSettings")}</Link>
-              </Button>
-            ) : null}
+            <Button asChild variant="outline">
+              <Link to="/admin/settings/$tab" params={{ tab: "anon" }}>
+                {t("unclaimed.goSettings")}
+              </Link>
+            </Button>
           </EmptyState>
         </div>
       )}
@@ -231,7 +205,6 @@ export function AnonWorkspace({
             <div className="mb-2 flex h-8 items-center gap-2">
               <h2 className="font-medium text-sm">{t("anon.inbox")}</h2>
               <span className="flex-1" />
-              <LiveDot />
               <IconAction
                 icon={RefreshCw}
                 label={t("common.refresh")}
@@ -286,10 +259,10 @@ export function AnonWorkspace({
 
           <section className="mt-10">
             <div className="mb-2 flex items-baseline gap-2">
-              <h2 className="font-medium text-sm">{isAdmin ? t("anon.myAddresses") : t("anon.deviceAddresses")}</h2>
+              <h2 className="font-medium text-sm">{t("anon.myAddresses")}</h2>
               <span className="meta-text text-muted-foreground text-xs">{list.length}</span>
             </div>
-            {isAdmin ? <p className="mb-3 text-[13px] text-muted-foreground">{t("anon.myAddressesHint")}</p> : null}
+            <p className="mb-3 text-[13px] text-muted-foreground">{t("anon.myAddressesHint")}</p>
             <ul className="divide-y overflow-hidden rounded-lg border bg-card">
               {list.map((item) => {
                 const [local, host] = splitAddress(item.address);
@@ -304,9 +277,6 @@ export function AnonWorkspace({
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
                         {t("anon.newMail", { count: item.unread })}
                       </Tag>
-                    ) : null}
-                    {isAdmin && item.scope === "device" ? (
-                      <Tag title={t("anon.deviceOnlyHint")}>{t("anon.deviceOnly")}</Tag>
                     ) : null}
                     <span className="flex-1" />
                     {item.id === current.id ? (
@@ -334,7 +304,6 @@ export function AnonWorkspace({
                 );
               })}
             </ul>
-            {isAdmin ? null : <RecoveryHint />}
           </section>
         </>
       ) : null}
@@ -351,7 +320,6 @@ export function AnonWorkspace({
           onGenerate={make}
         />
       ) : null}
-      {dialog}
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
@@ -412,27 +380,6 @@ function DomainPicker({
           ))}
         </SelectContent>
       </Select>
-    </div>
-  );
-}
-
-/** 找回链接：把这台设备的钥匙带到另一台设备上去。只给访客；管理员登录就能看到账号下的地址 */
-function RecoveryHint() {
-  const { t } = useTranslation();
-  const { copied, copy } = useCopy();
-  return (
-    <div className="mt-4 grid gap-1 text-[13px] text-muted-foreground">
-      <p>
-        {t("anon.recoveryAsk")}{" "}
-        <button
-          type="button"
-          onClick={() => void copy(recoveryLink())}
-          className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <span aria-live="polite">{copied ? t("common.copied") : t("anon.recoveryCopy")}</span>
-        </button>
-      </p>
-      <p className="text-xs leading-5">{t("anon.recoveryNote")}</p>
     </div>
   );
 }

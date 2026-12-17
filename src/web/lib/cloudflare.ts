@@ -18,9 +18,6 @@ const PERMISSIONS = [
  * 登录后（账号不止一个时先让选一个）就落在那一页，不用在左边的菜单里找。
  */
 
-/** 人机验证（Turnstile）的页面：在这里"添加小组件"拿到两个密钥 */
-export const TURNSTILE_URL = "https://dash.cloudflare.com/?to=/:account/turnstile";
-
 /** R2 对象存储的页面：没开通过的账号在这里开通 */
 export const R2_URL = "https://dash.cloudflare.com/?to=/:account/r2/overview";
 

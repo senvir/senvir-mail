@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { KeyFields, useKeyField } from "@/components/cf-key";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { ManualDomainForm, ManualRoutingSteps, PurposeSelect } from "@/components/domain-parts";
+import { ManualDomainForm, ManualRoutingSteps } from "@/components/domain-parts";
 import { ErrorText, linkClass } from "@/components/form";
 import { Loading } from "@/components/page-pending";
 import { EmptyRow, SettingsBlock, settingsTable } from "@/components/settings-parts";
@@ -12,16 +12,16 @@ import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
+import { useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
-import { type DomainPurpose, type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
+import { type UnknownPolicy, useDeleteDomain, useDomains, useUpdateDomain } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-type DomainDraft = { purpose?: DomainPurpose; unknownPolicy?: UnknownPolicy };
+type DomainDraft = { unknownPolicy?: UnknownPolicy };
 
 /**
- * 设置里的"域名"一块：一张表列出已有域名（改用途、改没建过的地址怎么处理、移除），右上角的按钮弹窗添加。
- * 用途和没建过的地址怎么处理先暂存，点设置页右上角"保存"才生效；移除、添加在弹窗里确认，当场生效。
+ * 设置里的"域名"一块：一张表列出已有域名（改没建过的地址怎么处理、移除），右上角的按钮弹窗添加。
+ * 没建过的地址怎么处理先暂存，点设置页右上角"保存"才生效；移除、添加在弹窗里确认，当场生效。
  */
 export function DomainSettings() {
   const { t } = useTranslation();
@@ -42,13 +42,8 @@ export function DomainSettings() {
 
   // 跟存着的不一样的才算改动（改了又改回去就不算）
   const changes = (domains.data ?? []).flatMap((domain) => {
-    const draft = drafts[domain.id];
-    const patch: DomainDraft = {};
-    if (draft?.purpose !== undefined && draft.purpose !== domain.purpose) patch.purpose = draft.purpose;
-    if (draft?.unknownPolicy !== undefined && draft.unknownPolicy !== domain.unknownPolicy) {
-      patch.unknownPolicy = draft.unknownPolicy;
-    }
-    return Object.keys(patch).length > 0 ? [{ id: domain.id, ...patch }] : [];
+    const next = drafts[domain.id]?.unknownPolicy;
+    return next !== undefined && next !== domain.unknownPolicy ? [{ id: domain.id, unknownPolicy: next }] : [];
   });
 
   useSettingsSave(changes.length > 0, async () => {
@@ -106,9 +101,6 @@ export function DomainSettings() {
                     {t("settings.domainName")}
                   </th>
                   <th scope="col" className={settingsTable.th}>
-                    {t("settings.purpose")}
-                  </th>
-                  <th scope="col" className={settingsTable.th}>
                     {t("settings.unknown")}
                   </th>
                   <th scope="col" className={settingsTable.th}>
@@ -117,7 +109,7 @@ export function DomainSettings() {
                 </tr>
               </thead>
               <tbody className={settingsTable.body}>
-                {domains.data.length === 0 ? <EmptyRow columns={4}>{t("settings.noDomains")}</EmptyRow> : null}
+                {domains.data.length === 0 ? <EmptyRow columns={3}>{t("settings.noDomains")}</EmptyRow> : null}
                 {domains.data.map((saved) => {
                   const domain = { ...saved, ...drafts[saved.id] };
                   return (
@@ -132,40 +124,26 @@ export function DomainSettings() {
                       >
                         {domain.name}
                       </td>
-                      <td className={settingsTable.td}>
-                        <PurposeSelect
-                          value={domain.purpose}
-                          label={t("settings.purposeOf", { domain: domain.name })}
-                          onChange={(purpose) => editDraft(domain.id, { purpose })}
-                          className="h-8 w-32 md:text-[13px]"
-                        />
-                      </td>
                       <td className={cn(settingsTable.td, "@max-lg:flex @max-lg:min-w-0 @max-lg:items-center gap-2")}>
                         <span className={cn(settingsTable.narrowOnly, "shrink-0 text-muted-foreground text-xs")}>
                           {t("settings.unknown")}
                         </span>
-                        {domain.purpose === "anon" ? (
-                          <span className="block text-muted-foreground text-xs @lg:w-36">
-                            {t("settings.unknownAnonOnly")}
-                          </span>
-                        ) : (
-                          <Select
-                            value={domain.unknownPolicy}
-                            onValueChange={(next) => editDraft(domain.id, { unknownPolicy: next as UnknownPolicy })}
+                        <Select
+                          value={domain.unknownPolicy}
+                          onValueChange={(next) => editDraft(domain.id, { unknownPolicy: next as UnknownPolicy })}
+                        >
+                          <SelectTrigger
+                            aria-label={t("settings.unknownOf", { domain: domain.name })}
+                            title={t("settings.unknownOf", { domain: domain.name })}
+                            className="h-8 w-36 md:text-[13px]"
                           >
-                            <SelectTrigger
-                              aria-label={t("settings.unknownOf", { domain: domain.name })}
-                              title={t("settings.unknownOf", { domain: domain.name })}
-                              className="h-8 w-36 md:text-[13px]"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="reject">{t("settings.unknownReject")}</SelectItem>
-                              <SelectItem value="unclaimed">{t("settings.unknownCollect")}</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        )}
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="reject">{t("settings.unknownReject")}</SelectItem>
+                            <SelectItem value="unclaimed">{t("settings.unknownCollect")}</SelectItem>
+                          </SelectContent>
+                        </Select>
                       </td>
                       <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
                         <Button
@@ -296,7 +274,6 @@ function AddDomainFlow({ onClose }: { onClose: () => void }) {
       <div className="grid gap-4 text-sm">
         <p className="text-foreground-2">{t("zones.pickIntro")}</p>
         <ZoneTable picker={picker} />
-        <PurposeExplain />
         <p className="text-muted-foreground text-xs">{t("zones.existingMailWarning")}</p>
         <DialogFooter className="sm:items-center">
           {toManual}

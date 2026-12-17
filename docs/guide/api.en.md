@@ -137,7 +137,7 @@ The body is JSON, and every field is optional:
 | Field | Description |
 | --- | --- |
 | `prefix` | The part before the `@`. If left out, a random one is generated in the address format set under “Settings → Anonymous page” |
-| `domain` | The domain to use; it must be one available for anonymous addresses. If left out, the default anonymous domain is used |
+| `domain` | The domain to use; it must be checked under “Settings → Temp mail”. If left out, the default domain is used |
 | `memo` | A note of up to 200 characters, to help you find the address in the anonymous address pool |
 
 ```bash
@@ -157,7 +157,7 @@ On success it returns `201`:
 }
 ```
 
-The new address belongs to the admin and can be seen and deleted in the anonymous address pool. Its mail is cleaned up like that of other anonymous addresses, following the anonymous mail rule under “Settings → Storage & cleanup”. Creating addresses through the API needs no human verification and isn't subject to the anonymous page's per-IP limit; the [hourly limit for new addresses](#rate-limits) applies instead.
+The new address can be seen and deleted under Temp mail in the admin console. Its mail is cleaned up like that of other temporary addresses, following the temporary mail rule under “Settings → Storage & cleanup”. The [hourly limit for new addresses](#rate-limits) applies.
 
 ## Error codes
 

@@ -60,7 +60,7 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const domains = useDomains();
   const create = useCreateMailbox();
-  const usable = (domains.data ?? []).filter((domain) => domain.purpose !== "anon");
+  const usable = domains.data ?? [];
   const [localPart, setLocalPart] = useState("");
   const [domainId, setDomainId] = useState<number | null>(null);
   const [memo, setMemo] = useState("");

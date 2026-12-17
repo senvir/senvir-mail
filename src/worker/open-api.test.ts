@@ -287,7 +287,7 @@ describe("读邮件", () => {
 describe("脚本新建地址", () => {
   it("只读密钥不能建；curl -d 不带 JSON 类型时前缀和备注照样生效；新地址在匿名池里，备注能搜到", async () => {
     const admin = await adminClient();
-    await addDomain(admin, "anon.test", "anon");
+    await admin.send("PATCH", "/settings", { anon: { domainIds: [await addDomain(admin, "anon.test")] } });
     const { key: readKey } = await createKey(admin);
     const denied = await scriptPost(readKey, "{}");
     expect(denied.status).toBe(403);
@@ -310,9 +310,9 @@ describe("脚本新建地址", () => {
     expect(await errorOf(await scriptPost(key, JSON.stringify({ domain: "other.test" })))).toBe("domain_not_found");
     expect(await errorOf(await scriptPost(key, JSON.stringify({ domain: "not a domain" })))).toBe("invalid_input");
 
-    type Pool = { items: { address: string; owner: string }[] };
+    type Pool = { items: { address: string }[] };
     const pool = await (await admin.get(`/pool?q=${encodeURIComponent("注册测试")}`)).json<Pool>();
-    expect(pool.items).toEqual([expect.objectContaining({ address: "signup-1@anon.test", owner: "me" })]);
+    expect(pool.items).toEqual([expect.objectContaining({ address: "signup-1@anon.test" })]);
 
     // 开放接口不经过跨站保护，后台接口照样拒绝跨站提交的表单
     const crossSite = await admin.call("/mailboxes", {
@@ -325,7 +325,7 @@ describe("脚本新建地址", () => {
 
   it("只限它自己新建的：能读自己建的地址，别的地址读不到；删掉密钥后地址还在", async () => {
     const admin = await adminClient();
-    await addDomain(admin, "anon.test", "anon");
+    await admin.send("PATCH", "/settings", { anon: { domainIds: [await addDomain(admin, "anon.test")] } });
     const { mailboxId } = await seedMailbox(admin);
     const { key, item } = await createKey(admin, { permission: "write", scope: "own" });
     const mine = await newAddress(key, { prefix: "mine" });
@@ -352,7 +352,7 @@ describe("脚本新建地址", () => {
 
   it("每小时新建数超过上限回 429，只算这把密钥自己建的", async () => {
     const admin = await adminClient();
-    await addDomain(admin, "anon.test", "anon");
+    await admin.send("PATCH", "/settings", { anon: { domainIds: [await addDomain(admin, "anon.test")] } });
     expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 0 } })).status).toBe(400);
     expect((await admin.send("PATCH", "/settings", { api: { newAddressesPerHour: 2 } })).status).toBe(200);
     expect(await (await admin.get("/settings")).json()).toMatchObject({ api: { newAddressesPerHour: 2 } });
