@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { pickDomain } from "@/lib/domains";
 import {
   fetchMailboxStats,
   type Mailbox,
@@ -96,10 +97,7 @@ function NewMailboxForm({ fixedCategoryId, onClose }: { fixedCategoryId?: number
   const [error, setError] = useState<string | null>(null);
   const prefixId = useId();
   const memoId = useId();
-  const chosen =
-    usable.find((domain) => domain.id === domainId) ??
-    usable.find((domain) => domain.id === config?.defaultDomainId) ??
-    usable[0];
+  const chosen = pickDomain(usable, domainId, config?.defaultDomainId);
   const categoryList = categories.data ?? [];
 
   if (domains.isPending || settings.isPending) return <Loading />;

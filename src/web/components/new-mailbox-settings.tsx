@@ -11,6 +11,7 @@ import { ToggleGroup } from "@/components/toggle-group";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fallbackErrorKey } from "@/lib/api";
+import { pickDomain } from "@/lib/domains";
 import { readNumber } from "@/lib/number";
 import {
   type NewMailboxSettings as MailboxDefaults,
@@ -84,7 +85,7 @@ function NewMailboxSettingsForm({
   // 默认域名不在域名列表里（或者那个域名已经删了），就当成"自动"
   const usableDefault = domains.some((domain) => domain.id === defaultDomainId) ? defaultDomainId : null;
   // 示例带上默认域名，就是会拿到的完整地址
-  const sampleDomain = (domains.find((domain) => domain.id === usableDefault) ?? domains[0])?.name;
+  const sampleDomain = pickDomain(domains, usableDefault, null)?.name;
   const format = normalizeFormat(wordFormat);
   const problem = formatProblem(format);
   const combinations = formatCombinations(format);

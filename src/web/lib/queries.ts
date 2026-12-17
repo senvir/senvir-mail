@@ -298,7 +298,9 @@ export function useMailAction() {
       if (action !== "star" && action !== "unstar") {
         for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
       }
-      if (error || (movesMail(action) && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
+      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除也让列表重新拉
+      const leavesList = movesMail(action) || action === "unstar";
+      if (error || (leavesList && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
       if (error) for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id) });
       if (action === "delete" && !error) for (const id of ids) qc.removeQueries({ queryKey: keys.detail(id) });
     },
@@ -331,6 +333,18 @@ export function useCreateMailbox() {
   });
 }
 
+/** 改了一个或一批邮箱之后要重拉哪些数据：动了转发设置就重拉转发目标；换了分类就重拉列表和分类；邮箱列表总是重拉 */
+function refreshAfterMailboxPatch(
+  qc: QueryClient,
+  patch: { forwardTargetId?: number | null; forwardKeep?: boolean; categoryId?: number },
+) {
+  if (patch.forwardTargetId !== undefined || patch.forwardKeep !== undefined) {
+    void qc.invalidateQueries({ queryKey: keys.forwardTargets });
+  }
+  if (patch.categoryId !== undefined) return refreshAfterMove(qc);
+  return qc.invalidateQueries({ queryKey: keys.mailboxes });
+}
+
 export function useUpdateMailbox() {
   const qc = useQueryClient();
   return useMutation({
@@ -347,14 +361,7 @@ export function useUpdateMailbox() {
       forwardKeep?: boolean;
       categoryId?: number;
     }) => call(api.mailboxes[":id"].$patch({ param: { id: String(id) }, json: patch })),
-    onSuccess: (_data, patch) => {
-      // 转发目标上"有几个邮箱在用"的数字也跟着变
-      if (patch.forwardTargetId !== undefined || patch.forwardKeep !== undefined) {
-        void qc.invalidateQueries({ queryKey: keys.forwardTargets });
-      }
-      if (patch.categoryId !== undefined) return refreshAfterMove(qc);
-      return qc.invalidateQueries({ queryKey: keys.mailboxes });
-    },
+    onSuccess: (_data, patch) => refreshAfterMailboxPatch(qc, patch),
     // 一次改完再改下一次：连着改两回备注时，先发的不会后到、把后改的盖掉
     scope: { id: "mailbox-update" },
   });
@@ -383,11 +390,7 @@ export function useBatchMailboxes() {
       categoryId?: number;
     }) => inBatches(ids, (chunk) => call(api.mailboxes.batch.$post({ json: { ids: chunk, ...patch } }))),
     onSettled: (_data, _error, patch) => {
-      if (patch.forwardTargetId !== undefined || patch.forwardKeep !== undefined) {
-        void qc.invalidateQueries({ queryKey: keys.forwardTargets });
-      }
-      if (patch.categoryId !== undefined) void refreshAfterMove(qc);
-      else void qc.invalidateQueries({ queryKey: keys.mailboxes });
+      void refreshAfterMailboxPatch(qc, patch);
     },
   });
 }

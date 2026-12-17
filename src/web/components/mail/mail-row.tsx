@@ -90,7 +90,7 @@ export function MailRow({
   selecting: boolean;
   /** 在分类、星标和回收站里，显示这封信是发给哪个地址的 */
   showTo: boolean;
-  /** 收件地址可以点，去看那个邮箱的信 */
+  /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
   toLink?: boolean;
   canStar: boolean;
   onOpen: () => void;
@@ -171,8 +171,9 @@ export function MailRow({
               <ArrowRight className="size-3 shrink-0" />
               {toLink && !selecting ? (
                 <Link
-                  to="/admin/mailbox/$mailboxId"
-                  params={{ mailboxId: String(mail.addressId) }}
+                  {...(mail.addressKind === "unclaimed"
+                    ? { to: "/admin/unclaimed/$addressId", params: { addressId: String(mail.addressId) } }
+                    : { to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mail.addressId) } })}
                   className="relative z-10 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {mail.toAddr}

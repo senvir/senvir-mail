@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
@@ -17,9 +17,15 @@ const SEARCH_BODY_CHARS = 20_000;
 
 export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
 
+/** 这封信所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+export const addressKind = sql<
+  "mailbox" | "unclaimed"
+>`(SELECT a.kind FROM addresses a WHERE a.id = ${messages.addressId})`;
+
 export const listColumns = {
   id: messages.id,
   addressId: messages.addressId,
+  addressKind,
   toAddr: messages.toAddr,
   fromAddr: messages.fromAddr,
   fromName: messages.fromName,
@@ -50,6 +56,7 @@ export function toListItem(row: ListRow) {
   return {
     id: row.id,
     addressId: row.addressId,
+    addressKind: row.addressKind,
     toAddr: row.toAddr,
     fromAddr: row.fromAddr,
     fromName: row.fromName,
@@ -67,8 +74,11 @@ export function toListItem(row: ListRow) {
   };
 }
 
+/** 库里的一整封邮件，加上所属地址的类型（列表行和详情共用） */
+type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" };
+
 /** 一封邮件的全部内容（读信时用） */
-function toDetail(env: Env, row: typeof messages.$inferSelect) {
+function toDetail(env: Env, row: MessageRow) {
   return {
     ...toListItem(row),
     textBody: row.textBody,
@@ -87,7 +97,7 @@ function toDetail(env: Env, row: typeof messages.$inferSelect) {
  * 读信接口的回答（后台和匿名页共用）。
  * 正文在数据库里被截断过、原文又还在的话，回答里的正文会换成完整的（见 fullDetailResponse）。
  */
-export async function detailResponse<E extends AppEnv>(c: Context<E>, row: typeof messages.$inferSelect) {
+export async function detailResponse<E extends AppEnv>(c: Context<E>, row: MessageRow) {
   const detail = toDetail(c.env, row);
   const full = await fullDetailResponse(c.env, row, detail);
   // 换上完整正文的那份和下面这份形状一样（只是 truncated 变成了 false），所以接口的类型只按下面这份算
@@ -186,7 +196,11 @@ export const messageRoutes = new Hono<AppEnv>()
   .get("/:id", async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const row = await c.var.db.select().from(messages).where(eq(messages.id, id)).get();
+    const row = await c.var.db
+      .select({ ...getTableColumns(messages), addressKind })
+      .from(messages)
+      .where(eq(messages.id, id))
+      .get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
     return detailResponse(c, row);
   })

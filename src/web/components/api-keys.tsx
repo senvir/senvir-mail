@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
+import { pickDomain } from "@/lib/domains";
 import { passwordErrorText } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
@@ -623,8 +624,7 @@ function HowToUse() {
   const settings = useServerSettings();
   const domains = domainsQuery.data ?? [];
   const domain = domains[0]?.name ?? "example.com";
-  const newDomain =
-    (domains.find((item) => item.id === settings.data?.newMailbox.defaultDomainId) ?? domains[0])?.name ?? domain;
+  const newDomain = pickDomain(domains, null, settings.data?.newMailbox.defaultDomainId)?.name ?? domain;
   const { request, response } = apiExample(endpoint, domain, newDomain);
   const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";

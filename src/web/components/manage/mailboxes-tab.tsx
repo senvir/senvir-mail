@@ -389,6 +389,22 @@ function MoveDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("manage.moveTitle", { count: mailboxes.length })}</DialogTitle>
+          <DialogDescription>{t("manage.moveBody")}</DialogDescription>
+        </DialogHeader>
+        {/* 表单放在里面一层：每次打开都从头选、没有上次残留的分类和报错 */}
+        {open ? <MoveForm mailboxes={mailboxes} onDone={() => onOpenChange(false)} /> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MoveForm({ mailboxes, onDone }: { mailboxes: Mailbox[]; onDone: () => void }) {
+  const { t } = useTranslation();
   const categories = useCategories().data ?? [];
   const batch = useBatchMailboxes();
   const [target, setTarget] = useState(INBOX_CATEGORY_ID);
@@ -399,40 +415,25 @@ function MoveDialog({
     batch.mutate(
       { ids: mailboxes.map((m) => m.id), categoryId: target },
       {
-        onSuccess: () => onOpenChange(false),
+        onSuccess: onDone,
         onError: (cause) => setError(t(fallbackErrorKey(cause))),
       },
     );
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("manage.moveTitle", { count: mailboxes.length })}</DialogTitle>
-          <DialogDescription>{t("manage.moveBody")}</DialogDescription>
-        </DialogHeader>
-        {open ? (
-          <div className="grid gap-4">
-            <CategorySelect
-              value={target}
-              onChange={setTarget}
-              categories={categories}
-              ariaLabel={t("manage.moveTo")}
-            />
-            <ErrorText>{error}</ErrorText>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                {t("common.cancel")}
-              </Button>
-              <Button type="button" disabled={batch.isPending} onClick={save}>
-                {t("manage.moveAction")}
-              </Button>
-            </DialogFooter>
-          </div>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+    <div className="grid gap-4">
+      <CategorySelect value={target} onChange={setTarget} categories={categories} ariaLabel={t("manage.moveTo")} />
+      <ErrorText>{error}</ErrorText>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="button" disabled={batch.isPending} onClick={save}>
+          {t("manage.moveAction")}
+        </Button>
+      </DialogFooter>
+    </div>
   );
 }
 
