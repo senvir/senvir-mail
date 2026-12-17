@@ -28,8 +28,8 @@ import {
   useDeleteAnonAddress,
 } from "@/lib/anon";
 import { splitAddress } from "@/lib/format";
+import { useSpinning } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
-import { cn } from "@/lib/utils";
 
 /**
  * 临时邮箱页：最上面是正在用的临时地址（键帽 + 复制），下面是它的收件箱，再下面是所有临时地址。
@@ -53,6 +53,7 @@ export function AnonWorkspace({
   const current = list.find((item) => item.id === chosen) ?? list[0] ?? null;
   const messages = useAnonMessages(current?.id ?? null);
   const mails = messages.data?.pages.flatMap((page) => page.items) ?? [];
+  const refreshSpin = useSpinning(messages.isRefetching && !messages.isFetchingNextPage);
 
   useRealtime(true, {
     onMail: (addressIds) => {
@@ -212,7 +213,7 @@ export function AnonWorkspace({
                   void messages.refetch();
                   void addresses.refetch();
                 }}
-                className={cn(messages.isRefetching && "[&_svg]:animate-spin motion-reduce:[&_svg]:animate-none")}
+                {...refreshSpin}
               />
             </div>
             <div className="overflow-hidden rounded-lg border bg-card">

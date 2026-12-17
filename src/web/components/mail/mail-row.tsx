@@ -55,7 +55,7 @@ export function PickMark({ on, partial = false }: { on: boolean; partial?: boole
     <span
       aria-hidden="true"
       className={cn(
-        "grid size-4 shrink-0 place-items-center rounded-full border",
+        "grid size-4 shrink-0 place-items-center rounded-full border transition-colors duration-150",
         on || partial ? "border-primary bg-primary text-primary-foreground" : "border-foreground/30 bg-card",
       )}
     >
@@ -104,7 +104,7 @@ export function MailRow({
   return (
     <li
       className={cn(
-        "group relative grid gap-x-3 py-3 pr-4 pl-4 text-sm hover:bg-foreground/4",
+        "group relative grid gap-x-3 py-3 pr-4 pl-4 text-sm transition-colors duration-150 hover:bg-foreground/4",
         selecting ? "grid-cols-[16px_minmax(0,1fr)]" : "grid-cols-1",
         selecting
           ? picked && "bg-foreground/8 hover:bg-foreground/8"
@@ -156,7 +156,7 @@ export function MailRow({
               aria-label={mail.isStarred ? t("inbox.unstar") : t("inbox.star")}
               title={mail.isStarred ? t("inbox.unstar") : t("inbox.star")}
               onClick={onStar}
-              className="invisible relative z-10 grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:visible focus-visible:ring-[3px] focus-visible:ring-ring/50 group-focus-within:visible group-hover:visible aria-pressed:visible aria-pressed:text-foreground aria-pressed:[&_svg]:fill-current"
+              className="pointer-events-none relative z-10 grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground opacity-0 outline-none transition-[opacity,color] duration-150 hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 aria-pressed:pointer-events-auto aria-pressed:text-foreground aria-pressed:opacity-100 aria-pressed:[&_svg]:fill-current"
             >
               <Star className="size-4" />
             </button>

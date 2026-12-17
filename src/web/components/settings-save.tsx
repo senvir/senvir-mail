@@ -117,16 +117,42 @@ export function SettingsSaveButton({
           ? { light: "bg-live", text: "text-muted-foreground", label: t("settings.saved") }
           : null;
 
+  // 淡出时把最后一条字留到动画播完，文字才不会凭空闪没；播完再清掉，长错误提示不一直占着窄屏宽度
+  const [shown, setShown] = useState(state);
+  if (state && (state.label !== shown?.label || state.light !== shown?.light)) {
+    setShown(state);
+  }
+  useEffect(() => {
+    if (state || !shown) return;
+    const timer = window.setTimeout(() => setShown(null), 320);
+    return () => window.clearTimeout(timer);
+  }, [state, shown]);
+
   return (
     <>
+      <span role="status" className="sr-only">
+        {state?.label ?? ""}
+      </span>
       {/* 没有字时也垫一个零宽字符：标题栏按文字基线对齐，这里空了标题栏会被按钮撑高一点，出字时又缩回去 */}
-      <span role="status" className="text-xs">
-        {state ? (
-          // 按文字基线对齐、灯自己居中：要是拿灯的底边当基线，这一行会变高，按钮跟着上下跳
-          <span className={cn("inline-flex items-baseline gap-1.5", state.text)}>
-            <span aria-hidden="true" className={cn("size-2 shrink-0 self-center rounded-full", state.light)} />
-            {state.label}
-          </span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-flex items-baseline gap-1.5 text-xs transition-[opacity,color] motion-reduce:transition-none",
+          shown?.text,
+          state ? "opacity-100 duration-200" : "pointer-events-none select-none opacity-0 duration-300",
+        )}
+      >
+        {shown ? (
+          <>
+            {/* 按文字基线对齐、灯自己居中：要是拿灯的底边当基线，这一行会变高，按钮跟着上下跳 */}
+            <span
+              className={cn(
+                "size-2 shrink-0 self-center rounded-full transition-colors duration-200 motion-reduce:transition-none",
+                shown.light,
+              )}
+            />
+            {shown.label}
+          </>
         ) : (
           ZERO_WIDTH_SPACE
         )}

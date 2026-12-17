@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import type { AnimationEventHandler } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -15,6 +16,7 @@ export function IconAction({
   disabled = false,
   pressed,
   onClick,
+  onAnimationIteration,
   className,
 }: {
   icon: LucideIcon;
@@ -25,6 +27,7 @@ export function IconAction({
   /** 开关型按钮（比如星标）才传 */
   pressed?: boolean;
   onClick?: () => void;
+  onAnimationIteration?: AnimationEventHandler<HTMLButtonElement>;
   className?: string;
 }) {
   return (
@@ -38,6 +41,7 @@ export function IconAction({
           aria-disabled={disabled || undefined}
           aria-pressed={pressed}
           onClick={disabled ? undefined : onClick}
+          onAnimationIteration={onAnimationIteration}
           className={cn(
             "size-8 text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground aria-pressed:text-foreground aria-pressed:[&_svg]:fill-current",
             className,

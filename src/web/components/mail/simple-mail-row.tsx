@@ -34,7 +34,7 @@ export function SimpleMailRow({
   const { from, subject, files, label } = useRowText(mail);
 
   return (
-    <li className="relative grid grid-cols-[8px_minmax(0,1fr)] gap-x-3 px-4 py-3 text-sm hover:bg-foreground/4">
+    <li className="relative grid grid-cols-[8px_minmax(0,1fr)] gap-x-3 px-4 py-3 text-sm transition-colors duration-150 hover:bg-foreground/4">
       <button type="button" aria-label={label} onClick={onOpen} className={ROW_BUTTON} />
       <div className="pt-1.5">
         {mail.isRead ? null : <span aria-hidden="true" className="block size-2 rounded-full bg-foreground" />}

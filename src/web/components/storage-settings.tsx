@@ -28,7 +28,10 @@ function Meter({ percent, alert = false }: { percent: number; alert?: boolean })
   return (
     <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-input">
       <div
-        className={cn("h-full rounded-full", alert ? "bg-destructive" : "bg-primary")}
+        className={cn(
+          "h-full rounded-full transition-[width,background-color] duration-300 ease-out motion-reduce:transition-none",
+          alert ? "bg-destructive" : "bg-primary",
+        )}
         // 用了一点点也要看得见一小截
         style={{ width: `${percent === 0 ? 0 : Math.max(percent, 1)}%` }}
       />
