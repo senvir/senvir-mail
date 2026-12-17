@@ -8,21 +8,19 @@ import "./i18n";
 import "./index.css";
 import "./theme";
 import { PagePending } from "./components/page-pending";
-import { anonKeys } from "./lib/anon";
 import { ApiError } from "./lib/api";
 import { keys, needsKey } from "./lib/queries";
 import { routeTree } from "./routeTree.gen";
 
 /**
  * 接口说"你现在的身份不作数了"时，重新问一遍现在的状态，页面自己换成该显示的样子：
- * - 登录过期（接口回 401）：后台和临时邮箱页都回到登录；
+ * - 登录过期（接口回 401）：后台回到登录；
  * - Cloudflare 密钥过期或被拒绝了：用到密钥的地方回到输密码 / 粘贴密钥。
  */
 function onApiError(error: unknown) {
   if (!(error instanceof ApiError)) return;
   if (error.status === 401) {
     void queryClient.invalidateQueries({ queryKey: keys.auth });
-    void queryClient.invalidateQueries({ queryKey: anonKeys.state });
   }
   if (needsKey(error)) void queryClient.invalidateQueries({ queryKey: keys.cfKey });
 }

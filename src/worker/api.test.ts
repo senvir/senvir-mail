@@ -179,8 +179,16 @@ describe("域名和长期邮箱", () => {
     const { mailboxes } = await (await c.get("/mailboxes")).json<{ mailboxes: object[] }>();
     const noForward = { forwardTargetId: null, forwardKeep: true };
     expect(mailboxes).toEqual([
-      { id: mailboxId, address: "hello@example.com", memo: "", paused: false, unread: 2, ...noForward },
-      { id: expect.any(Number), address: "news@example.com", memo: "订阅", paused: false, unread: 0, ...noForward },
+      { id: mailboxId, address: "hello@example.com", categoryId: 1, memo: "", paused: false, unread: 2, ...noForward },
+      {
+        id: expect.any(Number),
+        address: "news@example.com",
+        categoryId: 1,
+        memo: "订阅",
+        paused: false,
+        unread: 0,
+        ...noForward,
+      },
     ]);
     expect(await (await c.get("/mailboxes/totals")).json()).toEqual({
       totals: expect.arrayContaining([
@@ -195,7 +203,7 @@ describe("域名和长期邮箱", () => {
     expect(left?.n).toBe(0);
   });
 
-  it("批量：暂停恢复、统一转发、删除，只动长期邮箱", async () => {
+  it("批量：暂停恢复、统一转发、删除，只动正式邮箱", async () => {
     const c = await adminClient();
     const { mailboxId: a, domainId } = await seedMailbox(c, "a");
     const b = (
@@ -252,7 +260,7 @@ describe("域名和长期邮箱", () => {
     const { domainId } = await seedMailbox(c, "a");
     const { results } = await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
-       INSERT INTO addresses (address, domain_id, kind, created_at) SELECT 'bulk' || i || '@example.com', ?, 'long', 0 FROM n
+       INSERT INTO addresses (address, domain_id, kind, category_id, created_at) SELECT 'bulk' || i || '@example.com', ?, 'mailbox', 1, 0 FROM n
        RETURNING id`,
     )
       .bind(domainId)
@@ -307,14 +315,15 @@ describe("邮件", () => {
     const byScope = async (query: string) => (await (await c.get(`/messages?${query}`)).json<ListBody>()).items;
     expect((await byScope("filter=unread")).map((m) => m.subject)).toEqual(["second"]);
     expect((await byScope("filter=starred")).map((m) => m.subject)).toEqual(["first"]);
+    expect((await byScope("scope=starred")).map((m) => m.subject)).toEqual(["first"]);
     expect((await byScope(`scope=${mailboxId}`)).length).toBe(2);
 
     // 没进回收站的邮件不能直接彻底删除
     await act("delete", [first.id]);
-    expect((await byScope("scope=all")).length).toBe(2);
+    expect((await byScope("scope=category:1")).length).toBe(2);
 
     await act("trash", [first.id]);
-    expect((await byScope("scope=all")).map((m) => m.subject)).toEqual(["second"]);
+    expect((await byScope("scope=category:1")).map((m) => m.subject)).toEqual(["second"]);
     expect((await byScope("scope=trash")).map((m) => m.subject)).toEqual(["first"]);
 
     await act("restore", [first.id]);

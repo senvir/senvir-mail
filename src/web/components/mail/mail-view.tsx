@@ -9,6 +9,7 @@ import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
+import { ToggleGroup } from "@/components/toggle-group";
 import { Button } from "@/components/ui/button";
 import { isDesktop, useDebounced, useSpinning } from "@/lib/hooks";
 import {
@@ -51,6 +52,7 @@ export function MailView({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const inTrash = scope.kind === "trash";
+  const showFilter = !inTrash && scope.kind !== "starred";
   const [filter, setFilter] = useState<MailFilter>("all");
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
@@ -197,26 +199,15 @@ export function MailView({
                 label={t("inbox.searchLabel")}
                 title={t("inbox.searchLabel")}
               />
-              {inTrash ? null : (
-                // biome-ignore lint/a11y/useSemanticElements: 这是一组互斥的筛选按钮，不是表单分组
-                <div
-                  role="group"
-                  aria-label={t("inbox.filterLabel")}
-                  className="mr-2 flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5"
-                >
-                  {FILTERS.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={filter === value}
-                      onClick={() => setFilter(value)}
-                      className="h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none transition-[color,background-color,box-shadow] duration-150 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-                    >
-                      {t(FILTER_LABEL[value])}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {showFilter ? (
+                <ToggleGroup
+                  className="mr-2 shrink-0"
+                  label={t("inbox.filterLabel")}
+                  value={filter}
+                  options={FILTERS.map((value) => ({ value, label: t(FILTER_LABEL[value]) }))}
+                  onChange={setFilter}
+                />
+              ) : null}
             </>
           )}
         </div>
@@ -244,7 +235,7 @@ export function MailView({
                   picked={picked?.has(mail.id) ?? false}
                   selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
-                  toLink={scope.kind === "anon" ? "anon" : scope.kind === "all" ? "mailbox" : undefined}
+                  toLink={scope.kind !== "mailbox"}
                   canStar={!inTrash}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}

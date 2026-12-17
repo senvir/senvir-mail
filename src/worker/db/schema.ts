@@ -41,11 +41,27 @@ export const forwardTargets = sqliteTable("forward_targets", {
     .$defaultFn(() => new Date()),
 });
 
-/** 地址的类型：长期邮箱 / 匿名地址 / 未认领（没建过、但域名设成了"收进未认领"）。 */
-export const ADDRESS_KINDS = ["long", "anon", "unclaimed"] as const;
+/**
+ * 邮箱分类：按邮箱划分，每个正式邮箱只属于一个。内置的「收件箱」id 固定为 1（不能改名、不能删）；
+ * 其余是自建的，按 position 排序。retentionDays 是信保留多少天，null 表示不自动删。
+ */
+export const categories = sqliteTable("categories", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 自建分类的名字；收件箱那一行不用这个名字（界面上按语言显示） */
+  name: text("name").notNull(),
+  /** 信保留多少天，null = 不删 */
+  retentionDays: integer("retention_days"),
+  position: integer("position").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** 地址的类型：正式邮箱（属于某个分类）/ 未认领（没建过、但域名设成了"收进未认领"）。 */
+export const ADDRESS_KINDS = ["mailbox", "unclaimed"] as const;
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
 
-/** 能收信的地址。长期邮箱、匿名地址、未认领地址都在这一张表里，靠 kind 区分，转正和认领只改 kind。 */
+/** 能收信的地址。正式邮箱、未认领地址都在这一张表里，靠 kind 区分，认领只改 kind 和所属分类。 */
 export const addresses = sqliteTable(
   "addresses",
   {
@@ -56,14 +72,16 @@ export const addresses = sqliteTable(
       .notNull()
       .references(() => domains.id),
     kind: text("kind", { enum: ADDRESS_KINDS }).notNull(),
+    /** 正式邮箱属于哪个分类；未认领地址是 null */
+    categoryId: integer("category_id").references(() => categories.id),
     memo: text("memo").notNull().default(""),
     /** 暂停收信：来信直接拒收，发件人会收到退信 */
     paused: integer("paused", { mode: "boolean" }).notNull().default(false),
-    /** 长期邮箱：来信转发到哪个目标；不转发是 null。目标被移除时自动变回不转发 */
+    /** 邮箱：来信转发到哪个目标；不转发是 null。目标被移除时自动变回不转发 */
     forwardTargetId: integer("forward_target_id").references(() => forwardTargets.id, { onDelete: "set null" }),
-    /** 长期邮箱：转发后站内还留不留一份。不留的话信只转走、不进收件箱 */
+    /** 邮箱：转发后站内还留不留一份。不留的话信只转走、不进收件箱 */
     forwardKeep: integer("forward_keep", { mode: "boolean" }).notNull().default(true),
-    /** 匿名地址：脚本用开放 API 密钥建的，记下是哪把；密钥删了就变回 null */
+    /** 脚本用开放 API 密钥建的，记下是哪把；密钥删了就变回 null */
     createdByKey: integer("created_by_key").references(() => apiKeys.id, { onDelete: "set null" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
@@ -71,6 +89,7 @@ export const addresses = sqliteTable(
   },
   (t) => [
     index("addresses_kind_idx").on(t.kind),
+    index("addresses_category_idx").on(t.categoryId),
     index("addresses_domain_idx").on(t.domainId),
     // 数"这把密钥最近一小时建了几个"，也用来认"只限它自己新建的"
     index("addresses_created_by_key_idx").on(t.createdByKey, t.createdAt),
@@ -138,6 +157,8 @@ export const messages = sqliteTable(
     index("messages_time_idx").on(t.deletedAt, t.receivedAt),
     // 未读数：只给"未读、不在回收站"的邮件建索引，数的时候不用扫全表
     index("messages_unread_idx").on(t.addressId).where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL`),
+    // 星标页：只给"加了星标、不在回收站"的邮件建索引，按时间倒序翻页不用扫全表
+    index("messages_starred_idx").on(t.receivedAt, t.id).where(sql`${t.isStarred} = 1 AND ${t.deletedAt} IS NULL`),
     // 存储页"每个邮箱占了多少"：只读这条索引就能算出来，不用把每封邮件的正文翻一遍
     index("messages_size_idx").on(t.addressId, t.rawSize, t.r2Key),
   ],

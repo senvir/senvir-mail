@@ -1,78 +1,58 @@
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
 import { formatProblem, generateFromFormat } from "../shared/address-format";
 import { randomLocalPart } from "../shared/random";
-import { ANON_PREFIX_LENGTH, type AnonStyle, DEFAULT_WORD_FORMAT, RESERVED_LOCAL_PARTS } from "../shared/rules";
+import { ADDRESS_PREFIX_LENGTH, type AddressStyle, DEFAULT_WORD_FORMAT, RESERVED_LOCAL_PARTS } from "../shared/rules";
 import { type Db, getSettings, idIn, setSettings } from "./db";
-import { addresses, domains, usedAddresses } from "./db/schema";
+import { addresses, usedAddresses } from "./db/schema";
 
-/** 临时邮箱的设置，都存在 settings 表里。只有登录的管理员能用。 */
-export interface AnonConfig {
-  /** 可以拿来建临时地址的域名。删掉的域名留在这里的旧编号直接忽略 */
-  domainIds: number[];
+/** 新建邮箱时的地址样式设置，都存在 settings 表里。只有登录的管理员能用。 */
+export interface AddressConfig {
+  /** 新建邮箱时默认预选哪个域名；null 或那个域名已经不在时用第一个 */
   defaultDomainId: number | null;
   prefixLength: number;
   /** 生成地址用随机字符还是易记单词；单词样式按 wordFormat 拼 */
-  style: AnonStyle;
+  style: AddressStyle;
   wordFormat: string;
 }
 
 const KEYS = {
-  domainIds: "anon.domainIds",
-  defaultDomainId: "anon.defaultDomainId",
-  prefixLength: "anon.prefixLength",
-  style: "anon.style",
-  wordFormat: "anon.wordFormat",
-} as const satisfies Record<keyof AnonConfig, string>;
+  defaultDomainId: "newMailbox.defaultDomainId",
+  prefixLength: "newMailbox.prefixLength",
+  style: "newMailbox.style",
+  wordFormat: "newMailbox.wordFormat",
+} as const satisfies Record<keyof AddressConfig, string>;
 
-const DEFAULTS: AnonConfig = {
-  domainIds: [],
+const DEFAULTS: AddressConfig = {
   defaultDomainId: null,
-  prefixLength: ANON_PREFIX_LENGTH.fallback,
+  prefixLength: ADDRESS_PREFIX_LENGTH.fallback,
   style: "random",
   wordFormat: DEFAULT_WORD_FORMAT,
 };
 
-const FIELDS = Object.keys(KEYS) as (keyof AnonConfig)[];
+const FIELDS = Object.keys(KEYS) as (keyof AddressConfig)[];
 
-/** 设置里存的域名编号：不是正整数的丢掉，重复的只留一个 */
-function domainIdList(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((id): id is number => Number.isInteger(id) && id > 0))];
-}
-
-export async function getAnonConfig(db: Db): Promise<AnonConfig> {
+export async function getAddressConfig(db: Db): Promise<AddressConfig> {
   const stored = await getSettings(db, Object.values(KEYS));
   const config: Record<string, unknown> = { ...DEFAULTS };
   for (const field of FIELDS) {
     if (stored.has(KEYS[field])) config[field] = stored.get(KEYS[field]);
   }
-  const result = config as unknown as AnonConfig;
-  result.domainIds = domainIdList(result.domainIds);
+  const result = config as unknown as AddressConfig;
   // 以后规则变严了（比如单词表换了），存着的旧格式可能不再合规；那就按默认格式来，免得拼出不合规的地址
   if (formatProblem(result.wordFormat) !== null) result.wordFormat = DEFAULTS.wordFormat;
   return result;
 }
 
-export async function saveAnonConfig(db: Db, patch: Partial<AnonConfig>): Promise<void> {
+export async function saveAddressConfig(db: Db, patch: Partial<AddressConfig>): Promise<void> {
   await setSettings(
     db,
     FIELDS.filter((field) => patch[field] !== undefined).map((field) => [KEYS[field], patch[field]] as const),
   );
 }
 
-/** 勾选了、而且现在还在的域名，按名字排 */
-export function anonDomains(db: Db, ids: readonly number[]) {
-  if (ids.length === 0) return Promise.resolve([]);
-  return db
-    .select({ id: domains.id, name: domains.name })
-    .from(domains)
-    .where(inArray(domains.id, [...ids]))
-    .orderBy(asc(domains.name));
-}
-
-/** 生成地址时没指定域名就用这个：设的默认域名，没设或已经不在可用列表里就取第一个 */
-export const defaultDomain = <T extends { id: number }>(list: T[], config: AnonConfig) =>
+/** 新建邮箱时没指定域名就用这个：设的默认域名，没设或已经不在域名列表里就取第一个 */
+export const defaultDomain = <T extends { id: number }>(list: T[], config: AddressConfig) =>
   list.find((d) => d.id === config.defaultDomainId) ?? list[0];
 
 /** 这个地址能不能分配出去：taken = 现在有人在用；used = 以前用过（永不再分配） */
@@ -97,25 +77,36 @@ export async function prefixProblem(db: Db, localPart: string, domainName: strin
 const RANDOM_TRIES = 5;
 
 /**
- * 建一个临时地址，临时邮箱页和开放 API 共用。给了前缀就用它（要先用 prefixProblem 查过）；
+ * 建一个正式邮箱，后台和开放 API 共用。给了前缀就用它（要先用 prefixProblem 查过）；
  * 没给就按设置的样式生成，撞上已有的就换一个再试。没建成返回 undefined。
  */
-export async function insertAnonAddress(
+export async function insertMailbox(
   db: Db,
-  config: AnonConfig,
+  config: AddressConfig,
   domain: { id: number; name: string },
   localPart: string | undefined,
-  fields: { memo?: string; createdByKey?: number } = {},
+  fields: { categoryId: number; memo?: string; createdByKey?: number },
 ) {
   const create = (part: string) =>
     db
       .insert(addresses)
-      .values({ address: `${part}@${domain.name}`, domainId: domain.id, kind: "anon", ...fields })
+      .values({
+        address: `${part}@${domain.name}`,
+        domainId: domain.id,
+        kind: "mailbox",
+        categoryId: fields.categoryId,
+        memo: fields.memo ?? "",
+        createdByKey: fields.createdByKey,
+      })
       .onConflictDoNothing()
       .returning({
         id: addresses.id,
         address: addresses.address,
         memo: addresses.memo,
+        categoryId: addresses.categoryId,
+        paused: addresses.paused,
+        forwardTargetId: addresses.forwardTargetId,
+        forwardKeep: addresses.forwardKeep,
         createdAt: addresses.createdAt,
       })
       .get();
@@ -133,7 +124,7 @@ export async function insertAnonAddress(
 
 /**
  * 把符合条件的地址"退役"：地址记进"已用过"名单（永不再把它分出去，来信拒收），地址和它的邮件一起删掉。
- * 临时地址和长期邮箱删除时都走这里——长期邮箱也要记：不然删掉的地址可以再被领走，收到本来发给原主人的信。返回删掉了几个。
+ * 正式邮箱删除时走这里——删掉的地址不能再被领走，不然会收到本来发给原主人的信。返回删掉了几个。
  */
 export async function retireAddresses(db: Db, where: SQL | undefined, now = Date.now()): Promise<number> {
   // 两条语句放在一个事务里：不会出现"地址删了、却没记进已用名单"
@@ -152,12 +143,7 @@ export async function retireAddresses(db: Db, where: SQL | undefined, now = Date
   return removed.length;
 }
 
-/** 按 id 退役一批地址，整批一个事务。只动 kind 这一类，传进来的 id 里有别的类型会被忽略。返回删掉了几个。 */
-export function retireAddressIds(
-  db: Db,
-  ids: readonly number[],
-  kind: "anon" | "long",
-  now = Date.now(),
-): Promise<number> {
-  return retireAddresses(db, and(idIn(addresses.id, ids), eq(addresses.kind, kind)), now);
+/** 按 id 退役一批正式邮箱，整批一个事务。只动正式邮箱，未认领的 id 会被忽略。返回删掉了几个。 */
+export function retireAddressIds(db: Db, ids: readonly number[], now = Date.now()): Promise<number> {
+  return retireAddresses(db, and(idIn(addresses.id, ids), eq(addresses.kind, "mailbox")), now);
 }

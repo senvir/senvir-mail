@@ -12,7 +12,7 @@ const TOP_ROWS = 5;
 
 interface UsageRow {
   kind: AddressKind;
-  /** 长期邮箱才有：匿名地址和未认领地址各自合成一行 */
+  /** 正式邮箱才有：未认领地址合成一行 */
   id: number | null;
   address: string | null;
   count: number;
@@ -34,8 +34,8 @@ export const storageRoutes = new Hono<AppEnv>()
       getFilesLimitGb(db),
       db.all<UsageRow>(sql`
         SELECT a.kind AS kind,
-               CASE WHEN a.kind = 'long' THEN a.id END AS id,
-               CASE WHEN a.kind = 'long' THEN a.address END AS address,
+               CASE WHEN a.kind = 'mailbox' THEN a.id END AS id,
+               CASE WHEN a.kind = 'mailbox' THEN a.address END AS address,
                sum(m.n) AS count, sum(m.bytes) AS bytes, sum(m.raw_bytes) AS rawBytes
         FROM (
           SELECT address_id, count(*) AS n, sum(raw_size) AS bytes,
@@ -44,7 +44,7 @@ export const storageRoutes = new Hono<AppEnv>()
           GROUP BY address_id
         ) m
         JOIN addresses a ON a.id = m.address_id
-        GROUP BY a.kind, CASE WHEN a.kind = 'long' THEN a.id END
+        GROUP BY a.kind, CASE WHEN a.kind = 'mailbox' THEN a.id END
         ORDER BY bytes DESC`),
     ]);
     const rawBytes = rows.reduce((total, row) => total + row.rawBytes, 0);

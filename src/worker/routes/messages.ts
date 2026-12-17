@@ -2,10 +2,10 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-
+import { INBOX_CATEGORY_ID } from "../../shared/rules";
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
-import { mailOfKind } from "../mail/kind";
+import { mailInCategory } from "../mail/kind";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
@@ -142,11 +142,11 @@ function searchCondition(q: string): SQL | undefined {
 }
 
 const listQuery = z.object({
-  /** all：全部长期邮箱；anon：全部匿名地址；trash：回收站；数字：某一个邮箱 */
+  /** trash：回收站；starred：所有加星的邮件（不含回收站）；category:编号：某个分类；数字：某一个地址 */
   scope: z
     .string()
-    .regex(/^(?:all|anon|trash|[1-9]\d{0,15})$/)
-    .default("all"),
+    .regex(/^(?:trash|starred|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/)
+    .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
@@ -163,17 +163,19 @@ export const messageRoutes = new Hono<AppEnv>()
 
     if (scope === "trash") {
       where.push(isNotNull(messages.deletedAt));
+    } else if (scope === "starred") {
+      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领
+      where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
     } else {
       where.push(isNull(messages.deletedAt));
-      if (scope === "all" || scope === "anon") {
-        // "全部邮箱"只汇总长期邮箱，"匿名邮件"只汇总匿名地址，未认领的邮件哪边都不混进来
-        where.push(mailOfKind(db, scope === "all" ? "long" : "anon"));
+      if (scope.startsWith("category:")) {
+        where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {
         where.push(eq(messages.addressId, Number(scope)));
       }
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
-    if (filter === "starred") where.push(eq(messages.isStarred, true));
+    if (filter === "starred" && scope !== "starred") where.push(eq(messages.isStarred, true));
     if (q) where.push(searchCondition(q));
     if (before) where.push(beforeCursor(before));
 

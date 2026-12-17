@@ -5,16 +5,15 @@ import { useTranslation } from "react-i18next";
 import { ErrorText, Field } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
 import { Loading } from "@/components/page-pending";
+import { SettingsBlock } from "@/components/settings-parts";
 import { useSettingsSave } from "@/components/settings-save";
+import { ToggleGroup } from "@/components/toggle-group";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { pickedAnonDomain } from "@/lib/anon";
 import { fallbackErrorKey } from "@/lib/api";
 import { readNumber } from "@/lib/number";
 import {
-  type AnonSettings,
-  type AnonSettingsPatch,
-  type Domain,
+  type NewMailboxSettings as MailboxDefaults,
   useDomains,
   useServerSettings,
   useUpdateSettings,
@@ -22,8 +21,8 @@ import {
 import { formatCombinations, formatProblem, generateFromFormat, normalizeFormat } from "../../shared/address-format";
 import { randomLocalPart } from "../../shared/random";
 import {
-  ANON_PREFIX_LENGTH,
-  ANON_STYLES,
+  ADDRESS_PREFIX_LENGTH,
+  ADDRESS_STYLES,
   WORD_COMBINATIONS_WARN,
   WORD_FORMAT_MAX,
   WORD_FORMATS,
@@ -37,10 +36,10 @@ const PRESET_EXAMPLES: Record<(typeof WORD_FORMATS)[number], string> = {
   "{word}-{num}{num}{num}{num}": "amber-0731",
 };
 
-/** 两种样式各拼两个示例，和匿名页真正生成地址用的是同一套代码。单词格式写得不对就没有单词示例 */
+/** 两种样式各拼两个示例，和新建邮箱时真正生成地址用的是同一套代码。单词格式写得不对就没有单词示例 */
 function makeSamples(wordFormat: string, prefixLength: string) {
   const format = normalizeFormat(wordFormat);
-  const length = readNumber(prefixLength, ANON_PREFIX_LENGTH) ?? ANON_PREFIX_LENGTH.fallback;
+  const length = readNumber(prefixLength, ADDRESS_PREFIX_LENGTH) ?? ADDRESS_PREFIX_LENGTH.fallback;
   // 去重：格式组合很少时两个示例可能一样，那就只显示一个
   const two = (make: () => string) => [...new Set([make(), make()])];
   return {
@@ -49,8 +48,8 @@ function makeSamples(wordFormat: string, prefixLength: string) {
   };
 }
 
-/** 设置里的"临时邮箱"：哪些域名可以建临时地址、默认域名、地址样式。改完点设置页右上角的"保存"才生效。 */
-export function AnonSettingsSection() {
+/** 设置里「域名与转发」页的「新建邮箱」一块：默认域名、地址样式。改完点设置页右上角的"保存"才生效。 */
+export function NewMailboxSettings() {
   const { t } = useTranslation();
   const settings = useServerSettings();
   const domains = useDomains();
@@ -59,19 +58,22 @@ export function AnonSettingsSection() {
     const failed = settings.error ?? domains.error;
     return failed ? <ErrorText>{t(fallbackErrorKey(failed))}</ErrorText> : <Loading />;
   }
-  return <AnonSettingsForm saved={settings.data.anon} domains={domains.data} />;
+  return (
+    <SettingsBlock id="newMailbox" title={t("settings.newMailbox")} hint={t("settings.newMailboxHint")}>
+      <NewMailboxSettingsForm saved={settings.data.newMailbox} domains={domains.data} />
+    </SettingsBlock>
+  );
 }
 
-const sameIds = (a: readonly number[], b: readonly number[]) => {
-  if (a.length !== b.length) return false;
-  const ids = new Set(b);
-  return a.every((id) => ids.has(id));
-};
-
-function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Domain[] }) {
+function NewMailboxSettingsForm({
+  saved,
+  domains,
+}: {
+  saved: MailboxDefaults;
+  domains: { id: number; name: string }[];
+}) {
   const { t, i18n } = useTranslation();
   const update = useUpdateSettings();
-  const [domainIds, setDomainIds] = useState(saved.domainIds);
   const [defaultDomainId, setDefaultDomainId] = useState(saved.defaultDomainId);
   const [style, setStyle] = useState(saved.style);
   const [wordFormat, setWordFormat] = useState(saved.wordFormat);
@@ -79,11 +81,10 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   const [samples, setSamples] = useState(() => makeSamples(saved.wordFormat, String(saved.prefixLength)));
   const [error, setError] = useState<string | null>(null);
 
-  const chosen = domains.filter((domain) => domainIds.includes(domain.id));
-  // 默认域名不在勾选里（或者那个域名已经删了），就当成"自动"
-  const usableDefault = chosen.some((domain) => domain.id === defaultDomainId) ? defaultDomainId : null;
+  // 默认域名不在域名列表里（或者那个域名已经删了），就当成"自动"
+  const usableDefault = domains.some((domain) => domain.id === defaultDomainId) ? defaultDomainId : null;
   // 示例带上默认域名，就是会拿到的完整地址
-  const sampleDomain = pickedAnonDomain(chosen, null, usableDefault)?.name;
+  const sampleDomain = (domains.find((domain) => domain.id === usableDefault) ?? domains[0])?.name;
   const format = normalizeFormat(wordFormat);
   const problem = formatProblem(format);
   const combinations = formatCombinations(format);
@@ -94,15 +95,14 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   );
 
   /** 和已保存的比，只留下改过的那几项 */
-  const changes = (): AnonSettingsPatch => {
-    const patch: AnonSettingsPatch = {};
-    if (!sameIds(domainIds, saved.domainIds)) patch.domainIds = domainIds;
-    const savedDefault = saved.domainIds.includes(saved.defaultDomainId ?? -1) ? saved.defaultDomainId : null;
+  const changes = (): Partial<MailboxDefaults> => {
+    const patch: Partial<MailboxDefaults> = {};
+    const savedDefault = domains.some((domain) => domain.id === saved.defaultDomainId) ? saved.defaultDomainId : null;
     if (usableDefault !== savedDefault) patch.defaultDomainId = usableDefault;
     if (style !== saved.style) patch.style = style;
     // 只交当前样式那一项：另一项藏起来了，改了一半也不该拦着保存
     if (style === "random") {
-      const length = readNumber(prefixLength, ANON_PREFIX_LENGTH);
+      const length = readNumber(prefixLength, ADDRESS_PREFIX_LENGTH);
       if (length !== saved.prefixLength) patch.prefixLength = length ?? Number.NaN;
     } else if (format !== saved.wordFormat) {
       patch.wordFormat = format;
@@ -117,18 +117,12 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
     setSamples(makeSamples(next, prefixLength));
     edit();
   };
-  const toggleDomain = (id: number) => {
-    const next = domainIds.includes(id) ? domainIds.filter((item) => item !== id) : [...domainIds, id];
-    setDomainIds(next);
-    if (defaultDomainId !== null && !next.includes(defaultDomainId)) setDefaultDomainId(null);
-    edit();
-  };
 
   /** 设置页右上角"保存"时调：先在这里查一遍填得对不对，再交给服务器 */
   const save = async () => {
     const patch = changes();
     if (Number.isNaN(patch.prefixLength)) {
-      setError(t("settings.numberRange", { label: t("settings.prefixLength"), ...ANON_PREFIX_LENGTH }));
+      setError(t("settings.numberRange", { label: t("settings.prefixLength"), ...ADDRESS_PREFIX_LENGTH }));
       return false;
     }
     if (patch.wordFormat !== undefined && problem) {
@@ -137,13 +131,12 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
     }
     setError(null);
     try {
-      const { anon } = await update.mutateAsync({ anon: patch });
-      setDomainIds(anon.domainIds);
-      setDefaultDomainId(anon.defaultDomainId);
-      setStyle(anon.style);
-      setWordFormat(anon.wordFormat);
-      setPrefixLength(String(anon.prefixLength));
-      setSamples(makeSamples(anon.wordFormat, String(anon.prefixLength)));
+      const { newMailbox } = await update.mutateAsync({ newMailbox: patch });
+      setDefaultDomainId(newMailbox.defaultDomainId);
+      setStyle(newMailbox.style);
+      setWordFormat(newMailbox.wordFormat);
+      setPrefixLength(String(newMailbox.prefixLength));
+      setSamples(makeSamples(newMailbox.wordFormat, String(newMailbox.prefixLength)));
       return true;
     } catch (cause) {
       setError(t(fallbackErrorKey(cause)));
@@ -160,35 +153,9 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
   return (
     // noValidate：数字填得不对时用我们自己的那句提示，不用浏览器弹的小气泡（两处说法会不一样）
     <form onSubmit={submit} onChange={edit} noValidate className="grid gap-5">
-      <Field label={t("settings.anonDomains")} tip={t("settings.anonDomainsHint")}>
+      <Field label={t("settings.defaultDomain")} tip={t("settings.defaultDomainHint")}>
         {(id) =>
           domains.length > 0 ? (
-            <ul id={id} className="grid rounded-md border bg-card py-1 sm:max-w-sm">
-              {domains.map((domain) => (
-                <li key={domain.id}>
-                  <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={domainIds.includes(domain.id)}
-                      onChange={() => toggleDomain(domain.id)}
-                      className="size-3.5 shrink-0 cursor-pointer accent-primary"
-                    />
-                    <span className="meta-text min-w-0 truncate">{domain.name}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p id={id} className="text-muted-foreground text-sm">
-              {t("settings.noDomains")}
-            </p>
-          )
-        }
-      </Field>
-
-      <Field label={t("settings.defaultDomain")} tip={chosen.length > 0 ? t("settings.defaultDomainHint") : undefined}>
-        {(id) =>
-          chosen.length > 0 ? (
             // 选项的值不能是空字符串，"自动"用 auto 代替
             <Select
               value={String(usableDefault ?? "auto")}
@@ -199,7 +166,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="auto">{t("settings.defaultDomainAuto")}</SelectItem>
-                {chosen.map((domain) => (
+                {domains.map((domain) => (
                   <SelectItem key={domain.id} value={String(domain.id)}>
                     {domain.name}
                   </SelectItem>
@@ -208,7 +175,7 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
             </Select>
           ) : (
             <p id={id} className="text-muted-foreground text-sm">
-              {t("settings.noAnonDomain")}
+              {t("settings.noDomains")}
             </p>
           )
         }
@@ -216,22 +183,12 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
 
       <fieldset className="grid gap-2">
         <legend className="mb-1.5 font-medium text-sm">{t("settings.addressStyle")}</legend>
-        <div className="flex w-fit gap-0.5 rounded-md bg-muted p-0.5">
-          {ANON_STYLES.map((option) => (
-            <label key={option} className="cursor-pointer">
-              <input
-                type="radio"
-                name="anon-style"
-                checked={style === option}
-                onChange={() => setStyle(option)}
-                className="peer sr-only"
-              />
-              <span className="flex h-7 items-center rounded-sm px-2.5 text-[13px] text-foreground-2 transition-[color,background-color,box-shadow] duration-150 hover:text-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50">
-                {t(`settings.style.${option}`)}
-              </span>
-            </label>
-          ))}
-        </div>
+        <ToggleGroup
+          label={t("settings.addressStyle")}
+          value={style}
+          options={ADDRESS_STYLES.map((option) => ({ value: option, label: t(`settings.style.${option}`) }))}
+          onChange={setStyle}
+        />
         {/* 示例只有这一处，跟着选中的样式变 */}
         <div className="flex items-center gap-3 rounded-md border bg-card py-1 pr-1 pl-3 sm:max-w-sm">
           <span className="shrink-0 self-start pt-1 text-muted-foreground text-xs leading-5">
@@ -261,24 +218,13 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
         <Field label={t("settings.wordFormat")} tip={t("settings.wordFormatHint")}>
           {(id) => (
             <div className="grid gap-2">
-              {/* biome-ignore lint/a11y/useSemanticElements: 这是一排快捷按钮，点一下把格式填进下面的框，不是表单分组 */}
-              <div
-                role="group"
-                aria-label={t("settings.wordPresets")}
-                className="flex w-fit flex-wrap gap-0.5 rounded-md bg-muted p-0.5"
-              >
-                {WORD_FORMATS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    aria-pressed={format === preset}
-                    onClick={() => pickFormat(preset)}
-                    className="meta-text h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none transition-[color,background-color,box-shadow] duration-150 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-                  >
-                    {PRESET_EXAMPLES[preset]}
-                  </button>
-                ))}
-              </div>
+              <ToggleGroup
+                mono
+                label={t("settings.wordPresets")}
+                value={WORD_FORMATS.includes(format as (typeof WORD_FORMATS)[number]) ? format : ""}
+                options={WORD_FORMATS.map((preset) => ({ value: preset, label: PRESET_EXAMPLES[preset] }))}
+                onChange={pickFormat}
+              />
               <Input
                 id={id}
                 value={wordFormat}
@@ -312,8 +258,8 @@ function AnonSettingsForm({ saved, domains }: { saved: AnonSettings; domains: Do
               id={id}
               type="number"
               inputMode="numeric"
-              min={ANON_PREFIX_LENGTH.min}
-              max={ANON_PREFIX_LENGTH.max}
+              min={ADDRESS_PREFIX_LENGTH.min}
+              max={ADDRESS_PREFIX_LENGTH.max}
               value={prefixLength}
               onChange={(event) => {
                 setPrefixLength(event.target.value);

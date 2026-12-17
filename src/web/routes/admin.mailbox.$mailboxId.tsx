@@ -11,39 +11,41 @@ import { MailboxSettingsDialog } from "@/components/mailbox-dialogs";
 import { EmptyState } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
-import { LongPicker } from "@/components/view-pickers";
+import { CategoryPicker } from "@/components/view-pickers";
 import { fallbackErrorKey } from "@/lib/api";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
-import { useForwardTargets, useMailboxes } from "@/lib/queries";
+import { useCategories, useForwardTargets, useMailboxes } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/mailbox/$mailboxId")({
   validateSearch: validateMailSearch,
   component: MailboxPage,
 });
 
-/** 单个长期邮箱：头部是邮箱下拉（选中这个）和备注，右边复制地址和"邮箱设置"；下面只列发给这个地址的邮件。 */
+/** 单个邮箱：头部是所属分类的下拉（选中这个邮箱）和备注，右边复制地址和「邮箱设置」；下面只列发给这个地址的邮件。 */
 function MailboxPage() {
   const { t } = useTranslation();
   const { mailboxId } = Route.useParams();
   const { mail } = Route.useSearch();
   const navigate = Route.useNavigate();
   const mailboxes = useMailboxes();
+  const categories = useCategories();
   const targets = useForwardTargets();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const id = Number(mailboxId);
   const mailbox = mailboxes.data?.find((item) => item.id === id);
+  const category = categories.data?.find((item) => item.id === mailbox?.categoryId);
 
-  if (!mailbox) {
+  if (!mailbox || !category) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        {mailboxes.data ? (
+        {mailboxes.data && categories.data ? (
           <EmptyState icon={MailX} title={t("mailbox.notFoundTitle")} body={t("mailbox.notFoundBody")}>
             <Button asChild variant="outline">
               <Link to="/admin">{t("inbox.title")}</Link>
             </Button>
           </EmptyState>
-        ) : mailboxes.isError ? (
-          <p className="text-muted-foreground text-sm">{t(fallbackErrorKey(mailboxes.error))}</p>
+        ) : mailboxes.isError || categories.isError ? (
+          <p className="text-muted-foreground text-sm">{t(fallbackErrorKey(mailboxes.error ?? categories.error))}</p>
         ) : (
           <Loading />
         )}
@@ -64,7 +66,7 @@ function MailboxPage() {
         onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
         title={
           <ListHeading
-            title={<LongPicker current={mailbox} />}
+            title={<CategoryPicker category={category} current={mailbox} />}
             memo={mailbox.memo}
             tags={
               <>

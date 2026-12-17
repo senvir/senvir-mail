@@ -4,7 +4,8 @@ import { Shuffle } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorText, linkClass } from "@/components/form";
+import { CategorySelect } from "@/components/category-select";
+import { destructiveLinkClass, ErrorText, Field, linkClass } from "@/components/form";
 import { IconAction } from "@/components/icon-action";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
@@ -23,24 +24,48 @@ import { errorCode, fallbackErrorKey } from "@/lib/api";
 import {
   fetchMailboxStats,
   type Mailbox,
+  useCategories,
   useCreateMailbox,
   useDeleteMailbox,
   useDomains,
   useForwardTargets,
+  useServerSettings,
   useUpdateMailbox,
 } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
+import { generateFromFormat, normalizeFormat } from "../../shared/address-format";
 import { randomLocalPart } from "../../shared/random";
-import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
+import { ADDRESS_PREFIX_LENGTH, INBOX_CATEGORY_ID, LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 
-/** 点"随机"填进去的前缀长度：够长不撞，又短到能记 */
-const RANDOM_PREFIX_LENGTH = 8;
+/** 点"随机"时按当前地址样式拼一个前缀填进去；留空提交时服务器也会按同样的样式生成 */
+function randomPrefixOf(config: { style: "random" | "words"; prefixLength: number; wordFormat: string } | undefined) {
+  if (config?.style === "words") return generateFromFormat(normalizeFormat(config.wordFormat));
+  return randomLocalPart(config?.prefixLength ?? ADDRESS_PREFIX_LENGTH.fallback);
+}
+
+/** 新建邮箱时几种错误码对应的说法 */
+const CREATE_ERROR_KEYS = {
+  address_taken: "mailbox.taken",
+  address_used: "mailbox.used",
+  prefix_reserved: "mailbox.reserved",
+  invalid_input: "mailbox.invalidLocalPart",
+  category_not_found: "mailbox.categoryGone",
+} as const;
 
 /**
- * 新建长期邮箱：前缀 + 域名（只列用途包含"长期"的），可以顺手写个备注。建好后直接进到这个邮箱。
- * 前缀旁边的按钮随机填一个，填好了照样能改。
+ * 新建邮箱：前缀可以自己填，也可以留空（或点随机）按地址样式生成；域名从所有已添加的域名里选，默认预选默认域名。
+ * 从某个分类页点 + 进来时 categoryId 固定是这个分类；从邮箱管理进来时可以选放进哪个分类（默认收件箱）。
  */
-export function NewMailboxDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function NewMailboxDialog({
+  open,
+  onOpenChange,
+  categoryId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 固定放进哪个分类；不给就在弹窗里选（默认收件箱） */
+  categoryId?: number;
+}) {
   const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -49,27 +74,35 @@ export function NewMailboxDialog({ open, onOpenChange }: { open: boolean; onOpen
           <DialogTitle>{t("mailbox.newTitle")}</DialogTitle>
         </DialogHeader>
         {/* 表单放在里面一层：每次打开都是一张新的空表 */}
-        <NewMailboxForm onClose={() => onOpenChange(false)} />
+        <NewMailboxForm fixedCategoryId={categoryId} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewMailboxForm({ onClose }: { onClose: () => void }) {
+function NewMailboxForm({ fixedCategoryId, onClose }: { fixedCategoryId?: number; onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const domains = useDomains();
+  const settings = useServerSettings();
+  const categories = useCategories();
   const create = useCreateMailbox();
   const usable = domains.data ?? [];
+  const config = settings.data?.newMailbox;
   const [localPart, setLocalPart] = useState("");
   const [domainId, setDomainId] = useState<number | null>(null);
+  const [categoryId, setCategoryId] = useState(fixedCategoryId ?? INBOX_CATEGORY_ID);
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const prefixId = useId();
   const memoId = useId();
-  const chosen = usable.find((domain) => domain.id === domainId) ?? usable[0];
+  const chosen =
+    usable.find((domain) => domain.id === domainId) ??
+    usable.find((domain) => domain.id === config?.defaultDomainId) ??
+    usable[0];
+  const categoryList = categories.data ?? [];
 
-  if (domains.isPending) return <Loading />;
+  if (domains.isPending || settings.isPending) return <Loading />;
   if (!chosen) {
     return (
       <>
@@ -88,27 +121,26 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const prefix = localPart.trim().toLowerCase();
-    if (!LOCAL_PART.test(prefix)) {
+    if (prefix !== "" && !LOCAL_PART.test(prefix)) {
       setError(t("mailbox.invalidLocalPart"));
       return;
     }
     setError(null);
     create.mutate(
-      { localPart: prefix, domainId: chosen.id, memo: memo.trim() },
+      {
+        ...(prefix !== "" ? { localPart: prefix } : {}),
+        domainId: chosen.id,
+        memo: memo.trim(),
+        categoryId,
+      },
       {
         onSuccess: (mailbox) => {
           onClose();
           void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mailbox.id) } });
         },
         onError: (cause) => {
-          const code = errorCode(cause);
-          setError(
-            code === "address_taken"
-              ? t("mailbox.taken")
-              : code === "invalid_input"
-                ? t("mailbox.invalidLocalPart")
-                : t(fallbackErrorKey(cause)),
-          );
+          const key = CREATE_ERROR_KEYS[errorCode(cause) as keyof typeof CREATE_ERROR_KEYS];
+          setError(key ? t(key) : t(fallbackErrorKey(cause)));
         },
       },
     );
@@ -127,7 +159,7 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
               id={prefixId}
               value={localPart}
               onChange={(event) => setLocalPart(event.target.value)}
-              placeholder="hello"
+              placeholder={t("mailbox.randomPlaceholder")}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -138,7 +170,7 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
               icon={Shuffle}
               label={t("mailbox.randomPrefix")}
               onClick={() => {
-                setLocalPart(randomLocalPart(RANDOM_PREFIX_LENGTH));
+                setLocalPart(randomPrefixOf(config));
                 setError(null);
               }}
               className="absolute top-1/2 right-0.5 -translate-y-1/2"
@@ -162,6 +194,11 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
         </div>
         <p className="text-muted-foreground text-xs">{t("mailbox.domainHint")}</p>
       </div>
+      {fixedCategoryId === undefined ? (
+        <Field label={t("mailbox.category")}>
+          {(id) => <CategorySelect id={id} value={categoryId} onChange={setCategoryId} categories={categoryList} />}
+        </Field>
+      ) : null}
       <div className="grid gap-1.5">
         <label htmlFor={memoId} className="font-medium text-sm">
           {t("mailbox.memoOptional")}
@@ -187,7 +224,7 @@ function NewMailboxForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** 邮箱设置：备注、暂停收信、转发；最下面是删除（要再确认一次，并告诉用户会删掉多少封邮件）。 */
+/** 邮箱设置：备注、所属分类、暂停收信、转发；最下面是删除（要再确认一次，并告诉用户会删掉多少封邮件）。 */
 export function MailboxSettingsDialog({
   mailbox,
   open,
@@ -197,7 +234,7 @@ export function MailboxSettingsDialog({
   mailbox: Mailbox;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 删掉之后去哪；不给就回"全部邮箱"（在这个邮箱自己的页面上删时，这一页已经没了） */
+  /** 删掉之后去哪；不给就回这个邮箱所在的分类（在收件箱里就回收件箱） */
   onDeleted?: () => void;
 }) {
   return (
@@ -223,7 +260,6 @@ export function ForwardFields({
   onTargetChange: (id: number | null) => void;
   keep: boolean;
   onKeepChange: (keep: boolean) => void;
-  /** 点"管理转发目标"去设置页时，先把弹窗关掉 */
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
@@ -288,7 +324,9 @@ function MailboxSettingsForm({
   const update = useUpdateMailbox();
   const remove = useDeleteMailbox();
   const targets = useForwardTargets();
+  const categories = useCategories();
   const [memo, setMemo] = useState(mailbox.memo);
+  const [categoryId, setCategoryId] = useState(mailbox.categoryId ?? INBOX_CATEGORY_ID);
   const [paused, setPaused] = useState(mailbox.paused);
   const [forwardTargetId, setForwardTargetId] = useState(mailbox.forwardTargetId);
   const [forwardKeep, setForwardKeep] = useState(mailbox.forwardKeep);
@@ -335,6 +373,11 @@ function MailboxSettingsForm({
                 onSuccess: () => {
                   onDone();
                   if (onDeleted) onDeleted();
+                  else if (mailbox.categoryId !== null && mailbox.categoryId !== INBOX_CATEGORY_ID)
+                    void navigate({
+                      to: "/admin/category/$categoryId",
+                      params: { categoryId: String(mailbox.categoryId) },
+                    });
                   else void navigate({ to: "/admin" });
                 },
                 onError: fail,
@@ -351,8 +394,18 @@ function MailboxSettingsForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    // 只交改过的项：只改备注时不用连带刷新列表和分类
+    const nextMemo = memo.trim();
+    const patch = {
+      ...(nextMemo !== mailbox.memo ? { memo: nextMemo } : {}),
+      ...(paused !== mailbox.paused ? { paused } : {}),
+      ...(forwardTargetId !== mailbox.forwardTargetId ? { forwardTargetId } : {}),
+      ...(forwardKeep !== mailbox.forwardKeep ? { forwardKeep } : {}),
+      ...(categoryId !== mailbox.categoryId ? { categoryId } : {}),
+    };
+    if (Object.keys(patch).length === 0) return onDone();
     update.mutate(
-      { id: mailbox.id, memo: memo.trim(), paused, forwardTargetId, forwardKeep },
+      { id: mailbox.id, ...patch },
       {
         onSuccess: onDone,
         onError: (cause) =>
@@ -379,6 +432,11 @@ function MailboxSettingsForm({
           className="bg-card"
         />
       </div>
+      <Field label={t("mailbox.category")}>
+        {(id) => (
+          <CategorySelect id={id} value={categoryId} onChange={setCategoryId} categories={categories.data ?? []} />
+        )}
+      </Field>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-sm">{t("mailbox.paused")}</p>
@@ -405,7 +463,7 @@ function MailboxSettingsForm({
             setError(null);
             setDeleting(true);
           }}
-          className="rounded-sm py-2 text-destructive text-sm underline decoration-destructive/30 underline-offset-4 outline-none hover:decoration-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:mr-auto sm:py-0"
+          className={destructiveLinkClass}
         >
           {t("mailbox.deleteMailbox")}
         </button>

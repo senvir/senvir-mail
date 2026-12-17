@@ -1,18 +1,18 @@
-import { inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { formatProblem, normalizeFormat } from "../../shared/address-format";
 import {
-  ANON_PREFIX_LENGTH,
-  ANON_STYLES,
+  ADDRESS_PREFIX_LENGTH,
+  ADDRESS_STYLES,
   API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
   CLEANUP_RULES,
   FILES_LIMIT_GB,
   TRASH_DAYS,
 } from "../../shared/rules";
-import { type AnonConfig, getAnonConfig, saveAnonConfig } from "../anon";
+import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addresses";
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
@@ -22,14 +22,10 @@ import { API_NEW_ADDRESSES_KEY, API_PER_MINUTE_KEY } from "./open";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
 
-/** 一次最多勾这么多个域名。再多也不是这个程序要服务的用法 */
-const ANON_DOMAINS_MAX = 100;
-
-const anonPatch = z.object({
-  domainIds: z.array(z.number().int().positive()).max(ANON_DOMAINS_MAX).optional(),
+const newMailboxPatch = z.object({
   defaultDomainId: z.number().int().positive().nullable().optional(),
-  prefixLength: z.number().int().min(ANON_PREFIX_LENGTH.min).max(ANON_PREFIX_LENGTH.max).optional(),
-  style: z.enum(ANON_STYLES).optional(),
+  prefixLength: z.number().int().min(ADDRESS_PREFIX_LENGTH.min).max(ADDRESS_PREFIX_LENGTH.max).optional(),
+  style: z.enum(ADDRESS_STYLES).optional(),
   wordFormat: z
     .string()
     .transform(normalizeFormat)
@@ -37,10 +33,9 @@ const anonPatch = z.object({
     .optional(),
 });
 
-/** 给页面看的临时邮箱设置 */
-function anonView(config: AnonConfig) {
+/** 给页面看的新建邮箱设置：默认域名和地址样式 */
+function newMailboxView(config: AddressConfig) {
   return {
-    domainIds: config.domainIds,
     defaultDomainId: config.defaultDomainId,
     prefixLength: config.prefixLength,
     style: config.style,
@@ -66,14 +61,14 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
 
 /**
  * 给页面看的全部设置。
- * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理的四条规则各自开没开；
+ * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理留在设置页的两条规则各自开没开；
  * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）；
  * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址
  */
-function settingsView(stored: Map<string, unknown>, anon: AnonConfig) {
+function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
   return {
     blockRemoteImages: (stored.get(BLOCK_REMOTE_IMAGES) as boolean | undefined) ?? true,
-    anon: anonView(anon),
+    newMailbox: newMailboxView(config),
     cleanup: cleanupOf(stored.get(CLEANUP_KEY)),
     trashDays: storedNumber(stored, TRASH_DAYS_KEY, TRASH_DAYS.fallback),
     filesLimitGb: storedNumber(stored, FILES_LIMIT_KEY, FILES_LIMIT_GB.fallback),
@@ -85,16 +80,8 @@ function settingsView(stored: Map<string, unknown>, anon: AnonConfig) {
 }
 
 async function readSettings(db: Db) {
-  const [stored, anon] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAnonConfig(db)]);
-  return settingsView(stored, anon);
-}
-
-/** 只留下现在还在的域名，顺序照传进来的 */
-async function existingDomainIds(db: Db, ids: number[]): Promise<number[]> {
-  if (ids.length === 0) return [];
-  const found = await db.select({ id: domains.id }).from(domains).where(inArray(domains.id, ids));
-  const ok = new Set(found.map((row) => row.id));
-  return ids.filter((id) => ok.has(id));
+  const [stored, config] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAddressConfig(db)]);
+  return settingsView(stored, config);
 }
 
 /** 自动清理的开关：只改传过来的那几条。名字跟着 CLEANUP_RULES 走，加一条规则不用改这里 */
@@ -112,7 +99,7 @@ export const settingsRoutes = new Hono<AppEnv>()
     jsonBody(
       z.object({
         blockRemoteImages: z.boolean().optional(),
-        anon: anonPatch.optional(),
+        newMailbox: newMailboxPatch.optional(),
         cleanup: cleanupPatch.optional(),
         trashDays: z.number().int().min(TRASH_DAYS.min).max(TRASH_DAYS.max).optional(),
         filesLimitGb: z.number().int().min(FILES_LIMIT_GB.min).max(FILES_LIMIT_GB.max).optional(),
@@ -131,38 +118,28 @@ export const settingsRoutes = new Hono<AppEnv>()
     ),
     async (c) => {
       const db = c.var.db;
-      const { blockRemoteImages, anon, cleanup, trashDays, filesLimitGb, api } = c.req.valid("json");
+      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, api } = c.req.valid("json");
 
-      const [stored, currentAnon] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAnonConfig(db)]);
-      let nextAnon = currentAnon;
-      // 删掉的域名、乱填的编号不存进去；没改域名列表时不动它
-      let anonToSave = anon;
-      if (anon) {
-        const domainIds = anon.domainIds ? await existingDomainIds(db, anon.domainIds) : undefined;
-        // 没有默认域名要核对时，不必再查一遍现在还在的域名
-        const needsAllowed = anon.defaultDomainId != null || currentAnon.defaultDomainId != null;
-        const allowed = new Set(
-          needsAllowed ? (domainIds ?? (await existingDomainIds(db, currentAnon.domainIds))) : [],
-        );
-        // 这次明确指定的默认域名必须在勾选里。没指定时，旧的如果已经不在，就清掉，别挡住别的保存
-        if (anon.defaultDomainId != null && !allowed.has(anon.defaultDomainId)) {
-          return c.json({ error: "invalid_input" as const }, 400);
+      const [stored, currentConfig] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAddressConfig(db)]);
+      let configPatch = newMailbox;
+      if (newMailbox) {
+        const domainExists = async (id: number) =>
+          (await db.select({ id: domains.id }).from(domains).where(eq(domains.id, id)).get()) !== undefined;
+        // 明确指定的默认域名必须还在；没指定时，旧的如果指向已经删掉的域名，顺手清掉，别挡住别的保存
+        if (newMailbox.defaultDomainId != null) {
+          if (!(await domainExists(newMailbox.defaultDomainId)))
+            return c.json({ error: "invalid_input" as const }, 400);
+        } else if (
+          newMailbox.defaultDomainId === undefined &&
+          currentConfig.defaultDomainId != null &&
+          !(await domainExists(currentConfig.defaultDomainId))
+        ) {
+          configPatch = { ...newMailbox, defaultDomainId: null };
         }
-        const clearDefault =
-          anon.defaultDomainId === undefined &&
-          currentAnon.defaultDomainId != null &&
-          !allowed.has(currentAnon.defaultDomainId);
-        const nextDefault =
-          anon.defaultDomainId !== undefined ? anon.defaultDomainId : clearDefault ? null : currentAnon.defaultDomainId;
-        nextAnon = { ...currentAnon, ...anon, ...(domainIds ? { domainIds } : {}), defaultDomainId: nextDefault };
-        anonToSave = {
-          ...anon,
-          ...(domainIds ? { domainIds } : {}),
-          ...(clearDefault || anon.defaultDomainId !== undefined ? { defaultDomainId: nextDefault } : {}),
-        };
       }
+      const nextConfig = configPatch ? { ...currentConfig, ...configPatch } : currentConfig;
 
-      // 这几项一次写完；匿名页那组字段各自是一批
+      // 这几项一次写完；新建邮箱那组字段各自是一批
       const entries: [string, unknown][] = [];
       if (blockRemoteImages !== undefined) entries.push([BLOCK_REMOTE_IMAGES, blockRemoteImages]);
       if (cleanup) entries.push([CLEANUP_KEY, { ...cleanupOf(stored.get(CLEANUP_KEY)), ...cleanup }]);
@@ -170,9 +147,9 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (filesLimitGb !== undefined) entries.push([FILES_LIMIT_KEY, filesLimitGb]);
       if (api?.perMinute !== undefined) entries.push([API_PER_MINUTE_KEY, api.perMinute]);
       if (api?.newAddressesPerHour !== undefined) entries.push([API_NEW_ADDRESSES_KEY, api.newAddressesPerHour]);
-      await Promise.all([setSettings(db, entries), anonToSave ? saveAnonConfig(db, anonToSave) : null]);
+      await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);
 
       for (const [key, value] of entries) stored.set(key, value);
-      return c.json(settingsView(stored, nextAnon));
+      return c.json(settingsView(stored, nextConfig));
     },
   );

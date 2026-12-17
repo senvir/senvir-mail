@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminStarredRouteImport } from './routes/admin.starred'
 import { Route as AdminTrashRouteImport } from './routes/admin.trash'
 import { Route as AdminAnonIndexRouteImport } from './routes/admin.anon.index'
 import { Route as AdminAnonAddressIdRouteImport } from './routes/admin.anon.$addressId'
+import { Route as AdminCategoryCategoryIdRouteImport } from './routes/admin.category.$categoryId'
 import { Route as AdminMailboxMailboxIdRouteImport } from './routes/admin.mailbox.$mailboxId'
 import { Route as AdminManageIndexRouteImport } from './routes/admin.manage.index'
 import { Route as AdminManageTabRouteImport } from './routes/admin.manage.$tab'
@@ -40,6 +42,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminStarredRoute = AdminStarredRouteImport.update({
+  id: '/starred',
+  path: '/starred',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminTrashRoute = AdminTrashRouteImport.update({
   id: '/trash',
   path: '/trash',
@@ -53,6 +60,11 @@ const AdminAnonIndexRoute = AdminAnonIndexRouteImport.update({
 const AdminAnonAddressIdRoute = AdminAnonAddressIdRouteImport.update({
   id: '/anon/$addressId',
   path: '/anon/$addressId',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCategoryCategoryIdRoute = AdminCategoryCategoryIdRouteImport.update({
+  id: '/category/$categoryId',
+  path: '/category/$categoryId',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMailboxMailboxIdRoute = AdminMailboxMailboxIdRouteImport.update({
@@ -104,9 +116,11 @@ const AdminUnclaimedAddressIdRoute = AdminUnclaimedAddressIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/anon/$addressId': typeof AdminAnonAddressIdRoute
+  '/admin/category/$categoryId': typeof AdminCategoryCategoryIdRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/manage/$tab': typeof AdminManageTabRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
@@ -120,9 +134,11 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin': typeof AdminIndexRoute
   '/admin/anon/$addressId': typeof AdminAnonAddressIdRoute
+  '/admin/category/$categoryId': typeof AdminCategoryCategoryIdRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/manage/$tab': typeof AdminManageTabRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
@@ -138,9 +154,11 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/anon/$addressId': typeof AdminAnonAddressIdRoute
+  '/admin/category/$categoryId': typeof AdminCategoryCategoryIdRoute
   '/admin/mailbox/$mailboxId': typeof AdminMailboxMailboxIdRoute
   '/admin/manage/$tab': typeof AdminManageTabRoute
   '/admin/pool/$addressId': typeof AdminPoolAddressIdRoute
@@ -157,9 +175,11 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/admin/starred'
     | '/admin/trash'
     | '/admin/'
     | '/admin/anon/$addressId'
+    | '/admin/category/$categoryId'
     | '/admin/mailbox/$mailboxId'
     | '/admin/manage/$tab'
     | '/admin/pool/$addressId'
@@ -173,9 +193,11 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin/starred'
     | '/admin/trash'
     | '/admin'
     | '/admin/anon/$addressId'
+    | '/admin/category/$categoryId'
     | '/admin/mailbox/$mailboxId'
     | '/admin/manage/$tab'
     | '/admin/pool/$addressId'
@@ -190,9 +212,11 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
+    | '/admin/starred'
     | '/admin/trash'
     | '/admin/'
     | '/admin/anon/$addressId'
+    | '/admin/category/$categoryId'
     | '/admin/mailbox/$mailboxId'
     | '/admin/manage/$tab'
     | '/admin/pool/$addressId'
@@ -233,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/starred': {
+      id: '/admin/starred'
+      path: '/starred'
+      fullPath: '/admin/starred'
+      preLoaderRoute: typeof AdminStarredRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/trash': {
       id: '/admin/trash'
       path: '/trash'
@@ -252,6 +283,13 @@ declare module '@tanstack/react-router' {
       path: '/anon/$addressId'
       fullPath: '/admin/anon/$addressId'
       preLoaderRoute: typeof AdminAnonAddressIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/category/$categoryId': {
+      id: '/admin/category/$categoryId'
+      path: '/category/$categoryId'
+      fullPath: '/admin/category/$categoryId'
+      preLoaderRoute: typeof AdminCategoryCategoryIdRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/mailbox/$mailboxId': {
@@ -321,9 +359,11 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminStarredRoute: typeof AdminStarredRoute
   AdminTrashRoute: typeof AdminTrashRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminAnonAddressIdRoute: typeof AdminAnonAddressIdRoute
+  AdminCategoryCategoryIdRoute: typeof AdminCategoryCategoryIdRoute
   AdminMailboxMailboxIdRoute: typeof AdminMailboxMailboxIdRoute
   AdminManageTabRoute: typeof AdminManageTabRoute
   AdminPoolAddressIdRoute: typeof AdminPoolAddressIdRoute
@@ -337,9 +377,11 @@ interface AdminRouteChildren {
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminStarredRoute: AdminStarredRoute,
   AdminTrashRoute: AdminTrashRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminAnonAddressIdRoute: AdminAnonAddressIdRoute,
+  AdminCategoryCategoryIdRoute: AdminCategoryCategoryIdRoute,
   AdminMailboxMailboxIdRoute: AdminMailboxMailboxIdRoute,
   AdminManageTabRoute: AdminManageTabRoute,
   AdminPoolAddressIdRoute: AdminPoolAddressIdRoute,

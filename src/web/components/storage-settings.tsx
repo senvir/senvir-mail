@@ -9,12 +9,26 @@ import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { fallbackErrorKey } from "@/lib/api";
+import { categoryLabel } from "@/lib/categories";
 import { R2_URL } from "@/lib/cloudflare";
 import { formatSize } from "@/lib/format";
-import { type StorageInfo, useRunCleanup, useServerSettings, useStorage, useUpdateSettings } from "@/lib/queries";
+import { readNumber } from "@/lib/number";
+import {
+  type Category,
+  type StorageInfo,
+  useCategories,
+  useRunCleanup,
+  useServerSettings,
+  useStorage,
+  useUpdateCategory,
+  useUpdateSettings,
+} from "@/lib/queries";
+import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 import {
+  CATEGORY_RETENTION,
   CLEANUP_DAYS,
   CLEANUP_RULES,
   type CleanupRule,
@@ -64,17 +78,19 @@ export function StorageSettings() {
         <CleanupSettings />
         {storage.data?.devTools ? <RunCleanupNow /> : null}
       </SettingsBlock>
+      <SettingsBlock id="retention" title={t("storage.retention")} hint={t("storage.retentionHint")}>
+        <RetentionSettings />
+      </SettingsBlock>
     </>
   );
 }
 
 function StorageUsage({ info }: { info: StorageInfo }) {
   const { t } = useTranslation();
-  const settings = useServerSettings();
-  const updateSettings = useUpdateSettings();
-  const cleanup = settings.data?.cleanup;
+  const categories = useCategories().data ?? [];
   const { db } = info;
   const dbPercent = db.percent;
+  const unbounded = categories.some((category) => category.retentionDays === null);
 
   return (
     <>
@@ -94,14 +110,9 @@ function StorageUsage({ info }: { info: StorageInfo }) {
             {db.level === "full" ? t("storage.bannerFull") : t("storage.bannerWarn", { percent: dbPercent })}
           </p>
           <div className="mt-3 flex flex-wrap gap-2 pl-6">
-            {cleanup && !cleanup.longRead ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={updateSettings.isPending}
-                onClick={() => updateSettings.mutate({ cleanup: { longRead: true } })}
-              >
-                {t("storage.enableLongRead")}
+            {unbounded ? (
+              <Button asChild size="sm">
+                <Link {...settingsLink("retention")}>{t("storage.setRetention")}</Link>
               </Button>
             ) : null}
             <Button asChild variant="outline" size="sm">
@@ -198,12 +209,8 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
         <tbody className={settingsTable.body}>
           {rows.length === 0 ? <EmptyRow columns={4}>{t("storage.topEmpty")}</EmptyRow> : null}
           {rows.map((row) => {
-            const name =
-              row.kind === "long"
-                ? (row.address ?? "")
-                : row.kind === "anon"
-                  ? t("storage.allAnon")
-                  : t("storage.allUnclaimed");
+            const isMailbox = row.kind === "mailbox";
+            const name = isMailbox ? (row.address ?? "") : t("storage.allUnclaimed");
             const label = t("storage.viewOf", { name });
             return (
               <tr key={`${row.kind}-${row.id ?? "all"}`} className={settingsTable.row}>
@@ -213,7 +220,7 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   className={cn(
                     settingsTable.td,
                     "@max-lg:basis-full truncate",
-                    row.kind === "long" ? "meta-text text-[13px] @lg:w-full @lg:max-w-0" : "@lg:w-full @lg:max-w-0",
+                    isMailbox ? "meta-text text-[13px] @lg:w-full @lg:max-w-0" : "@lg:w-full @lg:max-w-0",
                   )}
                 >
                   {name}
@@ -231,7 +238,7 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   {formatSize(row.bytes)}
                 </td>
                 <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
-                  {row.kind === "long" && row.id !== null ? (
+                  {isMailbox && row.id !== null ? (
                     <Link
                       to="/admin/mailbox/$mailboxId"
                       params={{ mailboxId: String(row.id) }}
@@ -243,7 +250,7 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   ) : (
                     <Link
                       to="/admin/manage/$tab"
-                      params={{ tab: row.kind === "anon" ? "anon" : "unclaimed" }}
+                      params={{ tab: "unclaimed" }}
                       aria-label={label}
                       className={linkClass}
                     >
@@ -260,18 +267,17 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
   );
 }
 
-/** 四条规则各用哪句文案。按 Record 写，加一条规则漏了这里会编译报错 */
+/** 自动清理留在设置页的两条规则各用哪句文案。按 Record 写，加一条规则漏了这里会编译报错 */
 const RULE_ROWS = {
   trash: { label: "settings.cleanupTrash", hint: null },
-  anon: { label: "settings.cleanupAnon", hint: "settings.cleanupAnonHint" },
   unclaimed: { label: "settings.cleanupUnclaimed", hint: "settings.cleanupUnclaimedHint" },
-  longRead: { label: "settings.cleanupLongRead", hint: "settings.cleanupLongReadHint" },
 } as const satisfies Record<CleanupRule, { label: string; hint: string | null }>;
 
 /**
- * 自动清理：一个总开关带四个子开关，子开关平时收着，点名字前面的箭头展开。
- * 总开关不单独存：只要有一项开着它就显示"开"；打开它 = 四项全开，关掉它 = 四项全关。单独拨一项不影响其他三项。
- * 回收站那一项的天数可以改，另外三项的天数是定死的。拨开关只是暂存，点右上角"保存"才生效。
+ * 自动清理：一个总开关带两个子开关，子开关平时收着，点名字前面的箭头展开。
+ * 总开关不单独存：只要有一项开着它就显示"开"；打开它 = 两项全开，关掉它 = 两项全关。单独拨一项不影响另一项。
+ * 回收站那一项的天数可以改，未认领的天数是定死的。拨开关只是暂存，点右上角"保存"才生效。
+ * 各分类的保留天数在下面单独一块，不跟着这里的开关走。
  */
 function CleanupSettings() {
   const { t } = useTranslation();
@@ -304,7 +310,7 @@ function CleanupSettings() {
         hint={t("settings.cleanupMainHint")}
         checked={anyOn}
         disabled={!cleanup}
-        onCheckedChange={(on) => setDraft({ trash: on, anon: on, unclaimed: on, longRead: on })}
+        onCheckedChange={(on) => setDraft({ trash: on, unclaimed: on })}
       >
         {CLEANUP_RULES.map((rule) => (
           <div key={rule} className="grid gap-3">
@@ -335,6 +341,87 @@ function CleanupSettings() {
       </SwitchGroup>
       <ErrorText>{error}</ErrorText>
     </div>
+  );
+}
+
+/** 各分类的信保留多少天：空的表示不删。改了由设置页右上角的"保存"一起存 */
+function RetentionSettings() {
+  const { t } = useTranslation();
+  const categories = useCategories().data ?? [];
+  const update = useUpdateCategory();
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const pending: { id: number; retentionDays: number | null }[] = [];
+  let invalid: Category | undefined;
+  for (const category of categories) {
+    const draft = drafts[category.id];
+    if (draft === undefined) continue;
+    const trimmed = draft.trim();
+    if (trimmed === "") {
+      if (category.retentionDays !== null) pending.push({ id: category.id, retentionDays: null });
+      continue;
+    }
+    const days = readNumber(trimmed, CATEGORY_RETENTION);
+    if (days === null) invalid = category;
+    else if (days !== category.retentionDays) pending.push({ id: category.id, retentionDays: days });
+  }
+  const dirty = invalid !== undefined || pending.length > 0;
+  const saveAll = useSettingsSave(dirty, async () => {
+    if (invalid) {
+      setError(t("settings.numberRange", { label: categoryLabel(invalid, t("nav.inbox")), ...CATEGORY_RETENTION }));
+      return false;
+    }
+    try {
+      await Promise.all(pending.map(({ id, retentionDays }) => update.mutateAsync({ id, retentionDays })));
+    } catch (cause) {
+      setError(t(fallbackErrorKey(cause)));
+      return false;
+    }
+    setError(null);
+    setDrafts({});
+    return true;
+  });
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void saveAll?.();
+      }}
+      noValidate
+      className="grid gap-4"
+    >
+      {categories.map((category) => {
+        const name = categoryLabel(category, t("nav.inbox"));
+        const text = drafts[category.id] ?? (category.retentionDays === null ? "" : String(category.retentionDays));
+        return (
+          <div key={category.id} className="flex items-center justify-between gap-3 sm:max-w-sm">
+            <label htmlFor={`retention-${category.id}`} className="min-w-0 truncate text-sm">
+              {name}
+            </label>
+            <div className="flex shrink-0 items-center gap-2">
+              <Input
+                id={`retention-${category.id}`}
+                type="number"
+                inputMode="numeric"
+                min={CATEGORY_RETENTION.min}
+                max={CATEGORY_RETENTION.max}
+                value={text}
+                placeholder={t("category.neverDelete")}
+                onChange={(event) => {
+                  setDrafts((current) => ({ ...current, [category.id]: event.target.value }));
+                  setError(null);
+                }}
+                className="meta-text w-24 bg-card"
+              />
+              <span className="text-foreground-2 text-sm">{t("category.daysUnit")}</span>
+            </div>
+          </div>
+        );
+      })}
+      <ErrorText>{error}</ErrorText>
+    </form>
   );
 }
 

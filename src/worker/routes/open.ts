@@ -7,15 +7,18 @@ import {
   API_KEY_PREFIX,
   API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
+  CATEGORY_NAME_MAX,
   DOMAIN_NAME,
+  INBOX_CATEGORY_ID,
   LATEST_MINUTES,
   LOCAL_PART,
   MEMO_MAX,
 } from "../../shared/rules";
-import { anonDomains, defaultDomain, getAnonConfig, insertAnonAddress, prefixProblem } from "../anon";
+import { defaultDomain, getAddressConfig, insertMailbox, prefixProblem } from "../addresses";
+import { findCategory } from "../categories";
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting } from "../db";
-import { addresses, apiKeyAddresses, apiKeys, messages } from "../db/schema";
+import { addresses, apiKeyAddresses, apiKeys, domains, messages } from "../db/schema";
 import { idParam, queryParams } from "./common";
 import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
@@ -145,11 +148,13 @@ const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
 
 const notFound = { error: "not_found" as const };
 
-/** 新建地址的请求体，三项都可以不给 */
+/** 新建地址的请求体，都可以不给 */
 const newAddressBody = z.object({
   prefix: z.string().trim().toLowerCase().regex(LOCAL_PART).optional(),
   memo: z.string().trim().max(MEMO_MAX).optional(),
   domain: z.string().trim().toLowerCase().regex(DOMAIN_NAME).optional(),
+  /** 放进哪个分类：分类名或分类编号；不给就放收件箱 */
+  category: z.union([z.number().int().positive(), z.string().trim().min(1).max(CATEGORY_NAME_MAX)]).optional(),
 });
 
 /**
@@ -282,8 +287,8 @@ export const openRoutes = new Hono<OpenEnv>()
   })
 
   /**
-   * 新建一个临时地址（只有"读加新建"的密钥能用）。样式、默认域名、能用哪些域名都跟临时邮箱的设置走。
-   * 每把密钥每小时能新建几个，另有上限。
+   * 在某个分类里新建一个邮箱（只有"读加新建"的密钥能用）。请求里可以带分类（名字或编号），不带就放收件箱；
+   * 样式、默认域名跟「新建邮箱」的设置走。每把密钥每小时能新建几个，另有上限。
    */
   .post("/addresses", async (c) => {
     const key = c.var.apiKey;
@@ -292,11 +297,16 @@ export const openRoutes = new Hono<OpenEnv>()
     const input = parsed.data;
 
     const db = c.var.db;
-    const [config, limit] = await Promise.all([
-      getAnonConfig(db),
+    // 指定的分类（名字或编号）；没指定就放收件箱。分类、默认设置、域名列表、限流额度互相不依赖，一起查
+    const [config, limit, list, found] = await Promise.all([
+      getAddressConfig(db),
       getSetting(db, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
+      db.select({ id: domains.id, name: domains.name }).from(domains).orderBy(domains.name),
+      input.category === undefined ? undefined : findCategory(db, input.category),
     ]);
-    const list = await anonDomains(db, config.domainIds);
+    if (input.category !== undefined && !found) return c.json({ error: "category_not_found" as const }, 404);
+    const categoryId = found?.id ?? INBOX_CATEGORY_ID;
+
     const domain = input.domain === undefined ? defaultDomain(list, config) : list.find((d) => d.name === input.domain);
     if (!domain) return c.json({ error: "domain_not_found" as const }, 404);
 
@@ -318,7 +328,8 @@ export const openRoutes = new Hono<OpenEnv>()
       return c.json({ error: "new_address_limit" as const, retryAfter: wait }, 429);
     }
 
-    const row = await insertAnonAddress(db, config, domain, input.prefix, {
+    const row = await insertMailbox(db, config, domain, input.prefix, {
+      categoryId,
       memo: input.memo ?? "",
       createdByKey: key.id,
     });
