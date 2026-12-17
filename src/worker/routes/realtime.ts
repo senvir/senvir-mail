@@ -1,16 +1,12 @@
 import { Hono } from "hono";
 
-import { WS_KEY_PREFIX, WS_PROTOCOL } from "../../shared/realtime";
-import { hashKeys, parseKeys } from "../anon";
-import { throttleKey } from "../auth";
-import { ADMIN_TAG, anonTag, hub, ipTag, TAGS_HEADER } from "../realtime";
-import { anonAccess } from "./anon";
-import type { AppEnv } from "./common";
+import { WS_PROTOCOL } from "../../shared/realtime";
+import { ADMIN_TAG, hub, TAGS_HEADER } from "../realtime";
+import { type AppEnv, currentSession } from "./common";
 
 /**
- * 页面连实时推送的入口。这里只核对"你是谁、能听什么"，核对完把连接交给常驻服务（Durable Object）挂着。
- * - 后台页面：凭登录 cookie，听所有地址的新邮件；
- * - 匿名页的访客：要输过口令，再凭设备钥匙，只听自己名下地址的新邮件。
+ * 页面连实时推送的入口。这里只核对"登录了没有"，核对完把连接交给常驻服务（Durable Object）挂着。
+ * 登录后的页面听所有地址的新邮件。
  */
 export const realtimeRoutes = new Hono<AppEnv>().get("/", async (c) => {
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
@@ -23,28 +19,10 @@ export const realtimeRoutes = new Hono<AppEnv>().get("/", async (c) => {
   }
   const offered = (c.req.header("sec-websocket-protocol") ?? "").split(",").map((part) => part.trim());
   if (!offered.includes(WS_PROTOCOL)) return c.json({ error: "invalid_input" as const }, 400);
+  if (!(await currentSession(c, c.var.db))) return c.json({ error: "unauthorized" as const }, 401);
 
-  const { access } = await anonAccess(c, c.var.db);
-  let tags: string[];
-  if (access === "admin") {
-    tags = [ADMIN_TAG];
-  } else if (access === "visitor") {
-    // 钥匙是借"子协议"这个头带上来的，每把前面有个前缀
-    const keys = parseKeys(
-      offered
-        .filter((part) => part.startsWith(WS_KEY_PREFIX))
-        .map((part) => part.slice(WS_KEY_PREFIX.length))
-        .join("."),
-    );
-    if (keys.length === 0) return c.json({ error: "invalid_input" as const }, 400);
-    // 多带一个按来源 IP 的标签：常驻服务靠它限制同一个来源能开几条连接
-    tags = [...(await hashKeys(keys)).map(anonTag), ipTag(throttleKey(c.req.header("cf-connecting-ip")))];
-  } else {
-    return c.json({ error: "unauthorized" as const }, 401);
-  }
-
-  // 重新拼一个请求交过去：只带"升级成 WebSocket"和核对出来的频道，cookie、钥匙都不往后传
+  // 重新拼一个请求交过去：只带"升级成 WebSocket"和频道，cookie 不往后传
   return hub(c.env).fetch("https://hub/connect", {
-    headers: { Upgrade: "websocket", [TAGS_HEADER]: tags.join(",") },
+    headers: { Upgrade: "websocket", [TAGS_HEADER]: ADMIN_TAG },
   });
 });

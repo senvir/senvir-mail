@@ -44,10 +44,7 @@ export const RESERVED_LOCAL_PARTS: ReadonlySet<string> = new Set([
 /** 匿名页随机前缀的长度：可设范围和默认值 */
 export const ANON_PREFIX_LENGTH = { min: 6, max: 20, fallback: 8 } as const;
 
-/** 匿名页每个 IP 每小时最多生成几个地址：可设范围和默认值 */
-export const ANON_HOURLY_LIMIT = { min: 1, max: 1000, fallback: 10 } as const;
-
-/** 匿名页生成地址的样式：random 是随机字符，words 是易记单词（按下面的格式拼） */
+/** 临时邮箱生成地址的样式：random 是随机字符，words 是易记单词（按下面的格式拼） */
 export const ANON_STYLES = ["random", "words"] as const;
 export type AnonStyle = (typeof ANON_STYLES)[number];
 
@@ -69,24 +66,8 @@ export const WORD_FORMAT_MAX = 100;
 /** 一种格式能拼出的地址少于这么多种，设置页就提醒"容易重名"（只提醒，不拦着保存） */
 export const WORD_COMBINATIONS_WARN = 10_000;
 
-/** 匿名页访问口令最长多少字 */
-export const PASSPHRASE_MAX = 100;
-
-/** 设备钥匙：浏览器自己生成的一串随机字符（22 个以上的字母、数字、短横线、下划线） */
-export const ANON_KEY = /^[A-Za-z0-9_-]{22,64}$/;
-
-/** 一台设备最多带几把钥匙（自己的一把，加上从找回链接带进来的） */
-export const ANON_KEYS_MAX = 8;
-
-/** 从一串候选里挑出格式对的设备钥匙，去重，最多留 ANON_KEYS_MAX 把（排在前面的优先） */
-export const cleanAnonKeys = (list: readonly unknown[]): string[] =>
-  [...new Set(list.filter((key): key is string => typeof key === "string" && ANON_KEY.test(key)))].slice(
-    0,
-    ANON_KEYS_MAX,
-  );
-
 /** 首次引导一共几步 */
-export const SETUP_STEPS = 8;
+export const SETUP_STEPS = 7;
 
 /** 定时任务多久向上游问一次有没有新版本。距上次问成功不到这么久就不问；问失败了不算，下一轮（每小时）接着问 */
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;

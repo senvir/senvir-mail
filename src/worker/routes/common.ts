@@ -76,7 +76,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
  *   if (!对上了) return attempt.failed("wrong_password");   // 说还能试几次；这要是最后一次，直接说要等多久
  *   await attempt.passed();                                 // 对上了：输错的次数清零
  *
- * 登录、再次确认密码、解开密钥、重置都共用同一份计数。scope 给了就单独计数（匿名页的口令用它，和登录互不影响）。
+ * 登录、再次确认密码、解开密钥、重置都共用同一份计数。scope 给了就单独计数。
  */
 export async function takeAttempt(c: Context, db: Db, scope = "") {
   const key = scope + throttleKey(c.req.header("cf-connecting-ip"));
@@ -84,7 +84,7 @@ export async function takeAttempt(c: Context, db: Db, scope = "") {
   const remaining = attempt.allowed ? attempt.remaining : 0;
   return {
     locked: attempt.allowed ? null : c.json({ error: "locked" as const, retryAfter: attempt.retryAfter }, 429),
-    failed: (error: "wrong_password" | "wrong_code" | "wrong_reset_code" | "wrong_passphrase") =>
+    failed: (error: "wrong_password" | "wrong_code" | "wrong_reset_code") =>
       remaining === 0
         ? c.json({ error: "locked" as const, retryAfter: LOGIN_WINDOW_MS / 1000 }, 429)
         : c.json({ error, remaining }, 401),

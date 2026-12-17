@@ -62,13 +62,9 @@ If you prefer not to provide a token, click “Set up by hand, without a token�
 
 ### 3. Pick domains
 
-Select the domains that will receive mail and choose a purpose for each:
+Select the domains that will receive mail. Any added domain can have long-term mailboxes. Which domains can be used for temporary addresses is chosen under “Settings → Temp mail”.
 
-- **Long-term**: mailboxes you create in the admin console; mail is retained
-- **Anonymous**: temporary addresses generated in one click on the anonymous page, for website sign-ups and verification codes
-- **Both**
-
-You can change a domain's purpose or add domains later under “Settings → Domains & forwarding”.
+You can add domains later under “Settings → Domains & forwarding”.
 
 ### 4. Set up receiving
 
@@ -90,25 +86,19 @@ If you did not provide a token, or automatic configuration failed, complete thes
 
 When you are finished, return to the setup page and click “I'm done, check again”.
 
-### 5. Anonymous page
-
-The anonymous page is the site's home page. Once you set a passphrase, you can share the URL and the passphrase with others so they can generate temporary addresses there.
-
-To keep the page private, click “Skip”; it is then available only to you while signed in to the admin console. You can change the passphrase at any time under “Settings → Anonymous page”.
-
-### 6. Test email
+### 5. Test email
 
 From any mailbox you use, send an email to the address shown on the page (`setup-check@<your-domain>`). The page usually shows “Received” within a few seconds to a minute, confirming that receiving is configured.
 
-![Setup wizard, step 6: test email received](../images/guide-6-test.en.webp)
+![Setup wizard: test email received](../images/guide-6-test.en.webp)
 
 If nothing arrives after several minutes, see [FAQ: Why am I not receiving mail?](faq.en.md#why-am-i-not-receiving-mail)
 
-### 7. Attachments
+### 6. Attachments
 
 If attachment storage was connected during deployment, this step shows “Attachment storage is already connected. Nothing to do here.” Otherwise, mail receiving is unaffected, and you can enable it later by following the steps in the [FAQ](faq.en.md#do-i-need-attachment-storage-r2).
 
-### 8. Updates
+### 7. Updates
 
 Choose how to upgrade when a new version comes out. You can leave this unset and go straight to the admin console; you can set it up at any time under “Settings → General → Updates”:
 
@@ -139,5 +129,3 @@ After switching:
 
 - The app's address and the mail domain can use the same domain without conflict. For example, serve the app at `mail.example.com` while receiving mail at `you@example.com`.
 - The original `workers.dev` address remains available and serves the same app and data. To disable it, add `"workers_dev": false` to `wrangler.jsonc` in your repository and push; if you disable it only in the dashboard, the next deployment turns it back on.
-- If human verification (Turnstile) is enabled on the anonymous page, add the new address to the widget's “Hostname” list in the Turnstile settings; otherwise, generating an address on the new site fails verification.
-- Update any anonymous page URLs you have already shared.

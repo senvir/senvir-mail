@@ -34,9 +34,7 @@ export function UnclaimedTab() {
   const total = list.data?.total;
   const picks = usePicked(groups);
   // 有没有哪个域名开着"收进未认领"：都没开的话，这里永远不会有邮件，空状态要说清楚去哪儿开
-  const collecting = (domains.data ?? []).some(
-    (domain) => domain.purpose !== "anon" && domain.unknownPolicy === "unclaimed",
-  );
+  const collecting = (domains.data ?? []).some((domain) => domain.unknownPolicy === "unclaimed");
 
   const [target, setTarget] = useState<UnclaimedTarget | null>(null);
   const [claimOpen, setClaimOpen] = useState(false);

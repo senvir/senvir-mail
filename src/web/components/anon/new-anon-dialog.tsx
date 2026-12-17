@@ -17,9 +17,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { type AnonState, useAnonState } from "@/lib/anon";
+import { type AnonState, pickedAnonDomain, useAnonState } from "@/lib/anon";
 import { fallbackErrorKey } from "@/lib/api";
-import { keys, useDomains, useUpdateDomain } from "@/lib/queries";
+import { keys, useDomains, useUpdateSettings } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
 
 type Props = {
@@ -46,50 +46,43 @@ export function NewAnonDialog(props: Props) {
 function NewAnonReady({ state, open, onOpenChange }: Props & { state: AnonState }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { generate, dialog } = useGenerate(state);
-  // 新地址用哪个域名：没挑过就用设置里的默认域名，和匿名页一样
+  const { generate } = useGenerate();
+  // 新地址用哪个域名：没挑过就用设置里的默认域名，和临时邮箱页一样
   const [domainId, setDomainId] = useState<number | null>(null);
-  const domain =
-    state.domains.find((item) => item.id === domainId) ??
-    state.domains.find((item) => item.id === state.defaultDomainId) ??
-    state.domains[0];
+  const domain = pickedAnonDomain(state.domains, domainId, state.defaultDomainId);
 
   if (!domain) return <EnableDomain open={open} onOpenChange={onOpenChange} />;
 
   return (
-    <>
-      <CustomPrefixDialog
-        optional
-        open={open}
-        onOpenChange={onOpenChange}
-        domains={state.domains}
-        domainId={domain.id}
-        onDomainChange={setDomainId}
-        onGenerate={async (localPart) => {
-          const result = await generate({ domainId: domain.id, localPart });
-          if (result.status === "done") {
-            void qc.invalidateQueries({ queryKey: keys.pool });
-            void qc.invalidateQueries({ queryKey: keys.counts });
-            void navigate({ to: "/admin/anon/$addressId", params: { addressId: String(result.address.id) } });
-          }
-          return result;
-        }}
-      />
-      {dialog}
-    </>
+    <CustomPrefixDialog
+      optional
+      open={open}
+      onOpenChange={onOpenChange}
+      domains={state.domains}
+      domainId={domain.id}
+      onDomainChange={setDomainId}
+      onGenerate={async (localPart) => {
+        const result = await generate({ domainId: domain.id, localPart });
+        if (result.status === "done") {
+          void qc.invalidateQueries({ queryKey: keys.pool });
+          void qc.invalidateQueries({ queryKey: keys.counts });
+          void navigate({ to: "/admin/anon/$addressId", params: { addressId: String(result.address.id) } });
+        }
+        return result;
+      }}
+    />
   );
 }
 
 /**
- * 还没有能生成匿名地址的域名：有只用于长期的域名，就问一句要不要把它改成"两者都用"，改完弹窗直接变成生成表单；
+ * 还没有勾选能建临时地址的域名：有域名就问一句要不要把其中一个用于临时邮箱，点一下就加进去，弹窗接着变成生成表单；
  * 一个域名都没有，才让人去设置里添加。
  */
 function EnableDomain({ open, onOpenChange }: Props) {
   const { t } = useTranslation();
   const domains = useDomains();
-  const update = useUpdateDomain();
-  // 留着已经是"两者都用"的：刚改完时域名列表可能先回来、匿名设置还没刷新，不能一下子落到"一个域名都没有"
-  const candidates = (domains.data ?? []).filter((item) => item.purpose === "long" || item.purpose === "both");
+  const update = useUpdateSettings();
+  const candidates = domains.data ?? [];
   const [pickedId, setPickedId] = useState<number | null>(null);
   const picked = candidates.find((item) => item.id === pickedId) ?? candidates[0];
   const toSettings = (label: string, variant: "default" | "outline") => (
@@ -110,7 +103,7 @@ function EnableDomain({ open, onOpenChange }: Props) {
         )
       ) : picked ? (
         <>
-          <DialogDescription>{t("anon.enableDomainBody")}</DialogDescription>
+          <DialogDescription>{t("anon.enableDomainBody", { domain: picked.name })}</DialogDescription>
           {candidates.length > 1 ? (
             <Select value={String(picked.id)} onValueChange={(next) => setPickedId(Number(next))}>
               <SelectTrigger aria-label={t("anon.domainLabel")} className="meta-text w-full">
@@ -124,16 +117,14 @@ function EnableDomain({ open, onOpenChange }: Props) {
                 ))}
               </SelectContent>
             </Select>
-          ) : (
-            <p className="meta-text text-sm">{picked.name}</p>
-          )}
+          ) : null}
           <ErrorText>{update.error ? t(fallbackErrorKey(update.error)) : null}</ErrorText>
           <DialogFooter>
             {toSettings(t("unclaimed.goSettings"), "outline")}
             <Button
               type="button"
               disabled={update.isPending}
-              onClick={() => update.mutate({ id: picked.id, purpose: "both" })}
+              onClick={() => update.mutate({ anon: { domainIds: [picked.id] } })}
             >
               {t("anon.enableDomain")}
             </Button>

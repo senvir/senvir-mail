@@ -20,7 +20,7 @@ First, check whether the sending mailbox received a bounce message; it states th
 
 **If there is a bounce**, the common causes are:
 
-- **The address has not been created**: mail to an address you have not created is bounced by default. Create the mailbox in the admin console, or under “Settings → Domains & forwarding”, change the domain's “Unknown addresses” setting to “Keep as unclaimed”. On domains used only for anonymous mail, addresses that were never generated are always bounced.
+- **The address has not been created**: mail to an address you have not created is bounced by default. Create the mailbox in the admin console, or under “Settings → Domains & forwarding”, change the domain's “Unknown addresses” setting to “Keep as unclaimed”. Every domain follows this setting.
 - **The mailbox is paused**: turn off “Pause receiving” in the mailbox settings.
 - **The message is too large**: Cloudflare Email Routing accepts messages of up to 25 MB; larger messages are bounced.
 - **The database is full**: once the database is full, new mail is rejected and the admin console shows a prominent warning. Under “Settings → Storage & cleanup”, check which mailboxes use the most space, then delete some mail or turn on automatic cleanup.

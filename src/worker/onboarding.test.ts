@@ -58,18 +58,16 @@ afterEach(() => {
 describe("引导进度", () => {
   it("全新部署从第 1 步开始，设完密码到第 2 步；进度记在服务端，走完后不再出现", async () => {
     const c = client();
-    const anonFresh = async () => (await (await c.get("/anon/state")).json<{ fresh: boolean }>()).fresh;
+    // 首页靠这个知道"还没人设过密码"，直接带去引导页；临时邮箱接口本身要登录
     expect(await stateOf(c)).toEqual({ hasPassword: false, authed: false, totp: false, onboarding: 1, reset: false });
-    // 首页（匿名页）靠这个知道"还没人设过密码"，直接带去引导页
-    expect(await anonFresh()).toBe(true);
+    expect((await c.get("/anon/state")).status).toBe(401);
     // 引导第 1 步要在设密码之前就显示两步验证的二维码，所以这一个接口不用登录
     expect((await c.send("POST", "/auth/totp/start")).status).toBe(200);
     expect((await c.send("POST", "/auth/setup", { password: PASSWORD })).status).toBe(200);
     expect(await stateOf(c)).toEqual({ hasPassword: true, authed: true, totp: false, onboarding: 2, reset: false });
-    expect(await anonFresh()).toBe(false);
 
     expect((await c.send("PATCH", "/setup", { step: 1 })).status).toBe(400);
-    expect((await c.send("PATCH", "/setup", { step: 9 })).status).toBe(400);
+    expect((await c.send("PATCH", "/setup", { step: 8 })).status).toBe(400);
     expect((await c.send("PATCH", "/setup", { step: 4 })).status).toBe(200);
     expect(await stateOf(c)).toMatchObject({ onboarding: 4 });
     // 没登录的人只知道"要登录"，看不到引导走到哪了
@@ -90,7 +88,7 @@ describe("引导进度", () => {
 
   it("测试邮件：引导期间发到 setup-check@域名 的信只记一笔、不入库；引导走完后和别的陌生地址一样拒收", async () => {
     const c = await adminClient();
-    await c.send("POST", "/domains", { name: "example.com", purpose: "long" });
+    await c.send("POST", "/domains", { name: "example.com" });
     expect(await (await c.get("/setup")).json()).toMatchObject({ step: 2, done: false, testMail: null });
 
     // 没添加的域名不算
@@ -355,8 +353,7 @@ describe("Cloudflare 密钥", () => {
 });
 
 describe("自动配置收信", () => {
-  const configure = (c: Client, body: object = { purpose: "both" }) =>
-    c.send("POST", `/cloudflare/zones/${CF_ZONE}/configure`, body);
+  const configure = (c: Client, body: object = {}) => c.send("POST", `/cloudflare/zones/${CF_ZONE}/configure`, body);
   const domainNames = async (c: Client) =>
     (await (await c.get("/domains")).json<{ domains: { name: string }[] }>()).domains.map((domain) => domain.name);
 
@@ -370,7 +367,7 @@ describe("自动配置收信", () => {
   it("开通邮件路由、把任意前缀都收指到本程序、登记域名；已经配好的不重复做", async () => {
     const res = await configure(c);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ domain: { name: "example.com", purpose: "both" } });
+    expect(await res.json()).toMatchObject({ domain: { name: "example.com", unknownPolicy: "reject" } });
     expect(cf.routing[CF_ZONE]).toEqual({ enabled: true, status: "ready" });
     expect(cf.catchAll[CF_ZONE]).toMatchObject({
       enabled: true,
@@ -382,10 +379,10 @@ describe("自动配置收信", () => {
     expect(zones.zones[0]?.added).toBe(true);
 
     cf.calls.length = 0;
-    expect((await configure(c, { purpose: "long" })).status).toBe(200);
+    expect((await configure(c)).status).toBe(200);
     expect(cf.calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
-    const { domains } = await (await c.get("/domains")).json<{ domains: { purpose: string }[] }>();
-    expect(domains).toMatchObject([{ purpose: "long" }]);
+    const { domains } = await (await c.get("/domains")).json<{ domains: { name: string }[] }>();
+    expect(domains).toMatchObject([{ name: "example.com" }]);
   });
 
   it("域名原来的任意前缀都收指着别处：先不动，确认后才改", async () => {
@@ -400,7 +397,7 @@ describe("自动配置收信", () => {
     expect(cf.catchAll[CF_ZONE]?.actions[0]?.type).toBe("forward");
     expect(await domainNames(c)).toEqual([]);
 
-    expect((await configure(c, { purpose: "both", overwrite: true })).status).toBe(200);
+    expect((await configure(c, { overwrite: true })).status).toBe(200);
     expect(cf.catchAll[CF_ZONE]?.actions[0]).toEqual({ type: "worker", value: ["test-worker"] });
   });
 
@@ -450,7 +447,7 @@ describe("自动配置收信", () => {
   });
 
   it("没有解开着的密钥、域名编号不对、域名还没生效，都配不了", async () => {
-    expect((await c.send("POST", "/cloudflare/zones/nope/configure", { purpose: "both" })).status).toBe(404);
+    expect((await c.send("POST", "/cloudflare/zones/nope/configure", {})).status).toBe(404);
     const zone = cf.zones[0];
     if (zone) zone.status = "pending";
     expect(await (await configure(c)).json()).toMatchObject({ stage: "zone", reason: "zone_inactive" });

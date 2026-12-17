@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UpgradeMethods } from "@/components/update";
-import { PurposeExplain, useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
+import { useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
 import {
@@ -23,28 +23,25 @@ import {
   useEnableTotp,
   useFinishSetup,
   useSaveSetupStep,
-  useServerSettings,
   useSetupPassword,
   useSetupState,
   useStorage,
-  useUpdateSettings,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { PASSPHRASE_MAX, SETUP_CHECK_LOCAL, TOTP_CODE } from "../../shared/rules";
+import { SETUP_CHECK_LOCAL, TOTP_CODE } from "../../shared/rules";
 
 const STEPS = [
   "onboarding.steps.password",
   "onboarding.steps.key",
   "onboarding.steps.domains",
   "onboarding.steps.configure",
-  "onboarding.steps.passphrase",
   "onboarding.steps.test",
   "onboarding.steps.storage",
   "onboarding.steps.upgrade",
 ] as const;
 
 /**
- * 首次引导：全新部署后带着用户走 8 步，把收信配好。
+ * 首次引导：全新部署后带着用户走 7 步，把收信配好。
  * 走到第几步记在服务器上，中途刷新页面能接着走；第 1 步设的密码只留在这个页面的内存里（第 2 步给密钥加锁要用）。
  */
 export function Onboarding({ initialStep }: { initialStep: number }) {
@@ -146,13 +143,11 @@ export function Onboarding({ initialStep }: { initialStep: number }) {
               />
             </StepCard>
           ) : step === 5 ? (
-            <PassphraseStep onBack={() => go(3)} onNext={() => go(6)} />
+            <TestMailStep onBack={() => go(3)} onRecheck={() => go(3)} onNext={() => go(6)} />
           ) : step === 6 ? (
-            <TestMailStep onBack={() => go(5)} onRecheck={() => go(3)} onNext={() => go(7)} />
-          ) : step === 7 ? (
-            <StorageStep onBack={() => go(6)} onNext={() => go(8)} />
+            <StorageStep onBack={() => go(5)} onNext={() => go(7)} />
           ) : (
-            <UpgradeStep onBack={() => go(7)} />
+            <UpgradeStep onBack={() => go(6)} />
           )}
         </main>
       </div>
@@ -432,7 +427,6 @@ function DomainsStep({
       ) : (
         <>
           <ZoneTable picker={picker} />
-          <PurposeExplain />
           <p className="text-muted-foreground text-xs">{t("zones.existingMailWarning")}</p>
           <button type="button" onClick={() => setManual(true)} className={cn(linkClass, "justify-self-start text-sm")}>
             {t("onboarding.domainsToManual")}
@@ -459,62 +453,7 @@ function DomainsStep({
   );
 }
 
-/** 第 5 步：给匿名页设一个访问口令。跳过的话匿名页只有登录后的管理员能用 */
-function PassphraseStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
-  const { t } = useTranslation();
-  const settings = useServerSettings();
-  const update = useUpdateSettings();
-  const [typed, setTyped] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const saved = settings.data?.anon.passphrase ?? "";
-  const passphrase = typed ?? saved;
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const value = passphrase.trim();
-    if (value === saved) return onNext();
-    setError(null);
-    update.mutate(
-      { anon: { passphrase: value } },
-      { onSuccess: onNext, onError: (cause) => setError(t(fallbackErrorKey(cause))) },
-    );
-  };
-
-  return (
-    <StepCard title={t("onboarding.passphraseTitle")} intro={t("onboarding.passphraseIntro")}>
-      <form onSubmit={submit} className="grid gap-5">
-        <Field label={t("settings.passphrase")} hint={t("onboarding.passphraseHint")} className="sm:max-w-sm">
-          {(id) => (
-            <Input
-              id={id}
-              value={passphrase}
-              onChange={(event) => setTyped(event.target.value)}
-              maxLength={PASSPHRASE_MAX}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              autoFocus
-              className="bg-card"
-            />
-          )}
-        </Field>
-        <ErrorText>{error}</ErrorText>
-        <StepActions onBack={onBack}>
-          {saved === "" ? (
-            <Button type="button" variant="ghost" onClick={onNext}>
-              {t("onboarding.passphraseSkip")}
-            </Button>
-          ) : null}
-          <Button type="submit" disabled={update.isPending || passphrase.trim() === ""}>
-            {t("onboarding.next")}
-          </Button>
-        </StepActions>
-      </form>
-    </StepCard>
-  );
-}
-
-/** 第 6 步：让用户往专用的测试地址发一封信，页面每隔几秒看一眼到了没有 */
+/** 第 5 步：让用户往专用的测试地址发一封信，页面每隔几秒看一眼到了没有 */
 function TestMailStep({
   onBack,
   onRecheck,
@@ -619,7 +558,7 @@ function TestMailStep({
   );
 }
 
-/** 第 7 步：附件存储。已经接上就说一声；没接上就说明开不开的区别和怎么开启（以后在设置里也能看到） */
+/** 第 6 步：附件存储。已经接上就说一声；没接上就说明开不开的区别和怎么开启（以后在设置里也能看到） */
 function StorageStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const { t } = useTranslation();
   // 账号里开通了 R2 的话，部署时就已经接上了，这一步只用告诉人一声
@@ -653,7 +592,7 @@ function StorageStep({ onBack, onNext }: { onBack: () => void; onNext: () => voi
   );
 }
 
-/** 第 8 步：以后新版本怎么更新（两种办法，可以现在不设）。点完成就进后台 */
+/** 第 7 步：以后新版本怎么更新（两种办法，可以现在不设）。点完成就进后台 */
 function UpgradeStep({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation();
   const finish = useFinishSetup();

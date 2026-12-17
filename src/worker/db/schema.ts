@@ -12,11 +12,7 @@ export const settings = sqliteTable("settings", {
     .$defaultFn(() => new Date()),
 });
 
-/** 域名的用途：只给长期邮箱用 / 只给匿名邮箱用 / 两者都用。 */
-export const DOMAIN_PURPOSES = ["long", "anon", "both"] as const;
-export type DomainPurpose = (typeof DOMAIN_PURPOSES)[number];
-
-/** 没建过的地址来信时怎么办：拒收，或者收进"未认领"。只用于匿名的域名一律拒收，不看这一项。 */
+/** 没建过的地址来信时怎么办：拒收，或者收进"未认领"。每个域名都看这一项。 */
 export const UNKNOWN_POLICIES = ["reject", "unclaimed"] as const;
 export type UnknownPolicy = (typeof UNKNOWN_POLICIES)[number];
 
@@ -24,7 +20,6 @@ export const domains = sqliteTable("domains", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   /** 小写的域名，比如 example.com */
   name: text("name").notNull().unique(),
-  purpose: text("purpose", { enum: DOMAIN_PURPOSES }).notNull(),
   unknownPolicy: text("unknown_policy", { enum: UNKNOWN_POLICIES }).notNull().default("reject"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -64,10 +59,6 @@ export const addresses = sqliteTable(
     memo: text("memo").notNull().default(""),
     /** 暂停收信：来信直接拒收，发件人会收到退信 */
     paused: integer("paused", { mode: "boolean" }).notNull().default(false),
-    /** 匿名地址：管理员登录着生成的，记在账号下，换设备登录也看得到 */
-    ownerAdmin: integer("owner_admin", { mode: "boolean" }).notNull().default(false),
-    /** 匿名地址：访客生成的，记在那台设备的"钥匙"下。这里只存钥匙的 SHA-256，拿到数据库也冒充不了 */
-    ownerKeyHash: text("owner_key_hash"),
     /** 长期邮箱：来信转发到哪个目标；不转发是 null。目标被移除时自动变回不转发 */
     forwardTargetId: integer("forward_target_id").references(() => forwardTargets.id, { onDelete: "set null" }),
     /** 长期邮箱：转发后站内还留不留一份。不留的话信只转走、不进收件箱 */
@@ -81,20 +72,12 @@ export const addresses = sqliteTable(
   (t) => [
     index("addresses_kind_idx").on(t.kind),
     index("addresses_domain_idx").on(t.domainId),
-    index("addresses_owner_key_idx").on(t.ownerKeyHash),
     // 数"这把密钥最近一小时建了几个"，也用来认"只限它自己新建的"
     index("addresses_created_by_key_idx").on(t.createdByKey, t.createdAt),
   ],
 );
 
-/** 匿名页生成地址的计数（按 IP、按小时），用来限制一个 IP 一小时能生成几个地址。 */
-export const anonRate = sqliteTable("anon_rate", {
-  ip: text("ip").primaryKey(),
-  count: integer("count").notNull().default(0),
-  windowStart: integer("window_start", { mode: "timestamp_ms" }).notNull(),
-});
-
-/** 用过的匿名地址名单：删掉的匿名地址记在这里，永不再分配，来信一律拒收。 */
+/** 用过的地址名单：删掉的地址记在这里，永不再分配，来信一律拒收。 */
 export const usedAddresses = sqliteTable("used_addresses", {
   address: text("address").primaryKey(),
   usedAt: integer("used_at", { mode: "timestamp_ms" })

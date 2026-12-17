@@ -56,7 +56,6 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, _c
       from: message.from,
       rawSize: message.rawSize,
       keepRaw: bucketOf(env) !== null,
-      ownerKeyHash: decision.ownerKeyHash,
     },
     message.raw,
   );
