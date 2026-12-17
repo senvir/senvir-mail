@@ -1,5 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, ListChecks, Mail, MailOpen, RefreshCw, SearchX, Star, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArchiveX,
+  ListChecks,
+  Mail,
+  MailOpen,
+  RefreshCw,
+  SearchX,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,10 +25,10 @@ import { Button } from "@/components/ui/button";
 import { isDesktop, useDebounced, useSpinning } from "@/lib/hooks";
 import {
   keys,
+  leavesScope,
   type MailAction,
   type MailFilter,
   type MailScope,
-  movesMail,
   useMailAction,
   useMailList,
 } from "@/lib/queries";
@@ -66,9 +77,13 @@ export function MailView({
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   // 只认还在列表里的勾选（邮件被删掉或筛掉之后，它的勾选自然作废）
-  const pickedIds = useMemo(() => items.filter((mail) => picked?.has(mail.id)).map((mail) => mail.id), [items, picked]);
+  const pickedMails = useMemo(() => items.filter((mail) => picked?.has(mail.id)), [items, picked]);
+  const pickedIds = useMemo(() => pickedMails.map((mail) => mail.id), [pickedMails]);
   const picking = pickedIds.length > 0;
   const allPicked = picking && pickedIds.length === items.length;
+  // 勾选的全是已归档的，按钮是"取消归档"，否则是"归档"；勾的全是未认领的信时灰掉（未认领的不能归档）
+  const unarchiving = picking && pickedMails.every((mail) => mail.archived);
+  const archivable = pickedMails.some((mail) => mail.addressKind !== "unclaimed");
 
   const index = selectedId === null ? -1 : items.findIndex((mail) => mail.id === selectedId);
   const prev = index > 0 ? items[index - 1] : undefined;
@@ -94,7 +109,9 @@ export function MailView({
 
   const runBatch = (name: MailAction) => {
     action.mutate({ ids: pickedIds, action: name });
-    if (movesMail(name) && selectedId !== null && pickedIds.includes(selectedId)) onSelect(null, { replace: true });
+    if (leavesScope(scope, name) && selectedId !== null && pickedIds.includes(selectedId)) {
+      onSelect(null, { replace: true });
+    }
     setPicked(null);
   };
 
@@ -120,19 +137,23 @@ export function MailView({
           <IconAction icon={RefreshCw} label={t("common.refresh")} onClick={refresh} {...refreshSpin} />
         </header>
 
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
+        {/* 批量栏有 5 个图标：间距收紧、"全选"只留圆圈（文字在提示里），才放得下"已选 N 封" */}
+        <div className={cn("flex h-12 shrink-0 items-center border-b pr-2 pl-3", selecting ? "gap-1" : "gap-2")}>
           {selecting ? (
             <>
-              {/* 圆圈和下面每一行的圆圈对齐 */}
-              <button
+              {/* 圆圈和下面每一行的圆圈对齐，位置和平时的"多选"图标一样 */}
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("inbox.selectAll")}
+                title={t("inbox.selectAll")}
                 aria-pressed={allPicked}
                 onClick={() => setPicked(allPicked ? new Set() : new Set(items.map((mail) => mail.id)))}
-                className="flex h-8 shrink-0 items-center gap-2 rounded-md px-1 text-[13px] text-foreground-2 outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="-ml-1 size-8"
               >
                 <PickMark on={allPicked} partial={picking && !allPicked} />
-                {t("inbox.selectAll")}
-              </button>
+              </Button>
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                 {t("inbox.selected", { count: pickedIds.length })}
               </span>
@@ -170,6 +191,12 @@ export function MailView({
                     label={t("inbox.star")}
                     disabled={!picking}
                     onClick={() => runBatch("star")}
+                  />
+                  <IconAction
+                    icon={unarchiving ? ArchiveX : Archive}
+                    label={t(unarchiving ? "inbox.unarchive" : "inbox.archive")}
+                    disabled={!archivable}
+                    onClick={() => runBatch(unarchiving ? "unarchive" : "archive")}
                   />
                   <IconAction
                     icon={Trash2}
@@ -237,6 +264,7 @@ export function MailView({
                   showTo={scope.kind !== "mailbox"}
                   toLink={scope.kind !== "mailbox"}
                   canStar={!inTrash}
+                  showArchived={scope.kind === "starred"}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
                   onStar={() => action.mutate({ ids: [mail.id], action: mail.isStarred ? "unstar" : "star" })}
@@ -266,6 +294,7 @@ export function MailView({
       >
         <ReadingPane
           mailId={selectedId}
+          scope={scope}
           onBack={() => onSelect(null, { replace: true })}
           onPrev={prev ? () => onSelect(prev.id, { replace: true }) : null}
           onNext={next ? () => onSelect(next.id, { replace: true }) : null}

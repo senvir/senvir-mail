@@ -1,0 +1,2 @@
+ALTER TABLE `messages` ADD `archived_at` integer;--> statement-breakpoint
+CREATE INDEX `messages_archived_idx` ON `messages` (`received_at`,`id`) WHERE "messages"."archived_at" IS NOT NULL AND "messages"."deleted_at" IS NULL;

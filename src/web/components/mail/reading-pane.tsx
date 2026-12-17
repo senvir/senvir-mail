@@ -1,10 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import {
+  Archive,
   ArchiveRestore,
+  ArchiveX,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
   Download,
+  Ellipsis,
   Mail,
   MailOpen,
   Paperclip,
@@ -22,10 +25,23 @@ import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
 import { RawActions } from "@/components/mail/raw-actions";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
 import { adminFiles, type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
-import { type MailDetail, useMailAction, useMailDetail, useServerSettings } from "@/lib/queries";
+import {
+  leavesScope,
+  type MailDetail,
+  type MailScope,
+  useMailAction,
+  useMailDetail,
+  useServerSettings,
+} from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 import { INLINE_IMAGE_TYPES } from "../../../shared/rules";
@@ -44,16 +60,19 @@ export const COLUMN = "mx-auto max-w-[680px]";
  */
 export function ReadingPane({
   mailId,
+  scope,
   onBack,
   onPrev,
   onNext,
   onRemoved,
 }: {
   mailId: number | null;
+  /** 正在看的是哪个列表：归档或取消归档之后，这封信还在不在这个列表里，决定要不要跳去下一封 */
+  scope: MailScope;
   onBack: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
-  /** 这封信被删除、恢复或彻底删除之后：由外面决定接下来看哪一封 */
+  /** 这封信离开了当前列表（删除、恢复、彻底删除、归档）之后：由外面决定接下来看哪一封 */
   onRemoved: () => void;
 }) {
   const { t } = useTranslation();
@@ -63,6 +82,14 @@ export function ReadingPane({
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mail = mailId === null ? undefined : detail.data;
+  // 归档和取消归档是同一个按钮；未认领的信不能归档，按钮干脆不出现
+  const canArchive = mail !== undefined && mail.addressKind !== "unclaimed";
+  const archive = () => {
+    if (!mail) return;
+    const name = mail.archived ? "unarchive" : "archive";
+    action.mutate({ ids: [mail.id], action: name });
+    if (leavesScope(scope, name)) onRemoved();
+  };
 
   // 点开一封未读的信，自动标成已读。每次点开只标一回：
   // 这样用户接着点"标为未读"时，不会又被马上标回已读。
@@ -115,7 +142,37 @@ export function ReadingPane({
                     label={mail.isRead ? t("inbox.markUnread") : t("inbox.markRead")}
                     onClick={() => action.mutate({ ids: [mail.id], action: mail.isRead ? "unread" : "read" })}
                   />
+                  {canArchive ? (
+                    <IconAction
+                      icon={mail.archived ? ArchiveX : Archive}
+                      label={mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
+                      onClick={archive}
+                      className="max-md:hidden"
+                    />
+                  ) : null}
                   <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
+                  {/* 手机上图标排放不下更多按钮：归档这类不常用的操作收进"⋯" */}
+                  {canArchive ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t("inbox.more")}
+                          className="size-8 text-muted-foreground md:hidden"
+                        >
+                          <Ellipsis />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <DropdownMenuItem onSelect={archive}>
+                          {mail.archived ? <ArchiveX /> : <Archive />}
+                          {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
                 </>
               )
             ) : null}

@@ -24,8 +24,9 @@ const memo = z.string().trim().max(MEMO_MAX);
  * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
  * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
  * （D1 按读了多少行计费）。条件要写成字面量、和索引的定义一模一样，SQLite 才认。
+ * 归档的邮件不算未读：索引里没有归档这一列，所以多读的是"未读的那几行"本身，量级不变。
  */
-export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL)`;
+export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL AND m.archived_at IS NULL)`;
 
 /** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
 export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;

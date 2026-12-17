@@ -149,6 +149,8 @@ export const messages = sqliteTable(
     receivedAt: integer("received_at", { mode: "timestamp_ms" }).notNull(),
     /** 进回收站的时间；不在回收站时是 null */
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    /** 归档的时间；没归档是 null。归档的信不在分类和邮箱的列表里、不算未读，只在"已归档"页（和星标页）里出现 */
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     // 单个邮箱的列表：按邮箱取、分"在不在回收站"、按时间倒序
@@ -159,6 +161,10 @@ export const messages = sqliteTable(
     index("messages_unread_idx").on(t.addressId).where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL`),
     // 星标页：只给"加了星标、不在回收站"的邮件建索引，按时间倒序翻页不用扫全表
     index("messages_starred_idx").on(t.receivedAt, t.id).where(sql`${t.isStarred} = 1 AND ${t.deletedAt} IS NULL`),
+    // 已归档页：只给"归档了、不在回收站"的邮件建索引。新增的列都是空的，建这条索引不用动已有的邮件
+    index("messages_archived_idx")
+      .on(t.receivedAt, t.id)
+      .where(sql`${t.archivedAt} IS NOT NULL AND ${t.deletedAt} IS NULL`),
     // 存储页"每个邮箱占了多少"：只读这条索引就能算出来，不用把每封邮件的正文翻一遍
     index("messages_size_idx").on(t.addressId, t.rawSize, t.r2Key),
   ],

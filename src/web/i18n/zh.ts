@@ -57,6 +57,7 @@ export const zh = {
     label: "后台导航",
     inbox: "收件箱",
     starred: "星标",
+    archived: "已归档",
     filterMailboxes: "筛选 {{count}} 个邮箱",
     filterLabel: "筛选邮箱",
     noMatch: "没有匹配的邮箱",
@@ -101,6 +102,10 @@ export const zh = {
   starred: {
     emptyTitle: "还没有星标邮件",
     emptyBody: "给想留着的信点一下星标，它会留在这个分类里，同时出现在这里。",
+  },
+  archived: {
+    emptyTitle: "还没有归档的邮件",
+    emptyBody: "看完的信点「归档」就会收到这里。归档的信不再出现在分类里，也不算未读，随时可以取消归档。",
   },
   prefs: {
     language: "语言",
@@ -167,6 +172,10 @@ export const zh = {
     unstar: "取消星标",
     markRead: "标为已读",
     markUnread: "标为未读",
+    archive: "归档",
+    unarchive: "取消归档",
+    archivedTag: "已归档",
+    more: "更多操作",
     delete: "删除",
     trashConfirmTitle: "删除选中的 {{count}} 封邮件？",
     trashOneConfirmTitle: "删除这封邮件？",

@@ -1,11 +1,11 @@
-import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { INBOX_CATEGORY_ID } from "../../shared/rules";
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
-import { mailInCategory } from "../mail/kind";
+import { mailInCategory, unclaimedMail } from "../mail/kind";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
@@ -15,7 +15,17 @@ export const PAGE_SIZE = 50;
 /** 搜索时正文只看开头这么多字符 */
 const SEARCH_BODY_CHARS = 20_000;
 
-export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
+export const BATCH_ACTIONS = [
+  "read",
+  "unread",
+  "star",
+  "unstar",
+  "archive",
+  "unarchive",
+  "trash",
+  "restore",
+  "delete",
+] as const;
 
 /** 这封信所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
 export const addressKind = sql<
@@ -38,6 +48,7 @@ export const listColumns = {
   isStarred: messages.isStarred,
   receivedAt: messages.receivedAt,
   deletedAt: messages.deletedAt,
+  archivedAt: messages.archivedAt,
 };
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number];
@@ -71,6 +82,7 @@ export function toListItem(row: ListRow) {
     isStarred: row.isStarred,
     receivedAt: row.receivedAt.getTime(),
     inTrash: row.deletedAt !== null,
+    archived: row.archivedAt !== null,
   };
 }
 
@@ -152,16 +164,27 @@ function searchCondition(q: string): SQL | undefined {
 }
 
 const listQuery = z.object({
-  /** trash：回收站；starred：所有加星的邮件（不含回收站）；category:编号：某个分类；数字：某一个地址 */
+  /**
+   * trash：回收站；starred：所有加星的邮件（不含回收站）；archived：所有归档的邮件，archived:编号 只看某一个邮箱的；
+   * category:编号：某个分类；数字：某一个地址。分类和单个邮箱的列表里没有归档的邮件
+   */
   scope: z
     .string()
-    .regex(/^(?:trash|starred|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/)
+    .regex(/^(?:trash|starred|archived(?::[1-9]\d{0,15})?|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/)
     .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
   before: z.string().regex(BEFORE_CURSOR).optional(),
 });
+
+/**
+ * 已归档列表：强制走归档的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出归档的，
+ * 归档得少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
+ * 所以先在子查询里按这个索引挑出这一页的编号（数量和 listPage 多取一封一致），外面再按编号取整行。
+ */
+const viaArchivedIndex = (cond: SQL | undefined) =>
+  sql`${messages.id} IN (SELECT id FROM messages INDEXED BY messages_archived_idx WHERE ${cond} ORDER BY ${messages.receivedAt} DESC, ${messages.id} DESC LIMIT ${PAGE_SIZE + 1})`;
 
 export const messageRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -174,10 +197,15 @@ export const messageRoutes = new Hono<AppEnv>()
     if (scope === "trash") {
       where.push(isNotNull(messages.deletedAt));
     } else if (scope === "starred") {
-      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领
+      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领；归档了的也在，列表里带着归档标记
       where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
+    } else if (scope.startsWith("archived")) {
+      // 未认领的邮件不能归档，所以这里不用再排除它们
+      where.push(isNull(messages.deletedAt), isNotNull(messages.archivedAt));
+      const [, mailbox] = scope.split(":");
+      if (mailbox) where.push(eq(messages.addressId, Number(mailbox)));
     } else {
-      where.push(isNull(messages.deletedAt));
+      where.push(isNull(messages.deletedAt), isNull(messages.archivedAt));
       if (scope.startsWith("category:")) {
         where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {
@@ -189,7 +217,8 @@ export const messageRoutes = new Hono<AppEnv>()
     if (q) where.push(searchCondition(q));
     if (before) where.push(beforeCursor(before));
 
-    return c.json(await listPage(db, and(...where)));
+    const cond = and(...where);
+    return c.json(await listPage(db, scope.startsWith("archived") ? viaArchivedIndex(cond) : cond));
   })
 
   /** 一封邮件的全部内容。只是读，不会顺手标成已读（标已读由页面单独发请求） */
@@ -265,6 +294,19 @@ export const messageRoutes = new Hono<AppEnv>()
             break;
           case "unstar":
             await db.update(messages).set({ isStarred: false }).where(chunk);
+            break;
+          case "archive":
+            // 未认领的邮件不能归档；已经归档的、在回收站里的不用再写一遍
+            await db
+              .update(messages)
+              .set({ archivedAt: new Date() })
+              .where(and(chunk, isNull(messages.deletedAt), isNull(messages.archivedAt), not(unclaimedMail(db))));
+            break;
+          case "unarchive":
+            await db
+              .update(messages)
+              .set({ archivedAt: null })
+              .where(and(chunk, isNotNull(messages.archivedAt)));
             break;
           case "trash":
             await db

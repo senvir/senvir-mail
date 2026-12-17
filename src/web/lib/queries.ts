@@ -12,23 +12,43 @@ import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
-/** 邮件列表看的是哪一处：某个分类、所有星标邮件、回收站，或者某一个邮箱 */
+/** 邮件列表看的是哪一处：某个分类、所有星标邮件、已归档（可以只看某一个邮箱的）、回收站，或者某一个邮箱 */
 export type MailScope =
   | { kind: "category"; id: number }
   | { kind: "starred" }
+  | { kind: "archived"; mailboxId?: number }
   | { kind: "trash" }
   | { kind: "mailbox"; id: number };
 export type MailFilter = "all" | "unread" | "starred";
-export type MailAction = "read" | "unread" | "star" | "unstar" | "trash" | "restore" | "delete";
+export type MailAction =
+  | "read"
+  | "unread"
+  | "star"
+  | "unstar"
+  | "archive"
+  | "unarchive"
+  | "trash"
+  | "restore"
+  | "delete";
 
 export const scopeKey = (scope: MailScope) => {
   if (scope.kind === "category") return `category:${scope.id}`;
   if (scope.kind === "mailbox") return String(scope.id);
+  if (scope.kind === "archived" && scope.mailboxId !== undefined) return `archived:${scope.mailboxId}`;
   return scope.kind;
 };
 
 /** 这个操作会不会让邮件离开它现在所在的列表（进回收站、恢复、彻底删除） */
 export const movesMail = (action: MailAction) => action === "trash" || action === "restore" || action === "delete";
+
+/**
+ * 这个操作之后，邮件还在不在 scope 这个列表里：movesMail，加上归档（离开分类和邮箱）和取消归档（离开已归档页）。
+ * 星标页例外：归档的邮件在那里照样列着，只多一个"已归档"标记
+ */
+export const leavesScope = (scope: MailScope, action: MailAction) =>
+  movesMail(action) ||
+  (action === "archive" && scope.kind !== "starred") ||
+  (action === "unarchive" && scope.kind === "archived");
 
 export const keys = {
   auth: ["auth"] as const,
@@ -253,11 +273,13 @@ export function useMailDetail(id: number | null) {
   });
 }
 
-const FLAG_PATCH: Partial<Record<MailAction, Partial<Pick<MailItem, "isRead" | "isStarred">>>> = {
+const FLAG_PATCH: Partial<Record<MailAction, Partial<Pick<MailItem, "isRead" | "isStarred" | "archived">>>> = {
   read: { isRead: true },
   unread: { isRead: false },
   star: { isStarred: true },
   unstar: { isStarred: false },
+  archive: { archived: true },
+  unarchive: { archived: false },
 };
 
 /**
@@ -274,19 +296,24 @@ export function useMailAction() {
       await qc.cancelQueries({ queryKey: keys.lists });
       const hit = new Set(ids);
       const patch = FLAG_PATCH[action];
-      qc.setQueriesData<InfiniteData<MailPage>>({ queryKey: keys.lists }, (data) =>
-        data
-          ? {
-              ...data,
-              pages: data.pages.map((page) => ({
-                ...page,
-                items: patch
-                  ? page.items.map((m) => (hit.has(m.id) ? { ...m, ...patch } : m))
-                  : page.items.filter((m) => !hit.has(m.id)),
-              })),
-            }
-          : data,
-      );
+      const archiving = action === "archive" || action === "unarchive";
+      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) {
+        // 归档、取消归档：星标页里这些邮件照样列着，只改"已归档"标记；别的列表里直接拿掉
+        const patched = patch && !(archiving && queryKey[2] !== scopeKey({ kind: "starred" }));
+        qc.setQueryData<InfiniteData<MailPage>>(queryKey, (data) =>
+          data
+            ? {
+                ...data,
+                pages: data.pages.map((page) => ({
+                  ...page,
+                  items: patched
+                    ? page.items.map((m) => (hit.has(m.id) ? { ...m, ...patch } : m))
+                    : page.items.filter((m) => !hit.has(m.id)),
+                })),
+              }
+            : data,
+        );
+      }
       for (const id of ids) {
         qc.setQueryData<MailDetail>(keys.detail(id), (m) =>
           m ? { ...m, ...patch, ...(patch ? {} : { inTrash: action === "trash" }) } : m,
@@ -298,8 +325,8 @@ export function useMailAction() {
       if (action !== "star" && action !== "unstar") {
         for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
       }
-      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除也让列表重新拉
-      const leavesList = movesMail(action) || action === "unstar";
+      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除、归档、取消归档也让列表重新拉（已归档页和各分类都要变）
+      const leavesList = movesMail(action) || action === "unstar" || action === "archive" || action === "unarchive";
       if (error || (leavesList && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
       if (error) for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id) });
       if (action === "delete" && !error) for (const id of ids) qc.removeQueries({ queryKey: keys.detail(id) });

@@ -58,6 +58,7 @@ export const en: Messages = {
     label: "Admin navigation",
     inbox: "Inbox",
     starred: "Starred",
+    archived: "Archived",
     filterMailboxes: "Filter {{count}} mailboxes",
     filterLabel: "Filter mailboxes",
     noMatch: "No matching mailbox",
@@ -104,6 +105,11 @@ export const en: Messages = {
   starred: {
     emptyTitle: "No starred mail yet",
     emptyBody: "Star mail you want to keep. It stays in its category and also shows up here.",
+  },
+  archived: {
+    emptyTitle: "No archived mail yet",
+    emptyBody:
+      "Archive mail you're done with and it lands here. Archived mail leaves your categories and isn't counted as unread, and you can unarchive it any time.",
   },
   prefs: {
     language: "Language",
@@ -169,6 +175,10 @@ export const en: Messages = {
     unstar: "Remove star",
     markRead: "Mark as read",
     markUnread: "Mark as unread",
+    archive: "Archive",
+    unarchive: "Unarchive",
+    archivedTag: "Archived",
+    more: "More actions",
     delete: "Delete",
     trashConfirmTitle: "Move to trash? {{count}} selected.",
     trashOneConfirmTitle: "Move this email to trash?",

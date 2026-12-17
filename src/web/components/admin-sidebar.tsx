@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
+  Archive,
   ChevronsUpDown,
   Ellipsis,
   Folder,
@@ -123,7 +124,7 @@ function CategoryMenu({
 
 /**
  * 后台侧边栏：顶上是名字和深浅色切换。上面一区是分类（收件箱和自建分类），中间一条细线隔开，
- * 下面一区是邮件状态（这一轮只有星标；以后的草稿、已发送、已归档这些加在这里）。最底下是账号和设置图标。
+ * 下面一区是邮件状态（星标、已归档；以后的草稿、已发送这些加在这里）。最底下是账号和设置图标。
  * 看哪个邮箱都在邮件列表头部的下拉里。手机里放进抽屉，内容不变。
  */
 export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -208,7 +209,14 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             active={pathname === "/admin/starred"}
             onNavigate={onNavigate}
           />
-          {/* 下面空着：以后加草稿、已发送、已归档这些邮件状态，哪个功能做了对应那一项才出现 */}
+          <NavItem
+            to="/admin/archived"
+            icon={Archive}
+            label={t("nav.archived")}
+            active={pathname === "/admin/archived"}
+            onNavigate={onNavigate}
+          />
+          {/* 下面空着：以后加草稿、已发送这些邮件状态，哪个功能做了对应那一项才出现 */}
         </div>
       </nav>
 

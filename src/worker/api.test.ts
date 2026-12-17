@@ -14,6 +14,7 @@ interface ListItem {
   isRead: boolean;
   isStarred: boolean;
   inTrash: boolean;
+  archived: boolean;
   code: string | null;
 }
 interface ListBody {
@@ -334,6 +335,57 @@ describe("邮件", () => {
     expect((await byScope("scope=trash")).map((m) => m.subject)).toEqual(["second"]);
     await c.send("POST", "/messages/empty-trash");
     expect((await byScope("scope=trash")).length).toBe(0);
+  });
+
+  it("归档：离开分类和邮箱的列表、不算未读，只在已归档页和星标页出现；取消归档回原处；未认领的不能归档", async () => {
+    const c = await adminClient();
+    const { domainId, mailboxId } = await seedMailbox(c);
+    await deliver("hello@example.com", rawMail({ subject: "first" }));
+    await deliver("hello@example.com", rawMail({ subject: "second" }));
+    const subjects = async (query: string) =>
+      (await (await c.get(`/messages?${query}`)).json<ListBody>()).items.map((m) => m.subject);
+    const unread = async () =>
+      (await (await c.get("/mailboxes")).json<{ mailboxes: { unread: number }[] }>()).mailboxes[0]?.unread;
+    const act = (action: string, ids: number[]) => c.send("POST", "/messages/batch", { ids, action });
+    const idOf = async (subject: string) =>
+      (await env.DB.prepare("SELECT id FROM messages WHERE subject = ?").bind(subject).first<{ id: number }>())?.id ??
+      0;
+    const first = await idOf("first");
+
+    await act("archive", [first]);
+    expect(await subjects("scope=category:1")).toEqual(["second"]);
+    expect(await subjects(`scope=${mailboxId}`)).toEqual(["second"]);
+    expect(await subjects("scope=archived")).toEqual(["first"]);
+    expect(await subjects(`scope=archived:${mailboxId}`)).toEqual(["first"]);
+    expect(await subjects(`scope=archived:${mailboxId + 1}`)).toEqual([]);
+    // 已归档列表强制走归档索引：带上未读、搜索、翻页条件也要照样查得出来
+    expect(await subjects("scope=archived&filter=unread&q=fir")).toEqual(["first"]);
+    expect(await subjects("scope=archived&q=nothing")).toEqual([]);
+    expect(await subjects("scope=archived&before=1_1")).toEqual([]);
+    expect(await unread()).toBe(1);
+
+    // 星标页里照样有，带着归档标记
+    await act("star", [first]);
+    const starred = (await (await c.get("/messages?scope=starred")).json<ListBody>()).items;
+    expect(starred.map((m) => [m.subject, m.archived])).toEqual([["first", true]]);
+
+    // 进回收站再恢复，还回到已归档
+    await act("trash", [first]);
+    expect(await subjects("scope=archived")).toEqual([]);
+    await act("restore", [first]);
+    expect(await subjects("scope=archived")).toEqual(["first"]);
+
+    await act("unarchive", [first]);
+    expect(await subjects("scope=category:1")).toEqual(["second", "first"]);
+    expect(await subjects("scope=archived")).toEqual([]);
+    expect(await unread()).toBe(2);
+
+    // 未认领的邮件不能归档
+    await c.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" });
+    await deliver("stranger@example.com", rawMail({ subject: "stray" }));
+    await act("archive", [await idOf("stray")]);
+    const row = await env.DB.prepare("SELECT archived_at FROM messages WHERE subject = 'stray'").first();
+    expect(row).toEqual({ archived_at: null });
   });
 
   it("搜索：主题、发件人、正文都能搜，中文两个字也行", async () => {

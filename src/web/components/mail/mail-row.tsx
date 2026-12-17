@@ -79,6 +79,7 @@ export function MailRow({
   showTo,
   toLink,
   canStar,
+  showArchived,
   onOpen,
   onPick,
   onStar,
@@ -93,6 +94,8 @@ export function MailRow({
   /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
   toLink?: boolean;
   canStar: boolean;
+  /** 归档的信也会出现的列表（星标页）里，给归档的信标上"已归档" */
+  showArchived?: boolean;
   onOpen: () => void;
   onPick: () => void;
   onStar: () => void;
@@ -149,6 +152,11 @@ export function MailRow({
           <span className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "text-foreground")}>
             {subject}
           </span>
+          {showArchived && mail.archived ? (
+            <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
+              {t("inbox.archivedTag")}
+            </span>
+          ) : null}
           {canStar ? (
             <button
               type="button"
