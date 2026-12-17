@@ -2,17 +2,21 @@ import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import type { Db } from "../db";
+import { SEARCH_SEGMENT } from "../../shared/rules";
+import { type Db, getSetting } from "../db";
 import { messages } from "../db/schema";
 import { type AppEnv, queryParams, requireAuth } from "./common";
 import { BEFORE_CURSOR, beforeCursor, contains, listColumns, PAGE_SIZE, searchNeedle, toListItem } from "./messages";
 
 /**
- * 一次请求最多往前查这么多封邮件。数据库按"读了几行"算额度（免费版一天 500 万行），每封信算一行，
- * 所以邮件再多，一次搜索也只读这一段，没查完的交给"继续往前搜"。
- * 最坏一次要读两遍这一段（查一遍，再数一遍后面还有没有），约 4000 行，一天还能搜一千多次。
+ * 一次请求最多往前查多少封邮件（管理员在设置里定的，默认 2000）。数据库按"读了几行"算额度（免费版一天 500 万行），
+ * 每封信算一行，所以邮件再多，一次搜索也只读这一段，没查完的交给"继续往前搜"。
+ * 最坏一次要读两遍这一段（查一遍，再数一遍后面还有没有）：默认约 4000 行，一天还能搜一千多次。
  */
-export const SEARCH_SEGMENT = 2000;
+export const SEARCH_SEGMENT_KEY = "search.segment";
+
+const getSearchSegment = (db: Db): Promise<number> => getSetting(db, SEARCH_SEGMENT_KEY, SEARCH_SEGMENT.fallback);
+
 /** 搜索时正文只看开头这么多字符（和列表头的搜索一致） */
 const SEARCH_BODY_CHARS = 20_000;
 
@@ -101,7 +105,7 @@ export function edgeQuery(db: Db, before: string | undefined, segment: number) {
 export async function searchMessages(
   db: Db,
   { q, before, limit }: { q: string; before?: string | undefined; limit: number },
-  segment = SEARCH_SEGMENT,
+  segment: number = SEARCH_SEGMENT.fallback,
 ) {
   const rows = await segmentQuery(db, searchNeedle(q), before, limit + 1, segment);
   if (rows.length > limit) {
@@ -124,5 +128,5 @@ export const searchRoutes = new Hono<AppEnv>().use(requireAuth).get(
       limit: z.coerce.number().int().min(1).max(PAGE_SIZE).default(PAGE_SIZE),
     }),
   ),
-  async (c) => c.json(await searchMessages(c.var.db, c.req.valid("query"))),
+  async (c) => c.json(await searchMessages(c.var.db, c.req.valid("query"), await getSearchSegment(c.var.db))),
 );

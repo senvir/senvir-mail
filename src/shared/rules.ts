@@ -118,6 +118,12 @@ export const TRASH_DAYS = { min: 1, max: 365, fallback: 30 } as const;
 export const FILES_LIMIT_GB = { min: 1, max: 1000, fallback: 10 } as const;
 
 /**
+ * 搜索一次最多往前查多少封邮件：可设范围和默认值。数据库按"读了几行"算额度（免费版一天 500 万行），
+ * 每封信算一行，最坏一次搜索要读两遍这一段，所以设得越大越费额度；上限按"最坏一次约 4 万行"定。
+ */
+export const SEARCH_SEGMENT = { min: 100, max: 20_000, fallback: 2000 } as const;
+
+/**
  * 自动清理里还留在设置页的两条固定规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值）：
  * - trash：回收站里的邮件，从进回收站那天算；
  * - unclaimed：未认领地址的邮件，从收到那天算。

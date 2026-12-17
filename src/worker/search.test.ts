@@ -1,11 +1,14 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { SEARCH_SEGMENT } from "../shared/rules";
 import { getDb } from "./db";
-import { edgeQuery, SEARCH_SEGMENT, searchMessages, segmentQuery } from "./routes/search";
+import { edgeQuery, searchMessages, segmentQuery } from "./routes/search";
 import { adminClient, type Client, clearData, client, errorOf, seedMailbox } from "./test/helpers";
 
 const BASE = 1_800_000_000_000;
+/** 没改设置时一次往前查多少封 */
+const SEGMENT = SEARCH_SEGMENT.fallback;
 
 interface Seed {
   subject: string;
@@ -202,7 +205,7 @@ describe("全局搜索读多少行", () => {
        INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
        SELECT ?1, 'hello@example.com', 'a@remote.test', 'mail ' || i, 'body ' || i, 100, ?3 + i FROM n`,
     )
-      .bind(mailboxId, SEARCH_SEGMENT + 500, BASE)
+      .bind(mailboxId, SEGMENT + 500, BASE)
       .run();
 
     const db = getDb(env);
@@ -215,20 +218,53 @@ describe("全局搜索读多少行", () => {
     };
 
     // 一共 2500 封，搜不到的词也只读最近 2000 封
-    const none = await rowsRead(segmentQuery(db, "no-such-word", undefined, 51, SEARCH_SEGMENT));
-    expect(none).toBeGreaterThanOrEqual(SEARCH_SEGMENT);
-    expect(none).toBeLessThan(SEARCH_SEGMENT + 50);
+    const none = await rowsRead(segmentQuery(db, "no-such-word", undefined, 51, SEGMENT));
+    expect(none).toBeGreaterThanOrEqual(SEGMENT);
+    expect(none).toBeLessThan(SEGMENT + 50);
 
     // 接着往前搜（带翻页位置）也一样，只读后面剩下的 500 封
     const before = `${BASE + 500}_999999`;
-    const rest = await rowsRead(segmentQuery(db, "no-such-word", before, 51, SEARCH_SEGMENT));
+    const rest = await rowsRead(segmentQuery(db, "no-such-word", before, 51, SEGMENT));
     expect(rest).toBeGreaterThanOrEqual(500);
     expect(rest).toBeLessThan(550);
 
     // 每封都对得上：凑够一页（51 封）就停，不用把一段读完
-    expect(await rowsRead(segmentQuery(db, "mail", undefined, 51, SEARCH_SEGMENT))).toBeLessThan(300);
+    expect(await rowsRead(segmentQuery(db, "mail", undefined, 51, SEGMENT))).toBeLessThan(300);
 
     // 数这一段后面还有没有：只读到这一段的最后一封和它后面一封
-    expect(await rowsRead(edgeQuery(db, undefined, SEARCH_SEGMENT))).toBeLessThanOrEqual(SEARCH_SEGMENT + 2);
+    expect(await rowsRead(edgeQuery(db, undefined, SEGMENT))).toBeLessThanOrEqual(SEGMENT + 2);
+  });
+});
+
+describe("一次往前查多少封：设置里可调", () => {
+  const setSegment = (searchSegment: number) => admin.send("PATCH", "/settings", { searchSegment });
+  const readSegment = async () =>
+    (await (await admin.get("/settings")).json<{ searchSegment: number }>()).searchSegment;
+
+  it("没改过是默认值，能改；超出范围、不是整数的不收", async () => {
+    expect(await readSegment()).toBe(SEGMENT);
+    expect((await setSegment(300)).status).toBe(200);
+    expect(await readSegment()).toBe(300);
+    for (const bad of [SEARCH_SEGMENT.min - 1, SEARCH_SEGMENT.max + 1, 150.5]) {
+      expect(await errorOf(await setSegment(bad))).toBe("invalid_input");
+    }
+    expect(await readSegment()).toBe(300);
+  });
+
+  it("搜索按设置的数往前查：改小了够不着最老的那封，改大了就够着了", async () => {
+    // 150 封，只有最老的一封对得上
+    await seed(Array.from({ length: 150 }, (_, i) => ({ at: i + 1, subject: i === 0 ? "needle" : `mail ${i}` })));
+    const run = async () =>
+      (await admin.get("/search?q=needle")).json<{ items: { subject: string }[]; nextBefore: string | null }>();
+
+    expect(await run()).toMatchObject({ items: [{ subject: "needle" }], nextBefore: null });
+
+    await setSegment(SEARCH_SEGMENT.min); // 只查最近 100 封：最老的那封在外面，后面还有，所以不能说"没有"
+    const short = await run();
+    expect(short.items).toEqual([]);
+    expect(short.nextBefore).not.toBeNull();
+
+    await setSegment(200);
+    expect(await run()).toMatchObject({ items: [{ subject: "needle" }], nextBefore: null });
   });
 });

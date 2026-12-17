@@ -10,6 +10,7 @@ import {
   API_PER_MINUTE,
   CLEANUP_RULES,
   FILES_LIMIT_GB,
+  SEARCH_SEGMENT,
   TRASH_DAYS,
 } from "../../shared/rules";
 import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addresses";
@@ -19,6 +20,7 @@ import { domains } from "../db/schema";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
 import { API_NEW_ADDRESSES_KEY, API_PER_MINUTE_KEY } from "./open";
+import { SEARCH_SEGMENT_KEY } from "./search";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
 
@@ -49,6 +51,7 @@ const SETTINGS_KEYS = [
   CLEANUP_KEY,
   TRASH_DAYS_KEY,
   FILES_LIMIT_KEY,
+  SEARCH_SEGMENT_KEY,
   API_PER_MINUTE_KEY,
   API_NEW_ADDRESSES_KEY,
 ] as const;
@@ -63,6 +66,7 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
  * 给页面看的全部设置。
  * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理留在设置页的两条规则各自开没开；
  * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）；
+ * searchSegment：搜索一次最多往前查多少封邮件；
  * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址
  */
 function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
@@ -72,6 +76,7 @@ function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
     cleanup: cleanupOf(stored.get(CLEANUP_KEY)),
     trashDays: storedNumber(stored, TRASH_DAYS_KEY, TRASH_DAYS.fallback),
     filesLimitGb: storedNumber(stored, FILES_LIMIT_KEY, FILES_LIMIT_GB.fallback),
+    searchSegment: storedNumber(stored, SEARCH_SEGMENT_KEY, SEARCH_SEGMENT.fallback),
     api: {
       perMinute: storedNumber(stored, API_PER_MINUTE_KEY, API_PER_MINUTE.fallback),
       newAddressesPerHour: storedNumber(stored, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
@@ -103,6 +108,7 @@ export const settingsRoutes = new Hono<AppEnv>()
         cleanup: cleanupPatch.optional(),
         trashDays: z.number().int().min(TRASH_DAYS.min).max(TRASH_DAYS.max).optional(),
         filesLimitGb: z.number().int().min(FILES_LIMIT_GB.min).max(FILES_LIMIT_GB.max).optional(),
+        searchSegment: z.number().int().min(SEARCH_SEGMENT.min).max(SEARCH_SEGMENT.max).optional(),
         api: z
           .object({
             perMinute: z.number().int().min(API_PER_MINUTE.min).max(API_PER_MINUTE.max).optional(),
@@ -118,7 +124,8 @@ export const settingsRoutes = new Hono<AppEnv>()
     ),
     async (c) => {
       const db = c.var.db;
-      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, api } = c.req.valid("json");
+      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, searchSegment, api } =
+        c.req.valid("json");
 
       const [stored, currentConfig] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAddressConfig(db)]);
       let configPatch = newMailbox;
@@ -145,6 +152,7 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (cleanup) entries.push([CLEANUP_KEY, { ...cleanupOf(stored.get(CLEANUP_KEY)), ...cleanup }]);
       if (trashDays !== undefined) entries.push([TRASH_DAYS_KEY, trashDays]);
       if (filesLimitGb !== undefined) entries.push([FILES_LIMIT_KEY, filesLimitGb]);
+      if (searchSegment !== undefined) entries.push([SEARCH_SEGMENT_KEY, searchSegment]);
       if (api?.perMinute !== undefined) entries.push([API_PER_MINUTE_KEY, api.perMinute]);
       if (api?.newAddressesPerHour !== undefined) entries.push([API_NEW_ADDRESSES_KEY, api.newAddressesPerHour]);
       await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);

@@ -555,15 +555,17 @@ export function useUpdateSettings() {
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;
+      searchSegment?: number;
       api?: { perMinute?: number; newAddressesPerHour?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上
-    onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, cleanup }) => {
+    onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, searchSegment, cleanup }) => {
       const simple: Partial<ServerSettings> = {};
       if (blockRemoteImages !== undefined) simple.blockRemoteImages = blockRemoteImages;
       if (trashDays !== undefined) simple.trashDays = trashDays;
       if (filesLimitGb !== undefined) simple.filesLimitGb = filesLimitGb;
+      if (searchSegment !== undefined) simple.searchSegment = searchSegment;
       if (Object.keys(simple).length === 0 && !cleanup) return;
       const previous = qc.getQueryData<ServerSettings>(keys.settings);
       qc.setQueryData<ServerSettings>(keys.settings, (current) =>
@@ -575,6 +577,8 @@ export function useUpdateSettings() {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
       // 附件存储的额度改了，用量那一栏要按新的数重算
       if (patch.filesLimitGb !== undefined) void qc.invalidateQueries({ queryKey: keys.storage });
+      // 搜索结果是按旧的"往前查多少封"算的，而且搜索列表是 static、invalidate 刷不动，所以直接删掉，下次打开重新搜
+      if (patch.searchSegment !== undefined) qc.removeQueries({ queryKey: keys.lists, predicate: isSearchList });
     },
     onError: (_error, _patch, context) => {
       // 先退回改之前的样子：再取一遍也失败（比如断网）时，页面不会停在没存上的值上，设置页也还认得出"有改动没存"。

@@ -481,6 +481,11 @@ export const en: Messages = {
     blockImages: "Block remote images in emails",
     blockImagesHint:
       "When on, images show only after you choose “Load images”, so senders can't tell whether you opened the email. When off, images load on their own and senders can see when and roughly where you opened it.",
+    search: "Search",
+    searchSegment: "Emails one search looks through",
+    searchSegmentUnit: "emails",
+    searchSegmentHint:
+      "One search looks through at most this many emails, newest first (trash not included). If it doesn't reach the end, “Search further back” appears under the list. A bigger number reaches older mail in one go but reads more of the database each time. Cloudflare's free plan allows 5 million row reads a day; once they run out, the database pauses for the rest of the day and incoming mail stops too. In the worst case one search reads about twice this number of rows. From {{min}} to {{max}}, {{fallback}} by default.",
     cleanup: "Auto cleanup",
     cleanupMain: "Clean up mail automatically",
     cleanupMainHint:

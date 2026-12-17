@@ -466,6 +466,11 @@ export const zh = {
     blockImages: "屏蔽邮件里的远程图片",
     blockImagesHint:
       "开着时，图片要点“加载图片”才显示，发件人不知道你有没有打开邮件。关掉后图片自动加载，发件人能知道你打开邮件的时间和大致位置。",
+    search: "搜索",
+    searchSegment: "一次搜索往前查多少封邮件",
+    searchSegmentUnit: "封",
+    searchSegmentHint:
+      "搜索一次从最新的邮件往前最多查这么多封（回收站里的不算）；没查到头时，列表底部会出现“继续往前搜”。填得大，一次能查到更早的邮件，但每次搜索读数据库也更多。Cloudflare 免费套餐每天能读 500 万行，读满后数据库当天暂停，连收信也会停；最坏一次搜索约读这个数的两倍。可以填 {{min}} 到 {{max}}，默认 {{fallback}}。",
     cleanup: "自动清理",
     cleanupMain: "自动清理邮件",
     cleanupMainHint:
