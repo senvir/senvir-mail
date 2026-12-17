@@ -60,7 +60,7 @@ describe("引导进度", () => {
     const c = client();
     // 首页靠这个知道"还没人设过密码"，直接带去引导页；临时邮箱接口本身要登录
     expect(await stateOf(c)).toEqual({ hasPassword: false, authed: false, totp: false, onboarding: 1, reset: false });
-    expect((await c.get("/anon/state")).status).toBe(401);
+    expect((await c.get("/mailboxes")).status).toBe(401);
     // 引导第 1 步要在设密码之前就显示两步验证的二维码，所以这一个接口不用登录
     expect((await c.send("POST", "/auth/totp/start")).status).toBe(200);
     expect((await c.send("POST", "/auth/setup", { password: PASSWORD })).status).toBe(200);

@@ -62,7 +62,7 @@ If you prefer not to provide a token, click “Set up by hand, without a token�
 
 ### 3. Pick domains
 
-Select the domains that will receive mail. Any added domain can have long-term mailboxes. Which domains can be used for temporary addresses is chosen under “Settings → Temp mail”.
+Select the domains that will receive mail. Any added domain can have mailboxes.
 
 You can add domains later under “Settings → Domains & forwarding”.
 
@@ -107,7 +107,7 @@ Choose how to upgrade when a new version comes out. You can leave this unset and
 
 For how the two differ and what to watch out for, see the [Upgrade Guide](upgrade.en.md#choose-how-to-upgrade).
 
-Click “Finish and open admin” to start using the app. In the sidebar, click “New mailbox” to create a long-term mailbox such as `me@<your-domain>`.
+Click “Finish and open admin” to start using the app. On the Inbox page, click “New mailbox” to create a mailbox such as `me@<your-domain>`.
 
 ## 3. Add to home screen
 

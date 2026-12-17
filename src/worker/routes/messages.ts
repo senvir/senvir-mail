@@ -1,11 +1,11 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-
+import { INBOX_CATEGORY_ID } from "../../shared/rules";
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
-import { mailOfKind } from "../mail/kind";
+import { mailInCategory } from "../mail/kind";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
@@ -17,9 +17,15 @@ const SEARCH_BODY_CHARS = 20_000;
 
 export const BATCH_ACTIONS = ["read", "unread", "star", "unstar", "trash", "restore", "delete"] as const;
 
+/** 这封信所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+export const addressKind = sql<
+  "mailbox" | "unclaimed"
+>`(SELECT a.kind FROM addresses a WHERE a.id = ${messages.addressId})`;
+
 export const listColumns = {
   id: messages.id,
   addressId: messages.addressId,
+  addressKind,
   toAddr: messages.toAddr,
   fromAddr: messages.fromAddr,
   fromName: messages.fromName,
@@ -50,6 +56,7 @@ export function toListItem(row: ListRow) {
   return {
     id: row.id,
     addressId: row.addressId,
+    addressKind: row.addressKind,
     toAddr: row.toAddr,
     fromAddr: row.fromAddr,
     fromName: row.fromName,
@@ -67,8 +74,11 @@ export function toListItem(row: ListRow) {
   };
 }
 
+/** 库里的一整封邮件，加上所属地址的类型（列表行和详情共用） */
+type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" };
+
 /** 一封邮件的全部内容（读信时用） */
-function toDetail(env: Env, row: typeof messages.$inferSelect) {
+function toDetail(env: Env, row: MessageRow) {
   return {
     ...toListItem(row),
     textBody: row.textBody,
@@ -87,7 +97,7 @@ function toDetail(env: Env, row: typeof messages.$inferSelect) {
  * 读信接口的回答（后台和匿名页共用）。
  * 正文在数据库里被截断过、原文又还在的话，回答里的正文会换成完整的（见 fullDetailResponse）。
  */
-export async function detailResponse<E extends AppEnv>(c: Context<E>, row: typeof messages.$inferSelect) {
+export async function detailResponse<E extends AppEnv>(c: Context<E>, row: MessageRow) {
   const detail = toDetail(c.env, row);
   const full = await fullDetailResponse(c.env, row, detail);
   // 换上完整正文的那份和下面这份形状一样（只是 truncated 变成了 false），所以接口的类型只按下面这份算
@@ -142,11 +152,11 @@ function searchCondition(q: string): SQL | undefined {
 }
 
 const listQuery = z.object({
-  /** all：全部长期邮箱；anon：全部匿名地址；trash：回收站；数字：某一个邮箱 */
+  /** trash：回收站；starred：所有加星的邮件（不含回收站）；category:编号：某个分类；数字：某一个地址 */
   scope: z
     .string()
-    .regex(/^(?:all|anon|trash|[1-9]\d{0,15})$/)
-    .default("all"),
+    .regex(/^(?:trash|starred|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/)
+    .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
@@ -163,17 +173,19 @@ export const messageRoutes = new Hono<AppEnv>()
 
     if (scope === "trash") {
       where.push(isNotNull(messages.deletedAt));
+    } else if (scope === "starred") {
+      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领
+      where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
     } else {
       where.push(isNull(messages.deletedAt));
-      if (scope === "all" || scope === "anon") {
-        // "全部邮箱"只汇总长期邮箱，"匿名邮件"只汇总匿名地址，未认领的邮件哪边都不混进来
-        where.push(mailOfKind(db, scope === "all" ? "long" : "anon"));
+      if (scope.startsWith("category:")) {
+        where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {
         where.push(eq(messages.addressId, Number(scope)));
       }
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
-    if (filter === "starred") where.push(eq(messages.isStarred, true));
+    if (filter === "starred" && scope !== "starred") where.push(eq(messages.isStarred, true));
     if (q) where.push(searchCondition(q));
     if (before) where.push(beforeCursor(before));
 
@@ -184,7 +196,11 @@ export const messageRoutes = new Hono<AppEnv>()
   .get("/:id", async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const row = await c.var.db.select().from(messages).where(eq(messages.id, id)).get();
+    const row = await c.var.db
+      .select({ ...getTableColumns(messages), addressKind })
+      .from(messages)
+      .where(eq(messages.id, id))
+      .get();
     if (!row) return c.json({ error: "not_found" as const }, 404);
     return detailResponse(c, row);
   })

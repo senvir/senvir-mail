@@ -9,25 +9,27 @@ import {
   TRASH_DAYS,
 } from "../shared/rules";
 import { type Db, getDb, getSetting } from "./db";
-import { addresses, messages } from "./db/schema";
-import { mailOfKind } from "./mail/kind";
+import { addresses, categories, messages } from "./db/schema";
+import { mailInCategory, unclaimedMail } from "./mail/kind";
 import { sweepRawOrphans } from "./storage";
 
 /**
- * 自动清理：定时把"到期"的邮件彻底删掉（规则和天数见 shared/rules.ts）。
+ * 自动清理：定时把"到期"的邮件彻底删掉。
  *
- * 什么不会被自动删：
- * - 加了星标的邮件（已经在回收站里的除外：那是用户自己删的）；
- * - 长期邮箱里没读过的邮件。匿名地址和未认领地址的邮件大多没人点开，"没读过"在那里不算"想留着"，到期照删。
+ * - 回收站、未认领地址按设置页里的开关和天数；
+ * - 正式邮箱按所属分类的保留天数（分类里设了"不删"就永远不自动删）。
+ * 加了星标的邮件都不会被自动删（已经在回收站里的除外：那是用户自己删的）。
  */
 
 export const CLEANUP_KEY = "cleanup";
 
-/** 存着的几项和默认值合起来。读取的地方都走它，免得默认值在两边各写一份 */
-export const cleanupOf = (stored: unknown): CleanupSwitches => ({
-  ...CLEANUP_DEFAULTS,
-  ...(stored as Partial<CleanupSwitches> | undefined),
-});
+/** 存着的开关和默认值合起来，只认现在还在的规则。读取的地方都走它，免得默认值在两边各写一份 */
+export const cleanupOf = (stored: unknown): CleanupSwitches => {
+  const value = (stored ?? {}) as Partial<CleanupSwitches>;
+  return Object.fromEntries(
+    CLEANUP_RULES.map((rule) => [rule, value[rule] ?? CLEANUP_DEFAULTS[rule]]),
+  ) as CleanupSwitches;
+};
 
 export async function getCleanup(db: Db): Promise<CleanupSwitches> {
   return cleanupOf(await getSetting(db, CLEANUP_KEY, {}));
@@ -47,29 +49,43 @@ const DAY_MS = 86_400_000;
  */
 const BATCH = 100;
 
-/** 跑一轮清理。返回每条规则这次删了几封（没开的规则是 0） */
-export async function runCleanup(env: Env, now = Date.now()): Promise<Record<CleanupRule, number>> {
+/** 跑一轮清理。返回这一轮删了几封（按规则分别数；分类的保留天数合在 retention 里） */
+export async function runCleanup(
+  env: Env,
+  now = Date.now(),
+): Promise<Record<CleanupRule, number> & { retention: number }> {
   const db = getDb(env);
-  const [on, trashDays] = await Promise.all([getCleanup(db), getTrashDays(db)]);
+  const [on, trashDays, cats] = await Promise.all([
+    getCleanup(db),
+    getTrashDays(db),
+    db.select({ id: categories.id, retentionDays: categories.retentionDays }).from(categories),
+  ]);
   const days = { ...CLEANUP_DAYS, trash: trashDays };
   const before = (rule: CleanupRule) => new Date(now - days[rule] * DAY_MS);
-  const kept = (rule: CleanupRule, ...more: SQL[]) =>
-    and(isNull(messages.deletedAt), lt(messages.receivedAt, before(rule)), eq(messages.isStarred, false), ...more);
+  /** 到期的邮件：不在回收站、到了截止时间、没加星标（再加各自的范围条件） */
+  const dueMail = (cutoff: Date, ...more: SQL[]) =>
+    and(isNull(messages.deletedAt), lt(messages.receivedAt, cutoff), eq(messages.isStarred, false), ...more);
   const due: Record<CleanupRule, SQL | undefined> = {
     trash: lt(messages.deletedAt, before("trash")),
-    anon: kept("anon", mailOfKind(db, "anon")),
-    unclaimed: kept("unclaimed", mailOfKind(db, "unclaimed")),
-    longRead: kept("longRead", eq(messages.isRead, true), mailOfKind(db, "long")),
+    unclaimed: dueMail(before("unclaimed"), unclaimedMail(db)),
   };
 
-  const removed: Record<CleanupRule, number> = { trash: 0, anon: 0, unclaimed: 0, longRead: 0 };
+  const removed: Record<CleanupRule, number> & { retention: number } = { trash: 0, unclaimed: 0, retention: 0 };
+  const deleteBatch = (where: SQL | undefined) =>
+    db
+      .delete(messages)
+      .where(inArray(messages.id, db.select({ id: messages.id }).from(messages).where(where).limit(BATCH)))
+      .returning({ id: messages.id });
   for (const rule of CLEANUP_RULES) {
     if (!on[rule]) continue;
-    const rows = await db
-      .delete(messages)
-      .where(inArray(messages.id, db.select({ id: messages.id }).from(messages).where(due[rule]).limit(BATCH)))
-      .returning({ id: messages.id });
-    removed[rule] = rows.length;
+    removed[rule] = (await deleteBatch(due[rule])).length;
+  }
+
+  // 分类的保留天数：每个分类单独定，不跟着设置页的开关走
+  for (const category of cats) {
+    if (category.retentionDays === null) continue;
+    const cutoff = new Date(now - category.retentionDays * DAY_MS);
+    removed.retention += (await deleteBatch(dueMail(cutoff, mailInCategory(db, category.id)))).length;
   }
 
   if (on.unclaimed) {

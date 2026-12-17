@@ -14,6 +14,10 @@ export const textareaClass =
 export const linkClass =
   "rounded-sm text-left text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
 
+/** 弹窗底部的删除这类危险操作：长得像链接的按钮，红色下划线 */
+export const destructiveLinkClass =
+  "rounded-sm py-2 text-destructive text-sm underline decoration-destructive/30 underline-offset-4 outline-none hover:decoration-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:mr-auto sm:py-0";
+
 /** 表单的出错提示；没有错误时什么都不显示。data-form-error 让设置页保存失败时能找到它、滚过去 */
 export function ErrorText({ children }: { children: string | null }) {
   return children ? (

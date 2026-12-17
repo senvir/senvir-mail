@@ -62,7 +62,7 @@ export const apiKeyRoutes = new Hono<AppEnv>()
     return c.json({ items: rows.map((row) => keyView(row, countOf.get(row.id) ?? 0)) });
   })
 
-  /** 给"只限选定的地址"挑地址：按地址或备注搜，长期、匿名、未认领的都算 */
+  /** 给"只限选定的地址"挑地址：按地址或备注搜，正式邮箱和未认领的都算 */
   .get("/address-options", queryParams(z.object({ q: z.string().trim().max(100).optional() })), async (c) => {
     const { q } = c.req.valid("query");
     const needle = q ? searchNeedle(q) : null;

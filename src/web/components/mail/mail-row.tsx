@@ -88,10 +88,10 @@ export function MailRow({
   picked: boolean;
   /** 正在多选：点这一行是选上或取消，不是打开 */
   selecting: boolean;
-  /** 在"全部邮箱"、所有匿名信和回收站里，显示这封信是发给哪个地址的 */
+  /** 在分类、星标和回收站里，显示这封信是发给哪个地址的 */
   showTo: boolean;
-  /** "全部邮箱"和所有匿名信里，收件地址可以点，去看那个邮箱（匿名地址）的信 */
-  toLink?: "mailbox" | "anon";
+  /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
+  toLink?: boolean;
   canStar: boolean;
   onOpen: () => void;
   onPick: () => void;
@@ -171,8 +171,8 @@ export function MailRow({
               <ArrowRight className="size-3 shrink-0" />
               {toLink && !selecting ? (
                 <Link
-                  {...(toLink === "anon"
-                    ? { to: "/admin/anon/$addressId", params: { addressId: String(mail.addressId) } }
+                  {...(mail.addressKind === "unclaimed"
+                    ? { to: "/admin/unclaimed/$addressId", params: { addressId: String(mail.addressId) } }
                     : { to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(mail.addressId) } })}
                   className="relative z-10 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >

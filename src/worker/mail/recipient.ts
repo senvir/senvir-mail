@@ -8,7 +8,7 @@ export type RecipientDecision =
       accept: true;
       addressId: number;
       address: string;
-      /** 长期邮箱设了转发、而且目标已通过验证时才有：转到哪、站内还留不留 */
+      /** 邮箱设了转发、而且目标已通过验证时才有：转到哪、站内还留不留 */
       forward: { to: string; keep: boolean } | null;
     }
   /** reason 会出现在发件人收到的退信里，所以用英文、说人话 */
@@ -24,8 +24,8 @@ const collectsUnknown = (domain: { unknownPolicy: UnknownPolicy }) => domain.unk
 
 /**
  * 一封信收不收：
- * - 建过的地址（长期、匿名）：没暂停就收；
- * - 没建过的地址：用过的匿名地址一律拒收；域名设成了"收进未认领"就先替它建一个未认领地址再收；其余拒收。
+ * - 建过的地址（正式邮箱）：没暂停就收；
+ * - 没建过的地址：用过的一律拒收；域名设成了"收进未认领"就先替它建一个未认领地址再收；其余拒收。
  *   已经在"未认领"里的地址也看域名现在的设置：域名改回"拒收"后，它跟着拒收。
  * 拒收时发件人会收到退信。
  */
@@ -51,7 +51,7 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
     if (row.paused) return { accept: false, reason: REJECT_PAUSED };
     if (row.kind === "unclaimed" && !collectsUnknown(row)) return reject;
     const forward =
-      row.kind === "long" && row.forwardTo && row.forwardVerifiedAt
+      row.kind === "mailbox" && row.forwardTo && row.forwardVerifiedAt
         ? { to: row.forwardTo, keep: row.forwardKeep }
         : null;
     return { accept: true, addressId: row.id, address, forward };

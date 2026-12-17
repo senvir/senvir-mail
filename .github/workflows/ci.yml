@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    # release-please 用机器人身份开的发版 PR 要人工批准才会跑工作流，没人点批准就会在合并时记为失败。
+    # 发版 PR 只改这三个发版文件，跳过它们；合并到 main 后的 push 检查和普通 PR 照旧跑
+    paths-ignore:
+      - .release-please-manifest.json
+      - CHANGELOG.md
+      - package.json
 
 permissions:
   contents: read

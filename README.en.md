@@ -19,17 +19,17 @@ An open-source, self-hosted mailbox for your own domain, built on Cloudflare
   <img src="docs/images/inbox-light.en.webp" alt="Admin console inbox: the mailbox list on the left, the message list in the middle, and a verification code email open on the right, with the code displayed as keycaps">
 </picture>
 
-SenvirMail is a self-hosted mailbox for receiving email on your own domain, built on Cloudflare Workers. The application and all of its data live in your own Cloudflare account, and the free plan is sufficient for personal use. Whoever deploys it is the administrator: create long-term mailboxes such as `me@example.com` in the admin console, or generate temporary addresses in one click on the anonymous page for website sign-ups and verification codes.
+SenvirMail is a self-hosted mailbox for receiving email on your own domain, built on Cloudflare Workers. The application and all of its data live in your own Cloudflare account, and the free plan is sufficient for personal use. Whoever deploys it is the administrator: create mailboxes such as `me@example.com` in the admin console, organize them into categories, or generate a random-prefix address in one click for website sign-ups and verification codes.
 
 ## Features
 
-- **Long-term mailboxes**: create any number of addresses in the admin console, browse mail by mailbox, unread or starred, and forward mail to an existing mailbox.
-- **Temporary addresses**: once signed in, generate an address in one click on the temp mail page, with a prefix of random characters or memorable words in a format you can customize. The page is not open to anyone else.
+- **Mailbox categories**: create any number of addresses in the admin console and organize them into categories (built-in Inbox plus your own, each with its own keep days); or generate a random-prefix address in one click, with a prefix of random characters or memorable words in a format you can customize; mailboxes can forward mail to an existing mailbox.
+- **Starred**: star mail you want to keep and find it all under Starred in the sidebar.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
-- **Open API**: with a key, scripts can fetch codes or links, read mail and create anonymous addresses; each key can be limited in permission and in the addresses it can reach.
+- **Open API**: with a key, scripts can fetch codes or links, read mail and create addresses (optionally in a category); each key can be limited in permission and in the addresses it can reach.
 - **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.
 - **Attachments and original messages**: with Cloudflare R2 enabled, download attachments and view or download original messages (optional).
-- **Automatic cleanup**: trash, anonymous mail, unclaimed mail and old read mail are cleaned up on a schedule, with a warning when the database approaches capacity.
+- **Automatic cleanup**: trash, unclaimed mail and mail past each category's keep days are cleaned up on a schedule, with a warning when the database approaches capacity.
 - **Desktop and mobile**: responsive layout, installable to the home screen as a PWA, dark mode, and an English and Chinese interface.
 - **Real-time updates**: new mail appears instantly without refreshing.
 - **Update notifications and one-click updates**: the admin console tells you when a new version is out; set it up once, and one click on “Update” upgrades the site, database migrations included.
@@ -62,7 +62,7 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
 - [Upgrade Guide](docs/guide/upgrade.en.md): update notifications, three ways to upgrade, rolling back and backing up data
-- [Open API](docs/guide/api.en.md): create keys so scripts can fetch codes, read mail and create anonymous addresses, with examples and error codes for every endpoint
+- [Open API](docs/guide/api.en.md): create keys so scripts can fetch codes, read mail and create addresses, with examples and error codes for every endpoint
 - [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
 
 ## Roadmap
@@ -70,14 +70,14 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
 - **Later**:
-  - Mail organization: archive, folders, labels (applied mainly by scripts and mail rules), snooze, advanced search
+  - Mail organization: archive, labels (applied mainly by scripts and mail rules), snooze, advanced search
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
-  - Mailbox management: groups, pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
-  - Mail export and import; more configurable cleanup periods (currently only the trash period is adjustable); expiry times for temporary addresses
+  - Mailbox management: pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
+  - Mail export and import; more configurable cleanup rules
   - Sending and replying, signatures, templates, auto-reply
   - Multiple users, invitation codes, login history and session management
   - Telegram notifications for new mail
-  - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen long-term mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
+  - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
 - **Long term**: mail client access (IMAP / SMTP); fetching mail from external mailboxes such as Gmail or QQ Mail (for now, use their automatic forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-forward-mail-from-gmail-or-qq-mail))
 
 Feature requests and bug reports are welcome via [GitHub Issues](https://github.com/senvir/senvir-mail/issues).

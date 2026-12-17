@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -268,12 +267,6 @@ export function LoginScreen({ totp, reset }: { totp: boolean; reset: boolean }) 
         <Disclosure title={totp ? t("auth.forgotWithCode") : t("auth.forgot")} open={helpOpen} onToggle={setHelpOpen}>
           {reset ? <ResetForm /> : <ResetSteps />}
         </Disclosure>
-        <Link
-          to="/"
-          className="justify-self-start rounded-sm text-muted-foreground text-sm underline decoration-input underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          {t("auth.goAnon")}
-        </Link>
       </div>
     </AuthShell>
   );

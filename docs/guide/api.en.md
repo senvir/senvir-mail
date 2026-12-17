@@ -2,14 +2,14 @@
 
 [简体中文](api.md) | English
 
-The open API is for your own scripts: with a key, and without signing in to the admin console, they can fetch codes or links, read mail, or create anonymous addresses. A typical use is automated sign-up testing: the script creates an address, signs up on the target site with it, then fetches the verification code.
+The open API is for your own scripts: with a key, and without signing in to the admin console, they can fetch codes or links, read mail, or create addresses. A typical use is automated sign-up testing: the script creates an address, signs up on the target site with it, then fetches the verification code.
 
 - [Creating a key](#creating-a-key)
 - [Making requests](#making-requests)
 - [Latest code or link](#latest-code-or-link)
 - [Listing an address's mail](#listing-an-addresss-mail)
 - [Reading one message](#reading-one-message)
-- [Creating an anonymous address](#creating-an-anonymous-address)
+- [Creating an address in a category](#creating-an-address-in-a-category)
 - [Error codes](#error-codes)
 - [Rate limits](#rate-limits)
 - [Sites behind Cloudflare Access](#sites-behind-cloudflare-access)
@@ -18,7 +18,7 @@ The open API is for your own scripts: with a key, and without signing in to the 
 
 In the admin console, open “Settings → Open API”, click “Create key”, enter a name and choose:
 
-- **Permission**: “Read only” can fetch codes and read mail; “Read + create anonymous addresses” can also create addresses.
+- **Permission**: “Read only” can fetch codes and read mail; “Read + create addresses” can also create addresses.
 - **Scope**: “All addresses”; “Selected addresses only” (up to 100); or “Only addresses it creates”, for scripts that only work with addresses they create themselves. Whatever the scope, a key can always read the addresses it created.
 
 Creating or regenerating a key asks for the admin password again. The full key is shown only once, so copy it right away. If you lose it, regenerate it; the old key stops working immediately.
@@ -124,9 +124,9 @@ The `id` comes from the mail list. Returns the plain-text body and attachment de
 - `truncated` is `true` when the body was too long and only the first part was stored.
 - `attachments` lists file names and sizes (in bytes) only; there is no download. Images embedded in the body don't count as attachments.
 
-## Creating an anonymous address
+## Creating an address in a category
 
-Needs a key with “Read + create anonymous addresses”.
+Needs a key with “Read + create addresses”.
 
 ```
 POST /api/open/addresses
@@ -136,9 +136,10 @@ The body is JSON, and every field is optional:
 
 | Field | Description |
 | --- | --- |
-| `prefix` | The part before the `@`. If left out, a random one is generated in the address format set under “Settings → Anonymous page” |
-| `domain` | The domain to use; it must be checked under “Settings → Temp mail”. If left out, the default domain is used |
-| `memo` | A note of up to 200 characters, to help you find the address in the anonymous address pool |
+| `prefix` | The part before the `@`. If left out, a random one is generated in the address style set under “Settings → Domains & forwarding → New mailbox” |
+| `domain` | The domain to use (any added domain works). If left out, the default domain is used |
+| `category` | Which category to put it in: category name (string) or id (number). If left out, Inbox |
+| `memo` | A note of up to 200 characters, to help you find the mailbox under Manage mailboxes |
 
 ```bash
 curl -H "Authorization: Bearer smk_…" \
@@ -157,7 +158,7 @@ On success it returns `201`:
 }
 ```
 
-The new address can be seen and deleted under Temp mail in the admin console. Its mail is cleaned up like that of other temporary addresses, following the temporary mail rule under “Settings → Storage & cleanup”. The [hourly limit for new addresses](#rate-limits) applies.
+The new address can be seen and deleted under Manage mailboxes; it goes into the category you picked (Inbox if omitted), and its mail is cleaned up by that category's keep days. The [hourly limit for new addresses](#rate-limits) applies.
 
 ## Error codes
 
@@ -169,7 +170,8 @@ Errors come with the matching HTTP status and `{"error": "<code>"}`:
 | 401 | `invalid_key` | No key, a malformed key, or a key that was deleted or regenerated |
 | 403 | `read_only_key` | A read-only key tried to create an address |
 | 404 | `not_found` | The address or message doesn't exist, is in the trash, or is outside this key's scope |
-| 404 | `domain_not_found` | The given domain doesn't exist or can't be used for anonymous addresses; without a domain, no domain is available for anonymous addresses yet |
+| 404 | `category_not_found` | The given category doesn't exist |
+| 404 | `domain_not_found` | The given domain doesn't exist; without a domain, no domain has been added yet |
 | 409 | `prefix_reserved` | The prefix is reserved, such as `admin` or `postmaster` |
 | 409 | `address_taken` | The address is in use |
 | 409 | `address_used` | The address was used before and is never handed out again |

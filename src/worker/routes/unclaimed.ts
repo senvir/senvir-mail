@@ -2,10 +2,10 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { MEMO_MAX } from "../../shared/rules";
+import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
 import { idIn } from "../db";
 import { addresses, messages } from "../db/schema";
-import { mailOfKind } from "../mail/kind";
+import { unclaimedMail } from "../mail/kind";
 import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
 import { lastMailAt, mailCount } from "./mailboxes";
 import { contains, listColumns, searchNeedle, toListItem } from "./messages";
@@ -19,7 +19,7 @@ const isUnclaimed = (id: number) => and(eq(addresses.id, id), eq(addresses.kind,
 
 /**
  * 后台的"未认领"：发到没建过的地址的邮件（域名要设成"收进未认领"才会有）。
- * 每个这样的地址在 addresses 表里有一行，类型是 unclaimed；"建成正式邮箱"只是把类型改成 long，邮件不用搬。
+ * 每个这样的地址在 addresses 表里有一行，类型是 unclaimed；"建成正式邮箱"改成 mailbox 放进收件箱，邮件不用搬。
  */
 export const unclaimedRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -46,7 +46,7 @@ export const unclaimedRoutes = new Hono<AppEnv>()
       db
         .select({ n: count() })
         .from(messages)
-        .where(and(isNull(messages.deletedAt), mailOfKind(db, "unclaimed"))),
+        .where(and(isNull(messages.deletedAt), unclaimedMail(db))),
     ]);
 
     // 每个地址最近的几封：按地址一个个去取它最新的那几行，不会把这些地址的邮件全读一遍
@@ -89,13 +89,13 @@ export const unclaimedRoutes = new Hono<AppEnv>()
     return c.json({ address: row });
   })
 
-  /** 建成正式邮箱：改成长期邮箱，已经收到的邮件跟着过去 */
+  /** 建成正式邮箱：改成 mailbox 放进收件箱，已经收到的邮件跟着过去 */
   .post("/:id/claim", jsonBody(z.object({ memo: z.string().trim().max(MEMO_MAX).default("") })), async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     const row = await c.var.db
       .update(addresses)
-      .set({ kind: "long", memo: c.req.valid("json").memo })
+      .set({ kind: "mailbox", categoryId: INBOX_CATEGORY_ID, memo: c.req.valid("json").memo })
       .where(isUnclaimed(id))
       .returning({ id: addresses.id })
       .get();

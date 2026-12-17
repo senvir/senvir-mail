@@ -1,79 +1,141 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronsUpDown, ExternalLink, Ghost, Inbox, LogOut, type LucideIcon, Settings, UserRound } from "lucide-react";
+import {
+  ChevronsUpDown,
+  Ellipsis,
+  Folder,
+  Inbox,
+  LogOut,
+  type LucideIcon,
+  Plus,
+  Settings,
+  Star,
+  UserRound,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
+import { CategoryDialog } from "@/components/category-dialogs";
 import { ThemeToggle } from "@/components/prefs";
 import { useStorageAlert } from "@/components/storage-alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHasNewVersion } from "@/components/update";
-import { useCounts, useLogout, useMailboxes } from "@/lib/queries";
+import { categoryLabel, categoryUnread } from "@/lib/categories";
+import { type Category, useCategories, useLogout, useMailboxes, useMoveCategory } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const navItemClass =
   "group flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sidebar-foreground/70 text-sm outline-none transition-colors hover:bg-foreground/6 hover:text-sidebar-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50";
 const navActiveClass =
   "bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--highlight)] hover:bg-sidebar-accent";
+const moreButtonClass =
+  "mr-0.5 size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/category:opacity-100 data-[state=open]:opacity-100";
 
+/**
+ * 侧栏里的一行：整行是一块按钮（悬停和高亮铺满整行），给的菜单（分类行尾的「⋯」）放在这一行里面。
+ * 菜单平时隐身，鼠标停在行上、键盘移到它上面或者菜单打开时才露出来。
+ */
 function NavItem({
   to,
+  params,
   icon: Icon,
   label,
   count,
+  active,
+  menu,
   onNavigate,
 }: {
   to: string;
+  params?: Record<string, string>;
   icon: LucideIcon;
   label: string;
   /** 右边的灰色数字（未读数），0 不显示 */
   count?: number;
+  active: boolean;
+  menu?: ReactNode;
   onNavigate?: () => void;
 }) {
-  // 高亮和 aria-current 交给 Link 自己判断，不算网址里"正在看哪封信"的参数
   return (
-    <Link
-      to={to}
-      onClick={onNavigate}
-      activeOptions={{ exact: true, includeSearch: false }}
-      className={navItemClass}
-      activeProps={{ className: navActiveClass }}
+    <div
+      className={cn(
+        "group/category flex h-8 shrink-0 items-center gap-0.5 rounded-md text-sm transition-colors has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-sidebar-ring/50",
+        active ? navActiveClass : "text-sidebar-foreground/70 hover:bg-foreground/6 hover:text-sidebar-foreground",
+      )}
     >
-      <Icon className="size-4 shrink-0 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count ? <span className="meta-text shrink-0 text-muted-foreground text-xs">{count}</span> : null}
-    </Link>
+      <Link
+        to={to}
+        params={params}
+        onClick={onNavigate}
+        className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 outline-none"
+      >
+        <Icon className={cn("size-4 shrink-0", active ? "text-sidebar-accent-foreground" : "text-muted-foreground")} />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {count ? (
+          <span className={cn("meta-text shrink-0 text-xs", active ? "" : "text-muted-foreground")}>{count}</span>
+        ) : null}
+      </Link>
+      {menu}
+    </div>
+  );
+}
+
+/** 分类行尾的「⋯」菜单：点开是编辑、上下移或保留天数 */
+function CategoryMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: { label: string; disabled?: boolean; onSelect: () => void }[];
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("category.more", { name: label })}
+          title={t("category.more", { name: label })}
+          className={moreButtonClass}
+        >
+          <Ellipsis className="size-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((item) => (
+          <DropdownMenuItem key={item.label} disabled={item.disabled} onSelect={item.onSelect}>
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 /**
- * 侧栏各项点过去的地方：已经在看某个地址时点自己那一项，留在这个地址上（以后加了星标、已发送这些，
- * 在它们之间换来换去时也一样）；从另一边过来就回到"全部"
- */
-function useNavTargets() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  return {
-    inbox: /^\/admin\/mailbox\/\d+/.exec(pathname)?.[0] ?? "/admin",
-    anon: /^\/admin\/anon\/\d+/.exec(pathname)?.[0] ?? "/admin/anon",
-  };
-}
-
-/**
- * 后台侧边栏：顶上是名字和深浅色切换；上面一区是"看哪一类信"（收件箱、匿名，以后加星标、已发送这些和标签），
- * 最底下是账号和设置图标。看哪个邮箱、去邮箱管理都在邮件列表头部的下拉里。手机里放进抽屉，内容不变。
+ * 后台侧边栏：顶上是名字和深浅色切换。上面一区是分类（收件箱和自建分类），中间一条细线隔开，
+ * 下面一区是邮件状态（这一轮只有星标；以后的草稿、已发送、已归档这些加在这里）。最底下是账号和设置图标。
+ * 看哪个邮箱都在邮件列表头部的下拉里。手机里放进抽屉，内容不变。
  */
 export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
-  const targets = useNavTargets();
-  const unread = (useMailboxes().data ?? []).reduce((sum, mailbox) => sum + mailbox.unread, 0);
-  const anonUnread = useCounts().data?.anonUnread;
+  const categories = useCategories().data ?? [];
+  const mailboxes = useMailboxes().data ?? [];
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const currentMailboxId = /^\/admin\/mailbox\/(\d+)/.exec(pathname)?.[1];
+  const currentMailbox = mailboxes.find((mailbox) => String(mailbox.id) === currentMailboxId);
+  const move = useMoveCategory();
+  const [editing, setEditing] = useState<{ category: Category | null } | null>(null);
+  const custom = categories.filter((category) => !category.inbox);
 
   return (
     <div className="flex h-full flex-col">
@@ -82,22 +144,86 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
         <ThemeToggle />
       </div>
 
-      <nav aria-label={t("nav.label")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
-        <NavItem to={targets.inbox} icon={Inbox} label={t("nav.inbox")} count={unread} onNavigate={onNavigate} />
-        <NavItem to={targets.anon} icon={Ghost} label={t("nav.anon")} count={anonUnread} onNavigate={onNavigate} />
-        {/* 下面空着：以后放星标、已发送这些和标签 */}
+      <nav aria-label={t("nav.label")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
+        <div className="flex flex-col gap-0.5">
+          {categories.map((category) => {
+            const label = categoryLabel(category, t("nav.inbox"));
+            const stays = currentMailbox && currentMailbox.categoryId === category.id;
+            const target: { to: string; params?: Record<string, string>; path: string } = stays
+              ? {
+                  to: "/admin/mailbox/$mailboxId",
+                  params: { mailboxId: String(currentMailbox.id) },
+                  path: `/admin/mailbox/${currentMailbox.id}`,
+                }
+              : category.inbox
+                ? { to: "/admin", path: "/admin" }
+                : {
+                    to: "/admin/category/$categoryId",
+                    params: { categoryId: String(category.id) },
+                    path: `/admin/category/${category.id}`,
+                  };
+            const index = custom.findIndex((item) => item.id === category.id);
+            const items = category.inbox
+              ? [{ label: t("category.retentionMenu"), onSelect: () => setEditing({ category }) }]
+              : [
+                  { label: t("category.edit"), onSelect: () => setEditing({ category }) },
+                  {
+                    label: t("category.moveUp"),
+                    disabled: index <= 0,
+                    onSelect: () => move.mutate({ id: category.id, direction: "up" }),
+                  },
+                  {
+                    label: t("category.moveDown"),
+                    disabled: index === -1 || index >= custom.length - 1,
+                    onSelect: () => move.mutate({ id: category.id, direction: "down" }),
+                  },
+                ];
+            return (
+              <NavItem
+                key={category.id}
+                to={target.to}
+                params={target.params}
+                icon={category.inbox ? Inbox : Folder}
+                label={label}
+                count={categoryUnread(mailboxes, category.id)}
+                active={pathname === target.path}
+                onNavigate={onNavigate}
+                menu={<CategoryMenu label={label} items={items} />}
+              />
+            );
+          })}
+          <button type="button" onClick={() => setEditing({ category: null })} className={cn(navItemClass, "w-full")}>
+            <Plus className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-left">{t("category.new")}</span>
+          </button>
+        </div>
+
+        <hr className="my-2 border-sidebar-border" />
+
+        <div className="flex flex-col gap-0.5">
+          <NavItem
+            to="/admin/starred"
+            icon={Star}
+            label={t("nav.starred")}
+            active={pathname === "/admin/starred"}
+            onNavigate={onNavigate}
+          />
+          {/* 下面空着：以后加草稿、已发送、已归档这些邮件状态，哪个功能做了对应那一项才出现 */}
+        </div>
       </nav>
 
       <div className="flex shrink-0 items-center gap-1 px-2 pb-2">
-        <AccountMenu onNavigate={onNavigate} />
+        <AccountMenu />
         <SettingsLink onNavigate={onNavigate} />
       </div>
+
+      {editing ? <CategoryDialog category={editing.category} onClose={() => setEditing(null)} /> : null}
     </div>
   );
 }
 
-/** 侧栏最底下的账号：头像和"管理员"，点开是打开匿名页、退出登录 */
-function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
+/** 侧栏最底下的账号：头像和"管理员"，点开是退出登录 */
+function AccountMenu() {
   const { t } = useTranslation();
   const logout = useLogout();
   return (
@@ -117,13 +243,6 @@ function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width)">
-        <DropdownMenuItem asChild>
-          <Link to="/" onClick={onNavigate}>
-            <ExternalLink />
-            {t("nav.openAnon")}
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
         <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>
           <LogOut />
           {t("auth.logout")}

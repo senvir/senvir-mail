@@ -18,8 +18,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, fallbackErrorKey } from "@/lib/api";
 
-/** 地址已经不在时，空状态里那个"回列表"的按钮回到邮箱管理的哪一栏 */
-type Back = "anon" | "unclaimed";
+/** 地址已经不在时，空状态里那个"回列表"的按钮回到邮箱管理的未认领一栏 */
+type Back = "unclaimed";
 
 /** 头部「⋯」菜单里的一项操作 */
 export interface AddressAction {
@@ -29,10 +29,9 @@ export interface AddressAction {
 }
 
 /**
- * 匿名地址、未认领地址点进去后的整页：这个地址收到的邮件（列表 + 读信区）。
- * 头部一行：地址下拉（各页自己给）、备注、可选的"临时"小标记（鼠标放上去才显示说明）；右边复制地址和收着各种操作的「⋯」。
- * 两处只有文案、菜单里的操作、头部的下拉和弹窗不一样，那些由各自的页面给。
- * 地址还没读出来时显示"加载中"或报错；地址已经不在了（删掉了、转成长期邮箱了）就说明白，并给一个回列表的按钮。
+ * 未认领地址点进去后的整页：这个地址收到的邮件（列表 + 读信区）。
+ * 头部一行：地址下拉、备注、可选的"临时"小标记（鼠标放上去才显示说明）；右边复制地址和收着各种操作的「⋯」。
+ * 地址还没读出来时显示"加载中"或报错；地址已经不在了（删掉了、建成正式邮箱了）就说明白，并给一个回列表的按钮。
  */
 export function AddressMailPage({
   address,

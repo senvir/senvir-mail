@@ -5,8 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { MailView } from "@/components/mail/mail-view";
-import { AnonTab } from "@/components/manage/anon-tab";
-import { LongTab } from "@/components/manage/long-tab";
+import { MailboxesTab } from "@/components/manage/mailboxes-tab";
 import { UnclaimedTab } from "@/components/manage/unclaimed-tab";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -18,20 +17,22 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/admin/manage/$tab")({
   // 回收站那一栏在网址里记着正在看哪封信
   validateSearch: validateMailSearch,
-  // 网址里写了不认识的页签就去"长期"
+  // 网址里写了不认识的页签（包括以前的 long / anon）就去「邮箱」
   beforeLoad: ({ params }) => {
-    if (!toManageTab(params.tab)) throw redirect({ to: "/admin/manage/$tab", params: { tab: "long" }, replace: true });
+    if (!toManageTab(params.tab)) {
+      throw redirect({ to: "/admin/manage/$tab", params: { tab: "mailboxes" }, replace: true });
+    }
   },
   component: ManagePage,
 });
 
 /**
- * 邮箱管理：长期、匿名、未认领、回收站四栏，每栏一个网址。勾选几个可以一起操作，点了就生效（删除类先确认）；
+ * 邮箱管理：邮箱、未认领、回收站三栏，每栏一个网址。勾选几个可以一起操作，点了就生效（删除类先确认）；
  * 点地址名去看它的信，按后退回到原来那一栏。
  */
 function ManagePage() {
   const { t } = useTranslation();
-  const tab = toManageTab(Route.useParams().tab) ?? "long";
+  const tab = toManageTab(Route.useParams().tab) ?? "mailboxes";
   // 手机上在回收站里读信时，读信区占满整屏，标题和页签让出来（和别处读信时一样）
   const { mail } = Route.useSearch();
   const reading = tab === "trash" && mail !== undefined;
@@ -39,14 +40,12 @@ function ManagePage() {
   const counts = useCounts();
   // 页签上的数字：都是页面上已经有的数，不为这儿多问服务器。回收站没有现成的数，就不标
   const numbers: Partial<Record<ManageTab, number>> = {
-    long: mailboxes.data?.length,
-    anon: counts.data?.pool,
+    mailboxes: mailboxes.data?.length,
     unclaimed: counts.data?.unclaimed,
   };
 
   const content: Record<ManageTab, ReactNode> = {
-    long: <LongTab />,
-    anon: <AnonTab />,
+    mailboxes: <MailboxesTab />,
     unclaimed: <UnclaimedTab />,
     trash: <TrashTab />,
   };

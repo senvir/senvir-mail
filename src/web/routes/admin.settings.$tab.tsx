@@ -2,12 +2,12 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AnonSettingsSection } from "@/components/anon-settings";
 import { OpenApiSettings } from "@/components/api-keys";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
 import { ErrorText, FieldLabel, linkClass, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
+import { NewMailboxSettings } from "@/components/new-mailbox-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
 import { SettingsBlock } from "@/components/settings-parts";
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/admin/settings/$tab")({
 /**
  * 设置：左边一列页签（和内容并排、合起来居中），右边只显示选中那个页签的内容（屏幕窄时页签横着排在内容上面，一行排不下就换行）。
  * 每个页签是一个网址；换页签只是同一页换了参数，页面不重新加载。
- * 域名与转发、匿名页、存储与清理、账号与安全都存在服务器上，跟着账号走；
+ * 域名与转发、存储与清理、账号与安全、开放 API 都存在服务器上，跟着账号走；
  * 通用里的语言和外观只存在这台设备的浏览器里，最下面是服务状态。
  * 改动先暂存，点标题栏右边的"保存"一起生效（弹窗里的操作、语言和外观除外，当场生效）。
  */
@@ -53,14 +53,10 @@ function SettingsPage() {
     domains: (
       <>
         <DomainSettings />
+        <NewMailboxSettings />
         <ForwardTargetSettings />
         <CloudflareKeySettings />
       </>
-    ),
-    anon: (
-      <SettingsBlock title={t("settings.anonPage")} hint={t("settings.anonPageHint")}>
-        <AnonSettingsSection />
-      </SettingsBlock>
     ),
     storage: <StorageSettings />,
     account: <SecuritySettings />,

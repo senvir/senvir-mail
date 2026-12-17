@@ -59,7 +59,7 @@ Afterwards, **the first person to open the site can set a new password**, so ope
 
 ## How do I forward mail from Gmail or QQ Mail?
 
-SenvirMail cannot sign in to other mailboxes to fetch mail. Instead, set up automatic forwarding in the original mailbox to a long-term mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
+SenvirMail cannot sign in to other mailboxes to fetch mail. Instead, set up automatic forwarding in the original mailbox to a mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
 
 First, create the receiving mailbox in the admin console, such as `me@<your-domain>`.
 
@@ -76,7 +76,7 @@ Limitations of this approach: only mail received after forwarding is set up is f
 
 ## How can a script fetch verification codes?
 
-Use the open API: create a key under “Settings → Open API”, and a script that sends the key can fetch the latest verification code or link for an address, read mail and create anonymous addresses. See [Open API](api.en.md) for examples and error codes for every endpoint.
+Use the open API: create a key under “Settings → Open API”, and a script that sends the key can fetch the latest verification code or link for an address, read mail and create addresses. See [Open API](api.en.md) for examples and error codes for every endpoint.
 
 If the site is behind Cloudflare Access, Access blocks the script's requests. Add a Bypass rule for `/api/open/` or use a service token, as described in [Open API](api.en.md#sites-behind-cloudflare-access).
 
@@ -102,7 +102,7 @@ The deployment creates the bucket for original messages and connects it automati
 For personal use, usually yes. The main limits are listed below (see [Cloudflare's pricing page](https://developers.cloudflare.com/workers/platform/pricing/) for authoritative figures):
 
 - **Requests**: the free plan allows 100,000 requests per day, and static assets do not count. New mail is delivered by real-time push rather than repeated refreshes; in testing, 20 open pages used about 1% of the daily allowance.
-- **Database**: a free D1 database holds 500 MB, and both message bodies and settings are stored there. “Settings → Storage & cleanup” in the admin console shows usage; you are warned at 80%, and once the database is full, new mail is rejected. With automatic cleanup on (expired trash, anonymous mail and unclaimed mail are deleted), it rarely fills up.
+- **Database**: a free D1 database holds 500 MB, and both message bodies and settings are stored there. “Settings → Storage & cleanup” in the admin console shows usage; you are warned at 80%, and once the database is full, new mail is rejected. With automatic cleanup on (expired trash, unclaimed mail and mail past each category's keep days are deleted), it rarely fills up.
 - **Attachment storage**: R2 is free for the first 10 GB each month, and usage beyond that is billed. You can set a usage limit for this app in the admin console; exceeding it only triggers a warning and never stops storage.
 - **Receiving**: Cloudflare Email Routing is free, with a limit of 25 MB per message.
 
@@ -112,7 +112,7 @@ These allowances are shared across the entire Cloudflare account, so usage by ot
 
 The current version is receive-only; to reply, use your usual mailbox. Sending is on the [roadmap](../../README.en.md#roadmap).
 
-You can also forward mail from a long-term mailbox to your usual mailbox automatically: first add a forwarding address under “Settings → Domains & forwarding” (Cloudflare sends a verification email to it, and it can be used once you click the link), then select it under “Forward to” in that mailbox's settings.
+You can also forward mail from a mailbox to your usual mailbox automatically: first add a forwarding address under “Settings → Domains & forwarding” (Cloudflare sends a verification email to it, and it can be used once you click the link), then select it under “Forward to” in that mailbox's settings.
 
 ## Where is my data stored?
 

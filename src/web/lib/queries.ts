@@ -8,17 +8,24 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { anonKeys } from "@/lib/anon";
 import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
-/** 邮件列表看的是哪一处：全部长期邮箱、所有匿名信、回收站，或者某一个地址 */
-export type MailScope = { kind: "all" } | { kind: "anon" } | { kind: "trash" } | { kind: "mailbox"; id: number };
+/** 邮件列表看的是哪一处：某个分类、所有星标邮件、回收站，或者某一个邮箱 */
+export type MailScope =
+  | { kind: "category"; id: number }
+  | { kind: "starred" }
+  | { kind: "trash" }
+  | { kind: "mailbox"; id: number };
 export type MailFilter = "all" | "unread" | "starred";
 export type MailAction = "read" | "unread" | "star" | "unstar" | "trash" | "restore" | "delete";
 
-export const scopeKey = (scope: MailScope) => (scope.kind === "mailbox" ? String(scope.id) : scope.kind);
+export const scopeKey = (scope: MailScope) => {
+  if (scope.kind === "category") return `category:${scope.id}`;
+  if (scope.kind === "mailbox") return String(scope.id);
+  return scope.kind;
+};
 
 /** 这个操作会不会让邮件离开它现在所在的列表（进回收站、恢复、彻底删除） */
 export const movesMail = (action: MailAction) => action === "trash" || action === "restore" || action === "delete";
@@ -27,10 +34,11 @@ export const keys = {
   auth: ["auth"] as const,
   health: ["health"] as const,
   domains: ["domains"] as const,
+  categories: ["categories"] as const,
   mailboxes: ["mailboxes"] as const,
   /** 邮箱管理里每个邮箱有几封信。挂在 mailboxes 下面，邮箱列表重拉时它也跟着重拉 */
   mailboxTotals: ["mailboxes", "totals"] as const,
-  /** 侧栏上"未认领""匿名池"旁边的数字 */
+  /** 侧栏和邮箱管理上的数字：未认领里几个地址有信、存储快满了没有 */
   counts: ["counts"] as const,
   settings: ["settings"] as const,
   /** 存储页：用量、附件存储接没接上、占用最多的邮箱 */
@@ -38,9 +46,6 @@ export const keys = {
   lists: ["messages", "list"] as const,
   list: (scope: MailScope, filter: MailFilter, q: string) => ["messages", "list", scopeKey(scope), filter, q] as const,
   detail: (id: number) => ["messages", "detail", id] as const,
-  pool: ["pool"] as const,
-  poolList: (q: string) => ["pool", "list", q] as const,
-  poolAddress: (id: number) => ["pool", "address", id] as const,
   unclaimed: ["unclaimed"] as const,
   unclaimedList: (q: string) => ["unclaimed", "list", q] as const,
   unclaimedAddress: (id: number) => ["unclaimed", "address", id] as const,
@@ -59,16 +64,13 @@ export const keys = {
 const fetchAuth = () => call(api.auth.state.$get());
 const fetchHealth = () => call(api.health.$get());
 const fetchDomains = async () => (await call(api.domains.$get())).domains;
+const fetchCategories = async () => (await call(api.categories.$get())).categories;
 const fetchMailboxes = async () => (await call(api.mailboxes.$get())).mailboxes;
 const fetchMailboxTotals = async () =>
   new Map((await call(api.mailboxes.totals.$get())).totals.map((row) => [row.id, row.messages]));
 const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
 const fetchStorage = () => call(api.storage.$get());
-const fetchPool = (q: string, before: number | null) =>
-  call(api.pool.$get({ query: { ...(q ? { q } : {}), ...(before ? { before: String(before) } : {}) } }));
-const fetchPoolAddress = async (id: number) =>
-  (await call(api.pool[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q } : {} }));
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
@@ -93,16 +95,15 @@ export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
 export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
 export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
+export type Category = Awaited<ReturnType<typeof fetchCategories>>[number];
 export type Mailbox = Awaited<ReturnType<typeof fetchMailboxes>>[number];
 export type UnknownPolicy = Domain["unknownPolicy"];
 export type ServerSettings = Awaited<ReturnType<typeof fetchSettings>>;
-export type AnonSettings = ServerSettings["anon"];
+export type NewMailboxSettings = ServerSettings["newMailbox"];
 export type StorageInfo = Awaited<ReturnType<typeof fetchStorage>>;
 export type MailPage = Awaited<ReturnType<typeof fetchList>>;
 export type MailItem = MailPage["items"][number];
 export type MailDetail = Awaited<ReturnType<typeof fetchDetail>>;
-export type PoolPage = Awaited<ReturnType<typeof fetchPool>>;
-export type PoolItem = PoolPage["items"][number];
 export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"][number];
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
@@ -121,8 +122,12 @@ export function useDomains() {
   return useQuery({ queryKey: keys.domains, queryFn: fetchDomains });
 }
 
+export function useCategories() {
+  return useQuery({ queryKey: keys.categories, queryFn: fetchCategories, refetchInterval: usePollInterval() });
+}
+
 /*
- * 会因为"来了新邮件"而变的数据（邮箱的未读数、邮件列表、未认领、匿名池）都带一个 refetchInterval：
+ * 会因为"来了新邮件"而变的数据（分类和邮箱的未读数、邮件列表、未认领）都带一个 refetchInterval：
  * 实时连接通着时不定时刷新，新邮件由推送来触发；连接断了才每 30 秒自己刷新一次。
  */
 
@@ -176,26 +181,6 @@ export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
 }
 
 /** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
-export function usePoolList(q: string, keep = false) {
-  return useInfiniteQuery({
-    queryKey: keys.poolList(q),
-    queryFn: ({ pageParam }) => fetchPool(q, pageParam),
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last.nextBefore,
-    refetchInterval: usePollInterval(),
-    placeholderData: keep ? keepPreviousData : undefined,
-  });
-}
-
-// 在地址之间来回切换时，新地址读回来前先留着上一个，整页不会闪成"加载中"
-export function usePoolAddress(id: number) {
-  return useQuery({
-    queryKey: keys.poolAddress(id),
-    queryFn: () => fetchPoolAddress(id),
-    placeholderData: keepPreviousData,
-  });
-}
-
 export function useUnclaimedList(q: string, keep = false) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
@@ -214,33 +199,23 @@ export function useUnclaimedAddress(id: number) {
 }
 
 /**
- * 把邮箱、邮件列表、匿名池、未认领和各处的数字都重新拉一遍。两种时候用：
- * 来了新邮件（或者实时连接断过又连上）；匿名池、未认领里的地址变了（删除、转正、认领）。
- * 等邮箱列表拉回来才算完：转正、认领之后页面会跳到新邮箱，那时侧栏里得已经有它。
+ * 把分类、邮箱、邮件列表、未认领和各处的数字都重新拉一遍。两种时候用：
+ * 来了新邮件（或者实时连接断过又连上）；未认领里的地址变了（删除、建成邮箱）。
+ * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.counts, keys.pool, keys.unclaimed]) {
+  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
     void qc.invalidateQueries({ queryKey });
   }
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
 }
 
-export function useUpdatePoolMemo() {
+/** 未认领的地址建成正式邮箱 */
+export function useClaimAddress() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, memo }: { id: number; memo: string }) =>
-      call(api.pool[":id"].$patch({ param: { id: String(id) }, json: { memo } })),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.pool }),
-    // 一次存完再存下一次：连着改两回时，先发的不会后到、把后改的盖掉
-    scope: { id: "pool-memo" },
-  });
-}
-
-/** 匿名地址转成长期邮箱 */
-export function usePromoteAddress() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => call(api.pool[":id"].promote.$post({ param: { id: String(id) } })),
+      call(api.unclaimed[":id"].claim.$post({ param: { id: String(id) }, json: { memo } })),
     onSuccess: () => refreshMailData(qc),
   });
 }
@@ -257,24 +232,6 @@ async function inBatches(ids: number[], send: (chunk: number[]) => Promise<unkno
 function afterAddressDelete(qc: QueryClient) {
   qc.removeQueries({ queryKey: ["messages", "detail"] });
   return refreshMailData(qc);
-}
-
-export function useDeletePoolAddresses() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inBatches(ids, (chunk) => call(api.pool.delete.$post({ json: { ids: chunk } }))),
-    onSettled: () => afterAddressDelete(qc),
-  });
-}
-
-/** 未认领的地址建成正式邮箱 */
-export function useClaimAddress() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, memo }: { id: number; memo: string }) =>
-      call(api.unclaimed[":id"].claim.$post({ param: { id: String(id) }, json: { memo } })),
-    onSuccess: () => refreshMailData(qc),
-  });
 }
 
 export function useDeleteUnclaimed() {
@@ -337,11 +294,13 @@ export function useMailAction() {
       }
     },
     onSettled: (_data, error, { ids, action, quiet }) => {
-      // 未读数（侧栏、邮箱下拉、每个匿名地址）和未认领的数字要跟着变；星标不影响这些，就不用重新数
+      // 未读数（侧栏、分类、邮箱下拉）和未认领的数字要跟着变；星标不影响这些，就不用重新数
       if (action !== "star" && action !== "unstar") {
-        for (const queryKey of [keys.mailboxes, keys.counts, keys.pool]) void qc.invalidateQueries({ queryKey });
+        for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
       }
-      if (error || (movesMail(action) && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
+      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除也让列表重新拉
+      const leavesList = movesMail(action) || action === "unstar";
+      if (error || (leavesList && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
       if (error) for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id) });
       if (action === "delete" && !error) for (const id of ids) qc.removeQueries({ queryKey: keys.detail(id) });
     },
@@ -356,13 +315,34 @@ export function useEmptyTrash() {
   });
 }
 
+/** 建了、删了或换了分类的邮箱之后：列表、分类（邮箱数）和邮箱列表一起重拉 */
+function refreshAfterMove(qc: QueryClient) {
+  for (const queryKey of [keys.lists, keys.categories]) void qc.invalidateQueries({ queryKey });
+  return qc.invalidateQueries({ queryKey: keys.mailboxes });
+}
+
 export function useCreateMailbox() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { localPart: string; domainId: number; memo: string }) =>
+    mutationFn: async (input: { localPart?: string; domainId?: number; memo: string; categoryId: number }) =>
       (await call(api.mailboxes.$post({ json: input }))).mailbox,
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.mailboxes }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.categories });
+      return qc.invalidateQueries({ queryKey: keys.mailboxes });
+    },
   });
+}
+
+/** 改了一个或一批邮箱之后要重拉哪些数据：动了转发设置就重拉转发目标；换了分类就重拉列表和分类；邮箱列表总是重拉 */
+function refreshAfterMailboxPatch(
+  qc: QueryClient,
+  patch: { forwardTargetId?: number | null; forwardKeep?: boolean; categoryId?: number },
+) {
+  if (patch.forwardTargetId !== undefined || patch.forwardKeep !== undefined) {
+    void qc.invalidateQueries({ queryKey: keys.forwardTargets });
+  }
+  if (patch.categoryId !== undefined) return refreshAfterMove(qc);
+  return qc.invalidateQueries({ queryKey: keys.mailboxes });
 }
 
 export function useUpdateMailbox() {
@@ -379,12 +359,9 @@ export function useUpdateMailbox() {
       forwardTargetId?: number | null;
       /** 转发后站内还留不留一份 */
       forwardKeep?: boolean;
+      categoryId?: number;
     }) => call(api.mailboxes[":id"].$patch({ param: { id: String(id) }, json: patch })),
-    onSuccess: () => {
-      // 转发目标上"有几个邮箱在用"的数字也跟着变
-      void qc.invalidateQueries({ queryKey: keys.forwardTargets });
-      return qc.invalidateQueries({ queryKey: keys.mailboxes });
-    },
+    onSuccess: (_data, patch) => refreshAfterMailboxPatch(qc, patch),
     // 一次改完再改下一次：连着改两回备注时，先发的不会后到、把后改的盖掉
     scope: { id: "mailbox-update" },
   });
@@ -394,14 +371,11 @@ export function useDeleteMailbox() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => call(api.mailboxes[":id"].$delete({ param: { id: String(id) } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.mailboxes });
-      void qc.invalidateQueries({ queryKey: keys.lists });
-    },
+    onSuccess: () => refreshAfterMove(qc),
   });
 }
 
-/** 邮箱管理里一次改一批长期邮箱：暂停/恢复，或统一转发 */
+/** 邮箱管理里一次改一批邮箱：暂停/恢复，统一转发，或移到同一个分类 */
 export function useBatchMailboxes() {
   const qc = useQueryClient();
   return useMutation({
@@ -413,10 +387,10 @@ export function useBatchMailboxes() {
       paused?: boolean;
       forwardTargetId?: number | null;
       forwardKeep?: boolean;
+      categoryId?: number;
     }) => inBatches(ids, (chunk) => call(api.mailboxes.batch.$post({ json: { ids: chunk, ...patch } }))),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: keys.forwardTargets });
-      return qc.invalidateQueries({ queryKey: keys.mailboxes });
+    onSettled: (_data, _error, patch) => {
+      void refreshAfterMailboxPatch(qc, patch);
     },
   });
 }
@@ -432,9 +406,44 @@ export function useDeleteMailboxes() {
 
 export const fetchMailboxStats = (id: number) => call(api.mailboxes[":id"].stats.$get({ param: { id: String(id) } }));
 
-/** 域名加了、删了、改了：域名列表重取，临时地址能用哪些域名也跟着变 */
+/** 分类新建、改名、设保留天数、调顺序都只改分类本身 */
+export function useCreateCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; retentionDays: number | null }) =>
+      (await call(api.categories.$post({ json: input }))).category,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+  });
+}
+
+export function useUpdateCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...patch }: { id: number; name?: string; retentionDays?: number | null }) =>
+      (await call(api.categories[":id"].$patch({ param: { id: String(id) }, json: patch }))).category,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+  });
+}
+
+export function useDeleteCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => call(api.categories[":id"].$delete({ param: { id: String(id) } })),
+    onSuccess: () => refreshAfterMove(qc),
+  });
+}
+
+export function useMoveCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, direction }: { id: number; direction: "up" | "down" }) =>
+      call(api.categories[":id"].move.$post({ param: { id: String(id) }, json: { direction } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+  });
+}
+
+/** 域名加了、删了、改了：域名列表重取 */
 function refreshDomains(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: anonKeys.state });
   return qc.invalidateQueries({ queryKey: keys.domains });
 }
 
@@ -511,8 +520,8 @@ export function useDeleteApiKey() {
   });
 }
 
-/** 临时邮箱设置里能改的项 */
-export type AnonSettingsPatch = Partial<AnonSettings>;
+/** 新建邮箱设置里能改的项 */
+export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 
 /** 改设置：只传要改的那几项，服务器返回改完后的全部设置 */
 export function useUpdateSettings() {
@@ -520,14 +529,14 @@ export function useUpdateSettings() {
   return useMutation({
     mutationFn: (patch: {
       blockRemoteImages?: boolean;
-      anon?: AnonSettingsPatch;
+      newMailbox?: NewMailboxSettingsPatch;
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;
       api?: { perMinute?: number; newAddressesPerHour?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
-    // 白名单：以后新加一组"点保存才生效"的设置（像匿名页那样）不会被顺手先改到页面上
+    // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上
     onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, cleanup }) => {
       const simple: Partial<ServerSettings> = {};
       if (blockRemoteImages !== undefined) simple.blockRemoteImages = blockRemoteImages;
@@ -542,8 +551,6 @@ export function useUpdateSettings() {
     },
     onSuccess: (saved, patch) => {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
-      // 匿名页的口令、域名、人机验证可能变了
-      void qc.invalidateQueries({ queryKey: anonKeys.all });
       // 附件存储的额度改了，用量那一栏要按新的数重算
       if (patch.filesLimitGb !== undefined) void qc.invalidateQueries({ queryKey: keys.storage });
     },
@@ -558,10 +565,8 @@ export function useUpdateSettings() {
 
 /**
  * 设密码和登录：成功后重新问一遍登录状态，页面就从登录页换成后台。
- * 匿名页那边"我现在算谁"也跟着变了（登录后不用口令），一起作废。
  */
 function refreshIdentity(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: anonKeys.all });
   return qc.invalidateQueries({ queryKey: keys.auth });
 }
 

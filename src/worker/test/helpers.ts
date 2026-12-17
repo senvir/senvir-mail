@@ -21,6 +21,11 @@ export async function clearData(): Promise<void> {
       "raw_orphans",
     ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
+  // 收件箱（id=1）是迁移建好的内置分类，不能删；自建的清掉，收件箱的保留天数也恢复成默认
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM categories WHERE id <> 1"),
+    env.DB.prepare("UPDATE categories SET retention_days = NULL WHERE id = 1"),
+  ]);
 }
 
 /**

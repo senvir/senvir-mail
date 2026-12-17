@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 
-import { anonRoutes } from "./routes/anon";
 import { apiKeyRoutes } from "./routes/api-keys";
 import { authRoutes } from "./routes/auth";
+import { categoryRoutes } from "./routes/categories";
 import { cloudflareRoutes } from "./routes/cloudflare";
 import { type AppEnv, withDb } from "./routes/common";
 import { domainRoutes } from "./routes/domains";
@@ -12,7 +12,6 @@ import { forwardTargetRoutes } from "./routes/forward-targets";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
 import { openRoutes } from "./routes/open";
-import { poolRoutes } from "./routes/pool";
 import { realtimeRoutes } from "./routes/realtime";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
@@ -43,6 +42,7 @@ const routes = app
   })
   .route("/auth", authRoutes)
   .route("/domains", domainRoutes)
+  .route("/categories", categoryRoutes)
   .route("/mailboxes", mailboxRoutes)
   .route("/messages", messageRoutes)
   .route("/settings", settingsRoutes)
@@ -51,8 +51,6 @@ const routes = app
   .route("/update", updateRoutes)
   .route("/cloudflare", cloudflareRoutes)
   .route("/forward-targets", forwardTargetRoutes)
-  .route("/anon", anonRoutes)
-  .route("/pool", poolRoutes)
   .route("/unclaimed", unclaimedRoutes)
   .route("/realtime", realtimeRoutes)
   .route("/api-keys", apiKeyRoutes);

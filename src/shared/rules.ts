@@ -19,6 +19,15 @@ export const DOMAIN_NAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])
 /** 邮箱备注最长多少字 */
 export const MEMO_MAX = 200;
 
+/** 内置的「收件箱」分类的编号；迁移里先建好这一行，不能改名、不能删 */
+export const INBOX_CATEGORY_ID = 1;
+
+/** 自建分类的名字最长多少字 */
+export const CATEGORY_NAME_MAX = 30;
+
+/** 分类的信保留天数可以填的范围 */
+export const CATEGORY_RETENTION = { min: 1, max: 3650 } as const;
+
 /**
  * 匿名页不让用的前缀。这些地址是给域名的管理者留的：
  * 签发网站证书的机构会往 admin@、postmaster@ 这类地址发确认信，谁收得到谁就能给这个域名申请证书。
@@ -41,12 +50,12 @@ export const RESERVED_LOCAL_PARTS: ReadonlySet<string> = new Set([
   "sslwebmaster",
 ]);
 
-/** 匿名页随机前缀的长度：可设范围和默认值 */
-export const ANON_PREFIX_LENGTH = { min: 6, max: 20, fallback: 8 } as const;
+/** 随机前缀的长度：可设范围和默认值 */
+export const ADDRESS_PREFIX_LENGTH = { min: 6, max: 20, fallback: 8 } as const;
 
-/** 临时邮箱生成地址的样式：random 是随机字符，words 是易记单词（按下面的格式拼） */
-export const ANON_STYLES = ["random", "words"] as const;
-export type AnonStyle = (typeof ANON_STYLES)[number];
+/** 生成地址的样式：random 是随机字符，words 是易记单词（按下面的格式拼） */
+export const ADDRESS_STYLES = ["random", "words"] as const;
+export type AddressStyle = (typeof ADDRESS_STYLES)[number];
 
 /**
  * 易记单词样式的地址格式。{word} 是一个单词，{num} 是一位数字，{rand} 是一个随机字母或数字，
@@ -109,22 +118,20 @@ export const TRASH_DAYS = { min: 1, max: 365, fallback: 30 } as const;
 export const FILES_LIMIT_GB = { min: 1, max: 1000, fallback: 10 } as const;
 
 /**
- * 自动清理的四条规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值；另外三条第一版固定）：
+ * 自动清理里还留在设置页的两条固定规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值）：
  * - trash：回收站里的邮件，从进回收站那天算；
- * - anon / unclaimed：匿名地址、未认领地址的邮件，从收到那天算；
- * - longRead：长期邮箱里已读、没加星标的邮件，从收到那天算。
+ * - unclaimed：未认领地址的邮件，从收到那天算。
+ * 正式邮箱按所属分类的保留天数清理（见 categories.retention_days），不在这里。
  */
-export const CLEANUP_RULES = ["trash", "anon", "unclaimed", "longRead"] as const;
+export const CLEANUP_RULES = ["trash", "unclaimed"] as const;
 export type CleanupRule = (typeof CLEANUP_RULES)[number];
 export const CLEANUP_DAYS: Record<CleanupRule, number> = {
   trash: TRASH_DAYS.fallback,
-  anon: 30,
   unclaimed: 30,
-  longRead: 180,
 };
-/** 每条规则开没开。默认前三条开着，"长期邮箱的已读旧邮件"关着 */
+/** 每条规则开没开。默认都开着 */
 export type CleanupSwitches = Record<CleanupRule, boolean>;
-export const CLEANUP_DEFAULTS: CleanupSwitches = { trash: true, anon: true, unclaimed: true, longRead: false };
+export const CLEANUP_DEFAULTS: CleanupSwitches = { trash: true, unclaimed: true };
 
 /** 正文里能直接显示的内嵌图片类型。SVG 不在里面：它里面能藏脚本 */
 export const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
@@ -145,7 +152,7 @@ export const ADDRESS_BATCH_MAX = 200;
 /** 开放 API 的密钥都以它开头，一眼能认出是 SenvirMail 的密钥 */
 export const API_KEY_PREFIX = "smk_";
 
-/** 开放 API 密钥的权限：read 只读；write 读，加上新建匿名地址 */
+/** 开放 API 密钥的权限：read 只读；write 读，加上新建地址 */
 export const API_KEY_PERMISSIONS = ["read", "write"] as const;
 export type ApiKeyPermission = (typeof API_KEY_PERMISSIONS)[number];
 

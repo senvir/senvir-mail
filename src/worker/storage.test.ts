@@ -306,26 +306,25 @@ describe("附件存储：删邮件时连同原文删掉", () => {
   });
 });
 
-describe("临时邮箱页：原文和附件", () => {
-  it("登录后能取原文和附件；没登录不行；删掉地址后原文也删掉", async () => {
-    const added = await admin.send("POST", "/domains", { name: "tmp.example" });
-    const { domain } = await added.json<{ domain: { id: number } }>();
-    await admin.send("PATCH", "/settings", { anon: { domainIds: [domain.id] } });
-    const created = await admin.send("POST", "/anon/addresses", {});
-    const { address } = await created.json<{ address: { id: number; address: string } }>();
+describe("新建邮箱：原文和附件", () => {
+  it("随机前缀新建的邮箱也能取原文和附件；没登录不行；删掉邮箱后原文也删掉", async () => {
+    await admin.send("POST", "/domains", { name: "tmp.example" });
+    const created = await admin.send("POST", "/mailboxes", {});
+    const { mailbox } = await created.json<{ mailbox: { id: number; address: string } }>();
+    expect(mailbox.address).toMatch(/^[a-z2-9]+@tmp\.example$/);
 
-    const raw = mailWithFiles("for alice", address.address);
-    const row = await receive(address.address, raw);
+    const raw = mailWithFiles("for alice", mailbox.address);
+    const row = await receive(mailbox.address, raw);
 
-    expect((await detailOf(admin, `/anon/messages/${row.id}`)).hasRaw).toBe(true);
-    expect(await textOf(await admin.get(`/anon/messages/${row.id}/raw`))).toBe(raw);
-    const image = await admin.get(`/anon/messages/${row.id}/attachments/0`);
+    expect((await detailOf(admin, `/messages/${row.id}`)).hasRaw).toBe(true);
+    expect(await textOf(await admin.get(`/messages/${row.id}/raw`))).toBe(raw);
+    const image = await admin.get(`/messages/${row.id}/attachments/0`);
     expect(image.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytesOf(PNG));
 
-    expect((await client("198.51.100.32").get(`/anon/messages/${row.id}/raw`)).status).toBe(401);
+    expect((await client("198.51.100.32").get(`/messages/${row.id}/raw`)).status).toBe(401);
 
-    expect((await admin.send("DELETE", `/anon/addresses/${address.id}`)).status).toBe(200);
+    expect((await admin.send("DELETE", `/mailboxes/${mailbox.id}`)).status).toBe(200);
     await vi.waitFor(async () => expect(await filesInBucket()).toEqual([]));
   });
 });
@@ -410,11 +409,11 @@ describe("存储用量", () => {
       limit: 10 * 1024 * 1024 * 1024,
       percent: 0,
     });
-    // 长期邮箱一个一行；未认领的地址合成一行
+    // 正式邮箱一个一行；未认领的地址合成一行
     expect(body.top).toEqual([
       { kind: "unclaimed", id: null, address: null, count: 2, bytes: guess1.raw_size + guess2.raw_size },
-      { kind: "long", id: news.id, address: "news@example.com", count: 2, bytes: big.raw_size + noRaw.raw_size },
-      { kind: "long", id: mailboxId, address: "hello@example.com", count: 1, bytes: small.raw_size },
+      { kind: "mailbox", id: news.id, address: "news@example.com", count: 2, bytes: big.raw_size + noRaw.raw_size },
+      { kind: "mailbox", id: mailboxId, address: "hello@example.com", count: 1, bytes: small.raw_size },
     ]);
     expect(body.devTools).toBe(false);
     expect((await client("198.51.100.9").get("/storage")).status).toBe(401);
@@ -457,15 +456,20 @@ describe("自动清理", () => {
       .run();
   }
 
-  /** 一个长期邮箱、一个匿名地址、一个未认领地址，各放几封不同年纪的邮件 */
+  /** 一个收件箱邮箱、一个保留 30 天的分类里的邮箱、一个未认领地址，各放几封不同年纪的邮件 */
   async function seedAll() {
     const { domainId } = await seedMailbox(admin);
     await admin.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" });
-    const added = await admin.send("POST", "/domains", { name: "tmp.example" });
-    const { domain } = await added.json<{ domain: { id: number } }>();
-    await admin.send("PATCH", "/settings", { anon: { domainIds: [domain.id] } });
-    const created = await admin.send("POST", "/anon/addresses", {});
-    const anon = (await created.json<{ address: { address: string } }>()).address.address;
+    await admin.send("POST", "/domains", { name: "tmp.example" });
+    const category = (
+      await (
+        await admin.send("POST", "/categories", { name: "临时", retentionDays: 30 })
+      ).json<{
+        category: { id: number };
+      }>()
+    ).category;
+    const created = await admin.send("POST", "/mailboxes", { categoryId: category.id });
+    const temp = (await created.json<{ mailbox: { address: string } }>()).mailbox.address;
 
     const put = async (to: string, subject: string, days: number, more?: Parameters<typeof age>[2]) => {
       const row = await receive(to, rawMail({ subject, text: "x" }));
@@ -479,9 +483,9 @@ describe("自动清理", () => {
     await put(long, "long read recent", 179, { read: true });
     await put(long, "trash old", 40, { trashedDays: 31, starred: true });
     await put(long, "trash recent", 400, { read: true, trashedDays: 29 });
-    await put(anon, "anon old", 31);
-    await put(anon, "anon starred old", 31, { starred: true });
-    await put(anon, "anon recent", 29);
+    await put(temp, "temp old", 31);
+    await put(temp, "temp starred old", 31, { starred: true });
+    await put(temp, "temp recent", 29);
     await put("sales@example.com", "unclaimed old", 31);
     await put("jobs@example.com", "unclaimed recent", 29);
     // 未认领的地址是收信时建的，都改成"两天前建的"，这样清空了的那个会被一起拿掉
@@ -497,11 +501,11 @@ describe("自动清理", () => {
       }>()
     ).results.map((row) => row.address);
 
-  it("默认开三条：回收站 30 天、匿名 30 天、未认领 30 天；星标的不删，原文一起删掉", async () => {
+  it("默认：回收站 30 天、未认领 30 天、保留 30 天的分类到期删；星标的都不删，原文一起删掉", async () => {
     await seedAll();
     expect(await filesInBucket()).toHaveLength(11);
 
-    expect(await runCleanup(env)).toEqual({ trash: 1, anon: 1, unclaimed: 1, longRead: 0 });
+    expect(await runCleanup(env)).toEqual({ trash: 1, unclaimed: 1, retention: 1 });
     expect(await subjects()).toEqual(
       [
         "long read old",
@@ -509,8 +513,8 @@ describe("自动清理", () => {
         "long starred old",
         "long read recent",
         "trash recent",
-        "anon starred old",
-        "anon recent",
+        "temp starred old",
+        "temp recent",
         "unclaimed recent",
       ].sort(),
     );
@@ -520,21 +524,18 @@ describe("自动清理", () => {
     expect(await unclaimedAddresses()).toEqual(["jobs@example.com"]);
 
     // 再跑一轮没有东西可删
-    expect(await runCleanup(env)).toEqual({ trash: 0, anon: 0, unclaimed: 0, longRead: 0 });
+    expect(await runCleanup(env)).toEqual({ trash: 0, unclaimed: 0, retention: 0 });
   });
 
-  it("打开“长期邮箱已读旧邮件”：只删读过、没加星标、超过 180 天的", async () => {
+  it("收件箱设了保留 180 天：超过的读没读都删，星标和没收到的日期不删", async () => {
     await seedAll();
-    expect((await admin.send("PATCH", "/settings", { cleanup: { longRead: true } })).status).toBe(200);
-    expect(await (await admin.get("/settings")).json()).toMatchObject({
-      cleanup: { trash: true, anon: true, unclaimed: true, longRead: true },
-    });
+    expect((await admin.send("PATCH", "/categories/1", { retentionDays: 180 })).status).toBe(200);
+    expect(await (await admin.get("/settings")).json()).toMatchObject({ cleanup: CLEANUP_DEFAULTS });
 
-    expect(await runCleanup(env)).toEqual({ trash: 1, anon: 1, unclaimed: 1, longRead: 1 });
+    expect(await runCleanup(env)).toEqual({ trash: 1, unclaimed: 1, retention: 3 });
+    expect(await subjects()).toEqual(expect.arrayContaining(["long starred old", "long read recent"]));
     expect(await subjects()).not.toContain("long read old");
-    expect(await subjects()).toEqual(
-      expect.arrayContaining(["long unread old", "long starred old", "long read recent"]),
-    );
+    expect(await subjects()).not.toContain("long unread old");
   });
 
   it("回收站放几天后清空可以改：调短了多删，调长了不删", async () => {
@@ -546,22 +547,22 @@ describe("自动清理", () => {
 
     // 调到 60 天：进回收站 31 天的那封还不到期
     expect(await (await admin.send("PATCH", "/settings", { trashDays: 60 })).json()).toMatchObject({ trashDays: 60 });
-    expect(await runCleanup(env)).toMatchObject({ trash: 0, anon: 1, unclaimed: 1 });
+    expect(await runCleanup(env)).toMatchObject({ trash: 0, unclaimed: 1, retention: 1 });
     expect(await subjects()).toEqual(expect.arrayContaining(["trash old", "trash recent"]));
 
-    // 调到 7 天：31 天和 29 天的两封都到期了；另外三条的天数不受影响
+    // 调到 7 天：31 天和 29 天的两封都到期了；别的规则不受影响
     await admin.send("PATCH", "/settings", { trashDays: 7 });
-    expect(await runCleanup(env)).toEqual({ trash: 2, anon: 0, unclaimed: 0, longRead: 0 });
-    expect(await subjects()).toEqual(expect.arrayContaining(["anon recent", "unclaimed recent", "long read old"]));
+    expect(await runCleanup(env)).toEqual({ trash: 2, unclaimed: 0, retention: 0 });
+    expect(await subjects()).toEqual(expect.arrayContaining(["temp recent", "unclaimed recent", "long read old"]));
   });
 
-  it("四条都关掉：什么都不删", async () => {
+  it("设置页的两个开关关掉：回收站和未认领不删，分类的保留天数照常", async () => {
     await seedAll();
     expect(await (await admin.get("/settings")).json()).toMatchObject({ cleanup: CLEANUP_DEFAULTS });
-    await admin.send("PATCH", "/settings", { cleanup: { trash: false, anon: false, unclaimed: false } });
+    await admin.send("PATCH", "/settings", { cleanup: { trash: false, unclaimed: false } });
 
-    expect(await runCleanup(env)).toEqual({ trash: 0, anon: 0, unclaimed: 0, longRead: 0 });
-    expect(await stored()).toHaveLength(11);
+    expect(await runCleanup(env)).toEqual({ trash: 0, unclaimed: 0, retention: 1 });
+    expect(await stored()).toHaveLength(10);
     expect(await unclaimedAddresses()).toEqual(["jobs@example.com", "sales@example.com"]);
   });
 
@@ -586,6 +587,6 @@ describe("自动清理", () => {
     const dev = await adminOn(envWith({ DEV_TOOLS: "1" }));
     expect(await (await dev.get("/storage")).json()).toMatchObject({ devTools: true });
     const res = await dev.send("POST", "/storage/cleanup");
-    expect(await res.json()).toEqual({ removed: { trash: 1, anon: 1, unclaimed: 1, longRead: 0 } });
+    expect(await res.json()).toEqual({ removed: { trash: 1, unclaimed: 1, retention: 1 } });
   });
 });

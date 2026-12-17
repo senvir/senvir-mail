@@ -5,6 +5,12 @@ name: PR title
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+    # release-please 用机器人身份开的发版 PR 要人工批准才会跑工作流，没人点批准就会在合并时记为失败。
+    # 发版 PR 只改这三个发版文件，标题也由 release-please 生成；跳过它们，合并到 main 后的检查照旧跑
+    paths-ignore:
+      - .release-please-manifest.json
+      - CHANGELOG.md
+      - package.json
 
 permissions:
   pull-requests: read

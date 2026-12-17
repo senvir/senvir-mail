@@ -8,6 +8,7 @@ import { CopyButton, CopyIcon } from "@/components/copy";
 import { ErrorText, Field, linkClass } from "@/components/form";
 import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
+import { ToggleGroup } from "@/components/toggle-group";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,8 +25,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { pickedAnonDomain } from "@/lib/anon";
 import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
+import { pickDomain } from "@/lib/domains";
 import { passwordErrorText } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
@@ -551,7 +552,7 @@ const SAMPLE_MAIL = {
 const SAMPLE_TIME = "2026-12-15T09:21:07.000Z";
 
 /** 一个接口的请求示例（带本站地址）和返回的样子 */
-function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
+function apiExample(endpoint: Endpoint, domain: string, newDomain: string) {
   const curl = `curl -H "Authorization: Bearer smk_…"`;
   const url = (path: string) => `"${location.origin}/api/open${path}"`;
   const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -607,7 +608,7 @@ function apiExample(endpoint: Endpoint, domain: string, anonDomain: string) {
         request: `${curl} \\\n  -d '{"memo": "signup test"}' \\\n  ${url("/addresses")}`,
         response: json({
           id: 57,
-          address: `sunny-maple@${anonDomain}`,
+          address: `sunny-maple@${newDomain}`,
           memo: "signup test",
           createdAt: SAMPLE_TIME,
         } satisfies InferResponseType<typeof api.open.addresses.$post, 201>),
@@ -623,13 +624,8 @@ function HowToUse() {
   const settings = useServerSettings();
   const domains = domainsQuery.data ?? [];
   const domain = domains[0]?.name ?? "example.com";
-  const anonIds = settings.data?.anon.domainIds ?? [];
-  const anonDomain = pickedAnonDomain(
-    domains.filter((item) => anonIds.includes(item.id)),
-    null,
-    settings.data?.anon.defaultDomainId ?? null,
-  )?.name;
-  const { request, response } = apiExample(endpoint, domain, anonDomain ?? domain);
+  const newDomain = pickDomain(domains, null, settings.data?.newMailbox.defaultDomainId)?.name ?? domain;
+  const { request, response } = apiExample(endpoint, domain, newDomain);
   const docs = `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${i18n.language === "en" ? "api.en.md" : "api.md"}`;
   const block = "meta-text overflow-x-auto whitespace-pre rounded-md border bg-muted/50 px-3 py-2 text-[13px]";
 
@@ -637,27 +633,15 @@ function HowToUse() {
     <SettingsBlock title={t("apiKeys.howTitle")} hint={t("apiKeys.howHint")}>
       {/* grid-cols-1（列宽从 0 起算）：不让一整行不换行的示例把列撑得比屏幕还宽，长的那行在框里横向滚动 */}
       <div className="grid grid-cols-1 gap-4">
-        {/* biome-ignore lint/a11y/useSemanticElements: 一排切换示例的按钮，不是表单分组 */}
-        <div
-          role="group"
-          aria-label={t("apiKeys.endpointsLabel")}
-          className="flex w-fit flex-wrap gap-0.5 rounded-md bg-muted p-0.5"
-        >
-          {ENDPOINTS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={endpoint === item}
-              onClick={() => setEndpoint(item)}
-              className="h-7 rounded-sm px-2 text-[13px] text-foreground-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
-            >
-              {t(`apiKeys.endpoints.${item}`)}
-            </button>
-          ))}
-        </div>
+        <ToggleGroup
+          label={t("apiKeys.endpointsLabel")}
+          value={endpoint}
+          options={ENDPOINTS.map((item) => ({ value: item, label: t(`apiKeys.endpoints.${item}`) }))}
+          onChange={setEndpoint}
+        />
         {/* 放在示例前面，照抄下面的示例会失败，要先看到；域名列表拿到了才下结论（加载中、加载失败时 domains 也是空的） */}
-        {endpoint === "create" && domainsQuery.isSuccess && !anonDomain && (
-          <p className="text-muted-foreground text-xs">{t("apiKeys.noAnonDomain")}</p>
+        {endpoint === "create" && domainsQuery.isSuccess && domains.length === 0 && (
+          <p className="text-muted-foreground text-xs">{t("apiKeys.noDomain")}</p>
         )}
         <div className="grid grid-cols-1 gap-1.5">
           <div className="flex items-center justify-between gap-2">
