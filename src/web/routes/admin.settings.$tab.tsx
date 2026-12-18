@@ -10,6 +10,7 @@ import { ForwardTargetSettings } from "@/components/forward-settings";
 import { NewMailboxSettings } from "@/components/new-mailbox-settings";
 import { PageHeader } from "@/components/page";
 import { LanguageSelect, ThemeSelect } from "@/components/prefs";
+import { SearchBlock } from "@/components/search-settings";
 import { SettingsBlock } from "@/components/settings-parts";
 import {
   SettingsSaveButton,
@@ -178,6 +179,8 @@ function GeneralSettings() {
       <SettingsBlock id="snooze" title={t("settings.snooze.title")}>
         <SnoozeSettings />
       </SettingsBlock>
+
+      <SearchBlock />
 
       <UpdateBlock />
 

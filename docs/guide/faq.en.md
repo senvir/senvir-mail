@@ -6,6 +6,7 @@
 - [How do I reset the admin password?](#how-do-i-reset-the-admin-password)
 - [How do I forward mail from Gmail or QQ Mail?](#how-do-i-forward-mail-from-gmail-or-qq-mail)
 - [How can a script fetch verification codes?](#how-can-a-script-fetch-verification-codes)
+- [How do I organize and find mail?](#how-do-i-organize-and-find-mail)
 - [Do I need attachment storage (R2)?](#do-i-need-attachment-storage-r2)
 - [Is the free plan sufficient?](#is-the-free-plan-sufficient)
 - [Can I send mail?](#can-i-send-mail)
@@ -80,6 +81,12 @@ Use the open API: create a key under “Settings → Open API”, and a script t
 
 If the site is behind Cloudflare Access, Access blocks the script's requests. Add a Bypass rule for `/api/open/` or use a service token, as described in [Open API](api.en.md#sites-behind-cloudflare-access).
 
+## How do I organize and find mail?
+
+- **Archive**: click “Archive” on mail you have finished with. It leaves its category and no longer counts as unread, but it is not deleted: find it under Archived in the sidebar, and click “Unarchive” to put it back in its category.
+- **Snooze**: click “Snooze” on mail you cannot deal with yet and choose later today, tomorrow morning, next Monday morning or a time of your own. Until then the mail waits under Snoozed in the sidebar; when the time comes it returns to its original category, moves to the top and is marked unread. The times behind “Later today” and the morning options can be changed under “Settings → General → Snooze”.
+- **Search**: press ⌘K (Ctrl+K on Windows and Linux) on any page to search mailboxes and mail; on a phone, tap the magnifier at the top of the sidebar. Archived, snoozed and unclaimed mail is included, but not the trash. Choose “See all results for …” to open the results page, then “Filters” to narrow by sender, recipient address, subject, words, date, size, attachments, unread, starred and location; each filter becomes a tag you can remove on its own. With a lot of mail, one search looks only through the most recent stretch, and “Search further back” at the bottom continues from there (see [Is the free plan sufficient?](#is-the-free-plan-sufficient)). The search box above a mail list only looks within that page.
+
 ## Do I need attachment storage (R2)?
 
 Without attachment storage, you can still receive and read mail, with the following limitations:
@@ -103,6 +110,7 @@ For personal use, usually yes. The main limits are listed below (see [Cloudflare
 
 - **Requests**: the free plan allows 100,000 requests per day, and static assets do not count. New mail is delivered by real-time push rather than repeated refreshes; in testing, 20 open pages used about 1% of the daily allowance.
 - **Database**: a free D1 database holds 500 MB, and both message bodies and settings are stored there. “Settings → Storage & cleanup” in the admin console shows usage; you are warned at 80%, and once the database is full, new mail is rejected. With automatic cleanup on (expired trash, unclaimed mail and mail past each category's keep days are deleted), it rarely fills up.
+- **Search**: each search looks through only the most recent stretch of mail (2,000 messages by default, adjustable from 100 to 20,000 under “Settings → General → Search”); for older mail, click “Search further back” to check the next stretch. With the default, one search reads at most about 4,000 database rows, while the free D1 plan allows 5 million row reads per day, so a few hundred searches a day are fine; the larger you set the number, the more each search reads.
 - **Attachment storage**: R2 is free for the first 10 GB each month, and usage beyond that is billed. You can set a usage limit for this app in the admin console; exceeding it only triggers a warning and never stops storage.
 - **Receiving**: Cloudflare Email Routing is free, with a limit of 25 MB per message.
 

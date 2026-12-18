@@ -9,6 +9,7 @@ import {
   LogOut,
   type LucideIcon,
   Plus,
+  Search,
   Settings,
   Star,
   UserRound,
@@ -18,6 +19,8 @@ import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
 import { CategoryDialog } from "@/components/category-dialogs";
+import { useGlobalSearch } from "@/components/global-search";
+import { IconAction } from "@/components/icon-action";
 import { ThemeToggle } from "@/components/prefs";
 import { useStorageAlert } from "@/components/storage-alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -130,6 +133,7 @@ function CategoryMenu({
  */
 export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
+  const openSearch = useGlobalSearch();
   const categories = useCategories().data ?? [];
   const mailboxes = useMailboxes().data ?? [];
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -143,7 +147,19 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex h-full flex-col">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 pr-2.5 pl-4">
         <Brand className="min-w-0" />
-        <ThemeToggle />
+        <div className="flex shrink-0 items-center gap-0.5">
+          {/* 手机上没有 ⌘K，放大镜在抽屉里：先收起抽屉再打开搜索。电脑上有快捷键和列表头部的标记，这里不放 */}
+          <IconAction
+            icon={Search}
+            label={t("search.open")}
+            className="md:hidden"
+            onClick={() => {
+              onNavigate?.();
+              openSearch();
+            }}
+          />
+          <ThemeToggle />
+        </div>
       </div>
 
       <nav aria-label={t("nav.label")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">

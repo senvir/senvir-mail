@@ -1,7 +1,9 @@
 import {
   type InfiniteData,
   keepPreviousData,
+  type Query,
   type QueryClient,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -10,10 +12,12 @@ import {
 
 import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
+import { type SearchTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
 /**
- * 邮件列表看的是哪一处：某个分类、所有星标邮件、已归档和稍后提醒（都可以只看某一个邮箱的）、回收站，或者某一个邮箱
+ * 邮件列表看的是哪一处：某个分类、所有星标邮件、已归档和稍后提醒（都可以只看某一个邮箱的）、回收站、
+ * 某一个邮箱，或者一次全局搜索的结果（字词加上各种条件）
  */
 export type MailScope =
   | { kind: "category"; id: number }
@@ -21,7 +25,8 @@ export type MailScope =
   | { kind: "archived"; mailboxId?: number }
   | { kind: "snoozed"; mailboxId?: number }
   | { kind: "trash" }
-  | { kind: "mailbox"; id: number };
+  | { kind: "mailbox"; id: number }
+  | { kind: "search"; terms: SearchTerms };
 export type MailFilter = "all" | "unread" | "starred";
 export type MailAction =
   | "read"
@@ -39,6 +44,7 @@ export type MailAction =
 export const scopeKey = (scope: MailScope) => {
   if (scope.kind === "category") return `category:${scope.id}`;
   if (scope.kind === "mailbox") return String(scope.id);
+  if (scope.kind === "search") return `search:${searchKey(scope.terms)}`;
   if ((scope.kind === "archived" || scope.kind === "snoozed") && scope.mailboxId !== undefined) {
     return `${scope.kind}:${scope.mailboxId}`;
   }
@@ -48,17 +54,25 @@ export const scopeKey = (scope: MailScope) => {
 /** 这个操作会不会让邮件离开它现在所在的列表（进回收站、恢复、彻底删除） */
 export const movesMail = (action: MailAction) => action === "trash" || action === "restore" || action === "delete";
 
+/** 哪儿的邮件都列的"混合"列表：星标页和搜索结果。值是 scopeKey 冒号前的那段 */
+const MIXED_KINDS: readonly string[] = ["starred", "search"];
+export const isMixedScope = (scope: MailScope) => MIXED_KINDS.includes(scope.kind);
+
 /**
  * 这个操作之后，邮件还在不在 scope 这个列表里：movesMail，加上归档（离开分类和邮箱）和取消归档（离开已归档页）。
  * 稍后提醒（设了提醒就离开分类、邮箱和已归档页）和取消提醒（离开稍后提醒页）同理。
- * 星标页例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
+ * 星标页和搜索结果例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
  */
-export const leavesScope = (scope: MailScope, action: MailAction) =>
-  movesMail(action) ||
-  (action === "archive" && scope.kind !== "starred") ||
-  (action === "unarchive" && scope.kind === "archived") ||
-  (action === "snooze" && scope.kind !== "starred" && scope.kind !== "snoozed") ||
-  (action === "unsnooze" && scope.kind === "snoozed");
+export const leavesScope = (scope: MailScope, action: MailAction) => {
+  const listsAll = isMixedScope(scope);
+  return (
+    movesMail(action) ||
+    (action === "archive" && !listsAll) ||
+    (action === "unarchive" && scope.kind === "archived") ||
+    (action === "snooze" && !listsAll && scope.kind !== "snoozed") ||
+    (action === "unsnooze" && scope.kind === "snoozed")
+  );
+};
 
 export const keys = {
   auth: ["auth"] as const,
@@ -91,6 +105,9 @@ export const keys = {
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
 };
 
+/** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:条件" */
+const isSearchList = (query: Query) => String(query.queryKey[2]).startsWith("search:");
+
 const fetchAuth = () => call(api.auth.state.$get());
 const fetchHealth = () => call(api.health.$get());
 const fetchDomains = async () => (await call(api.domains.$get())).domains;
@@ -105,11 +122,13 @@ const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q }
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
-  call(
-    api.messages.$get({
-      query: { scope: scopeKey(scope), filter, ...(q ? { q } : {}), ...(before ? { before } : {}) },
-    }),
-  );
+  scope.kind === "search"
+    ? call(api.search.$get({ query: { ...searchApiQuery(scope.terms), ...(before ? { before } : {}) } }))
+    : call(
+        api.messages.$get({
+          query: { scope: scopeKey(scope), filter, ...(q ? { q } : {}), ...(before ? { before } : {}) },
+        }),
+      );
 const fetchDetail = async (id: number) => (await call(api.messages[":id"].$get({ param: { id: String(id) } }))).message;
 const fetchSetup = () => call(api.setup.$get());
 const fetchCfKey = () => call(api.cloudflare.key.$get());
@@ -200,23 +219,29 @@ export function useRunCleanup() {
 
 export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
   const poll = usePollInterval();
+  const search = scope.kind === "search";
   return useInfiniteQuery({
     queryKey: keys.list(scope, filter, q),
     queryFn: ({ pageParam }) => fetchList(scope, filter, q, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
     // 回收站不会自己多出邮件，不用刷
-    refetchInterval: scope.kind === "trash" ? false : poll,
+    refetchInterval: scope.kind === "trash" || search ? false : poll,
+    // 搜索结果是查一次的快照：新邮件、切回窗口都不重拉（重拉要把翻过的每一段再扫一遍，读行数很贵）。
+    // 想看新的就换个词，或者点刷新；星标、已读、删除仍然直接改在这份结果上
+    // shortcut: 操作失败时这份结果不会回滚重拉（静态的不响应失效），下次刷新才对上；要改就让操作失败时只重拉搜索结果的第一页
+    staleTime: search ? "static" : undefined,
   });
 }
 
-/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
-export function useUnclaimedList(q: string, keep = false) {
+/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"）；enabled 给 false 就先不查 */
+export function useUnclaimedList(q: string, keep = false, enabled = true) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
     queryFn: () => fetchUnclaimed(q),
     refetchInterval: usePollInterval(),
     placeholderData: keep ? keepPreviousData : undefined,
+    enabled,
   });
 }
 
@@ -297,13 +322,13 @@ const FLAG_PATCH: Partial<
 
 /**
  * 归档、取消归档、稍后提醒、取消提醒会让邮件换个地方：只有这里列的列表里它还留着（只改标记），别的列表里直接拿掉。
- * 值是 scopeKey 冒号前的那段：星标页里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
+ * 值是 scopeKey 冒号前的那段：星标页和搜索结果里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
  */
 const KEPT_IN: Partial<Record<MailAction, readonly string[]>> = {
-  archive: ["starred"],
-  unarchive: ["starred"],
-  snooze: ["starred", "snoozed"],
-  unsnooze: ["starred"],
+  archive: MIXED_KINDS,
+  unarchive: MIXED_KINDS,
+  snooze: [...MIXED_KINDS, "snoozed"],
+  unsnooze: MIXED_KINDS,
 };
 
 /**
@@ -326,11 +351,12 @@ export function useMailAction() {
       quiet?: boolean;
     }) => call(api.messages.batch.$post({ json: { ids, action, snoozedUntil } })),
     onMutate: async ({ ids, action, snoozedUntil }) => {
-      await qc.cancelQueries({ queryKey: keys.lists });
+      // 搜索结果不能取消：取消了这个静态查询就再也不会重查（isStatic() 在还没拿到数据时是 false，不能用它判断）
+      await qc.cancelQueries({ queryKey: keys.lists, predicate: (query) => !isSearchList(query) });
       const hit = new Set(ids);
       const patch = action === "snooze" && snoozedUntil !== undefined ? { snoozedUntil } : FLAG_PATCH[action];
       const keptIn = KEPT_IN[action];
-      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) {
+      const patchList = (queryKey: QueryKey) => {
         const patched = patch && (!keptIn || keptIn.includes(String(queryKey[2]).split(":")[0] ?? ""));
         qc.setQueryData<InfiniteData<MailPage>>(queryKey, (data) =>
           data
@@ -345,6 +371,23 @@ export function useMailAction() {
               }
             : data,
         );
+      };
+      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) patchList(queryKey);
+      // 还在查的搜索结果不等它，操作照常立刻生效；晚到的结果是按查询开始时的样子拼的，会盖掉刚改的已读、星标，
+      // 所以它落地后再改一遍（改法重复做也不会变样）。刚打开结果页时，读信区自动标已读就会走到这里。
+      // 操作要是已经失败了就别改：晚到的结果带的才是真实状态（onSettled 里记下失败）
+      const outcome = { failed: false };
+      const searching = qc.getQueryCache().findAll({
+        queryKey: keys.lists,
+        predicate: isSearchList,
+        fetchStatus: "fetching",
+      });
+      for (const query of searching) {
+        void query.promise
+          ?.then(() => {
+            if (!outcome.failed) patchList(query.queryKey);
+          })
+          .catch(() => undefined);
       }
       // 进回收站会清掉提醒，详情里的提醒时间也跟着清
       const trashed = action === "trash";
@@ -355,8 +398,10 @@ export function useMailAction() {
             : m,
         );
       }
+      return outcome;
     },
-    onSettled: (_data, error, { ids, action, quiet }) => {
+    onSettled: (_data, error, { ids, action, quiet }, outcome) => {
+      if (error && outcome) outcome.failed = true;
       // 未读数（侧栏、分类、邮箱下拉）和未认领的数字要跟着变；星标不影响这些，就不用重新数
       if (action !== "star" && action !== "unstar") {
         for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
@@ -602,17 +647,19 @@ export function useUpdateSettings() {
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;
+      searchSegment?: number;
       api?: { perMinute?: number; newAddressesPerHour?: number };
       /** 稍后提醒里"早上""晚些时候"是几点：从零点起的分钟数 */
       snooze?: { morning?: number; evening?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上
-    onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, cleanup }) => {
+    onMutate: ({ blockRemoteImages, trashDays, filesLimitGb, searchSegment, cleanup }) => {
       const simple: Partial<ServerSettings> = {};
       if (blockRemoteImages !== undefined) simple.blockRemoteImages = blockRemoteImages;
       if (trashDays !== undefined) simple.trashDays = trashDays;
       if (filesLimitGb !== undefined) simple.filesLimitGb = filesLimitGb;
+      if (searchSegment !== undefined) simple.searchSegment = searchSegment;
       if (Object.keys(simple).length === 0 && !cleanup) return;
       const previous = qc.getQueryData<ServerSettings>(keys.settings);
       qc.setQueryData<ServerSettings>(keys.settings, (current) =>
@@ -624,6 +671,8 @@ export function useUpdateSettings() {
       qc.setQueryData<ServerSettings>(keys.settings, saved);
       // 附件存储的额度改了，用量那一栏要按新的数重算
       if (patch.filesLimitGb !== undefined) void qc.invalidateQueries({ queryKey: keys.storage });
+      // 搜索结果是按旧的"往前查多少封"算的，而且搜索列表是 static、invalidate 刷不动，所以直接删掉，下次打开重新搜
+      if (patch.searchSegment !== undefined) qc.removeQueries({ queryKey: keys.lists, predicate: isSearchList });
     },
     onError: (_error, _patch, context) => {
       // 先退回改之前的样子：再取一遍也失败（比如断网）时，页面不会停在没存上的值上，设置页也还认得出"有改动没存"。

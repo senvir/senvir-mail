@@ -20,6 +20,7 @@ export const SETTINGS_BLOCKS = {
   cleanup: "storage",
   retention: "storage",
   reading: "general",
+  search: "general",
   update: "general",
 } as const satisfies Record<string, SettingsTab>;
 export type SettingsBlockId = keyof typeof SETTINGS_BLOCKS;

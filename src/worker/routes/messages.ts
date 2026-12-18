@@ -9,6 +9,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   not,
   or,
   type SQL,
@@ -17,10 +18,10 @@ import {
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { INBOX_CATEGORY_ID } from "../../shared/rules";
-import { type Db, IDS_PER_STATEMENT } from "../db";
+import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
+import { type Db, getSetting, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
-import { mailInCategory, unclaimedMail } from "../mail/kind";
+import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
@@ -28,8 +29,22 @@ import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDel
 
 /** 列表一页多少封 */
 export const PAGE_SIZE = 50;
-/** 搜索时正文只看开头这么多字符 */
+/** 搜索时正文只看开头这么多字符（列表头的搜索和全局搜索共用） */
 const SEARCH_BODY_CHARS = 20_000;
+
+/**
+ * 一次搜索最多往前查多少封邮件（管理员在设置里定的，默认 2000）。数据库按"读了几行"算额度（免费版一天 500 万行），
+ * 每封信算一行，所以邮件再多，一次搜索也只读这一段，没查完的交给"继续往前搜"。
+ * 最坏一次要读两遍这一段（查一遍，再数一遍后面还有没有）：默认约 4000 行，一天还能搜一千多次。
+ */
+export const SEARCH_SEGMENT_KEY = "search.segment";
+
+export const getSearchSegment = (db: Db): Promise<number> =>
+  getSetting(db, SEARCH_SEGMENT_KEY, SEARCH_SEGMENT.fallback);
+
+/** 邮件的顺序：最新的在前，收信时间一样的编号大的在前。手写的子查询（viaIndex）里也用它 */
+export const NEWEST_FIRST_SQL = sql`${messages.receivedAt} DESC, ${messages.id} DESC`;
+const NEWEST_FIRST = [NEWEST_FIRST_SQL] as const;
 
 export const BATCH_ACTIONS = [
   "read",
@@ -45,10 +60,12 @@ export const BATCH_ACTIONS = [
   "delete",
 ] as const;
 
-/** 这封信所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
-export const addressKind = sql<
-  "mailbox" | "unclaimed"
->`(SELECT a.kind FROM addresses a WHERE a.id = ${messages.addressId})`;
+/** 某个地址编号所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+const addressKindOf = (addressId: AnySQLiteColumn | SQL) =>
+  sql<"mailbox" | "unclaimed">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
+
+/** 这封信所属地址的类型 */
+export const addressKind = addressKindOf(messages.addressId);
 
 export const listColumns = {
   id: messages.id,
@@ -81,7 +98,7 @@ export function selectList(db: Db, where: SQL | undefined, limit: number, byDue 
     .select(listColumns)
     .from(messages)
     .where(where)
-    .orderBy(...(byDue ? BY_DUE : [desc(messages.receivedAt), desc(messages.id)]))
+    .orderBy(...(byDue ? BY_DUE : NEWEST_FIRST))
     .limit(limit);
 }
 
@@ -158,15 +175,23 @@ function pageCursor(before: string, column: AnySQLiteColumn, later: boolean): SQ
   return or(compare(column, at), and(eq(column, at), compare(messages.id, Number(id))));
 }
 
-/** 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号" */
+/**
+ * 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号"。
+ * pageCursor 本身是个"或"，数据库用不上它来定位，会从最新的邮件一封封数到 before 才开始读，翻得越深读得越多；
+ * 多写一句"不晚于 before 那一刻"（意思不变），数据库就直接从那里往前读
+ */
 export function beforeCursor(before: string): SQL | undefined {
-  return pageCursor(before, messages.receivedAt, false);
+  const [time = "0"] = before.split("_");
+  return and(lte(messages.receivedAt, new Date(Number(time))), pageCursor(before, messages.receivedAt, false));
 }
 
 /** 翻页：稍后提醒页是从早到晚排的，所以要比"上一页最后一封"更晚到点的 */
 function afterDueCursor(before: string): SQL | undefined {
   return pageCursor(before, messages.snoozedUntil, true);
 }
+
+/** 翻页参数 "时间_编号"：一页最后一封的时间和编号，下一页从它之后开始 */
+const cursorOf = (at: Date, id: number) => `${at.getTime()}_${id}`;
 
 /**
  * 取一页邮件（多取一封，用来判断后面还有没有），整理成接口返回的样子。
@@ -179,7 +204,7 @@ export async function listPage(db: Db, where: SQL | undefined, byDue = false) {
   const at = byDue ? last?.snoozedUntil : last?.receivedAt;
   return {
     items: page.map(toListItem),
-    nextBefore: rows.length > PAGE_SIZE && last && at ? `${at.getTime()}_${last.id}` : null,
+    nextBefore: rows.length > PAGE_SIZE && last && at ? cursorOf(at, last.id) : null,
   };
 }
 
@@ -194,15 +219,83 @@ export function contains(column: AnySQLiteColumn | SQL, needle: string): SQL {
   return sql`instr(lower(${column}), ${needle}) > 0`;
 }
 
-function searchCondition(q: string): SQL | undefined {
-  const needle = searchNeedle(q);
-  return or(
-    contains(messages.subject, needle),
-    contains(messages.fromName, needle),
-    contains(messages.fromAddr, needle),
-    contains(messages.toAddr, needle),
-    contains(sql`substr(${messages.textBody}, 1, ${SEARCH_BODY_CHARS})`, needle),
-  );
+/** 几处里有一处包含搜索词 */
+export const anyContains = (columns: (AnySQLiteColumn | SQL)[], needle: string) =>
+  sql<number>`(${sql.join(
+    columns.map((column) => contains(column, needle)),
+    sql` OR `,
+  )})`;
+
+/** 正文只看开头一段 */
+const bodyStart = sql`substr(${messages.textBody}, 1, ${SEARCH_BODY_CHARS})`;
+
+/** 搜索词对得上：主题、发件人、收件地址、正文开头，任何一处包含 */
+export const textMatch = (needle: string) =>
+  anyContains([messages.subject, messages.fromName, messages.fromAddr, messages.toAddr, bodyStart], needle);
+
+// 里面那层不带"收件地址类型"：它要给这一段里的每一封信都去查一次地址表，白白多读一段
+const { addressKind: _kind, ...rowColumns } = listColumns;
+const rowKeys = Object.keys(rowColumns) as (keyof typeof rowColumns)[];
+
+/**
+ * 在 where 圈出的邮件里，只看最近 segment 封，从中挑出 hit 成立的，最多取 limit 封。
+ * 写成"里面先限定一段、外面再挑"：数据库读满这一段就停，凑够 limit 封也提前停，不会为了找一个词把整个邮箱翻一遍。
+ */
+export function segmentQuery(db: Db, where: SQL | undefined, hit: SQL | undefined, limit: number, segment: number) {
+  const recent = db
+    .select({ ...rowColumns, hit: sql<number>`(${hit ?? sql`1`})`.as("hit") })
+    .from(messages)
+    .where(where)
+    .orderBy(...NEWEST_FIRST)
+    .limit(segment)
+    .as("recent");
+  // 外面这层把里面那层的列原样取出来（hit 除外），只多算一个收件地址类型：只给挑中的那几封查地址表
+  const columns = Object.fromEntries(rowKeys.map((key) => [key, recent[key]])) as Pick<
+    typeof recent,
+    keyof typeof rowColumns
+  >;
+  return db
+    .select({ ...columns, addressKind: addressKindOf(recent.addressId) })
+    .from(recent)
+    .where(eq(recent.hit, 1))
+    .orderBy(desc(recent.receivedAt), desc(recent.id))
+    .limit(limit);
+}
+
+/** 这一段的最后一封（第 segment 封）和它后面那一封。两封都在，才说明这一段后面还有邮件 */
+export function edgeQuery(db: Db, where: SQL | undefined, segment: number) {
+  return db
+    .select({ id: messages.id, receivedAt: messages.receivedAt })
+    .from(messages)
+    .where(where)
+    .orderBy(...NEWEST_FIRST)
+    .limit(2)
+    .offset(segment - 1);
+}
+
+/**
+ * 搜一段，回这一段里对得上的邮件。nextBefore 是"继续往前搜"该从哪封之前开始；没有了就是 null。
+ * 凑够一页（limit 封）时，从这一页最后一封之后接着搜；没凑够，说明这一段整个查完了，从这一段的最后一封之后接着搜。
+ * 所以 items 为空、nextBefore 不为空是正常的：这一段里没有，更早的还没查。
+ */
+export async function segmentPage(
+  db: Db,
+  where: SQL | undefined,
+  hit: SQL | undefined,
+  limit: number,
+  segment: number,
+) {
+  const rows = await segmentQuery(db, where, hit, limit + 1, segment);
+  if (rows.length > limit) {
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return { items: page.map(toListItem), nextBefore: last ? cursorOf(last.receivedAt, last.id) : null };
+  }
+  const [scannedLast, after] = await edgeQuery(db, where, segment);
+  return {
+    items: rows.map(toListItem),
+    nextBefore: scannedLast && after ? cursorOf(scannedLast.receivedAt, scannedLast.id) : null,
+  };
 }
 
 const listQuery = z.object({
@@ -218,7 +311,7 @@ const listQuery = z.object({
     )
     .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
-  q: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(SEARCH_TEXT_MAX).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
   before: z.string().regex(BEFORE_CURSOR).optional(),
 });
@@ -226,10 +319,16 @@ const listQuery = z.object({
 /**
  * 已归档、稍后提醒这两个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
  * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
- * 所以先在子查询里按这个索引挑出这一页的编号（数量和 listPage 多取一封一致，顺序和外面一致），外面再按编号取整行。
+ * 所以先在子查询里按这个索引挑出前 limit 封的编号（顺序和外面一致），外面再按编号取整行。
+ * limit 默认是列表多取一封（和 listPage 一致）；分段搜索时传"一段 + 1"。
  */
-const viaIndex = (index: "messages_archived_idx" | "messages_snoozed_idx", order: SQL, cond: SQL | undefined) =>
-  sql`${messages.id} IN (SELECT id FROM messages INDEXED BY ${sql.raw(index)} WHERE ${cond} ORDER BY ${order} LIMIT ${PAGE_SIZE + 1})`;
+export const viaIndex = (
+  index: "messages_archived_idx" | "messages_snoozed_idx",
+  order: SQL,
+  cond: SQL | undefined,
+  limit = PAGE_SIZE + 1,
+) =>
+  sql`${messages.id} IN (SELECT id FROM messages INDEXED BY ${sql.raw(index)} WHERE ${cond} ORDER BY ${order} LIMIT ${limit})`;
 
 export const messageRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -250,15 +349,12 @@ export const messageRoutes = new Hono<AppEnv>()
       where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
     } else if (archived || snoozed) {
       // 未认领的邮件不能归档、不能设提醒，所以这里不用再排除它们
-      where.push(isNull(messages.deletedAt));
       // 归档了又设了提醒的，只出现在稍后提醒页里
-      where.push(
-        snoozed ? isNotNull(messages.snoozedUntil) : and(isNotNull(messages.archivedAt), isNull(messages.snoozedUntil)),
-      );
+      where.push(isNull(messages.deletedAt), snoozed ? snoozedMail : archivedMail);
       const [, mailbox] = scope.split(":");
       if (mailbox) where.push(eq(messages.addressId, Number(mailbox)));
     } else {
-      where.push(isNull(messages.deletedAt), isNull(messages.archivedAt), isNull(messages.snoozedUntil));
+      where.push(isNull(messages.deletedAt), activeMail);
       if (scope.startsWith("category:")) {
         where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {
@@ -267,7 +363,8 @@ export const messageRoutes = new Hono<AppEnv>()
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
     if (filter === "starred" && scope !== "starred") where.push(eq(messages.isStarred, true));
-    if (q) where.push(searchCondition(q));
+    // shortcut: 稍后提醒页里的搜索不分段（提醒中的邮件不会多），搜索词直接放进条件；提醒攒到上万封时要改成和别的页一样分段
+    if (q && snoozed) where.push(textMatch(searchNeedle(q)));
     if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
 
     const cond = and(...where);
@@ -275,10 +372,13 @@ export const messageRoutes = new Hono<AppEnv>()
       const order = sql`${messages.snoozedUntil}, ${messages.id}`;
       return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
     }
-    if (archived) {
-      const order = sql`${messages.receivedAt} DESC, ${messages.id} DESC`;
-      return c.json(await listPage(db, viaIndex("messages_archived_idx", order, cond)));
+    if (q) {
+      // 搜索：只往前查一段，没查完的交给"继续往前搜"
+      const segment = await getSearchSegment(db);
+      const scoped = archived ? viaIndex("messages_archived_idx", NEWEST_FIRST_SQL, cond, segment + 1) : cond;
+      return c.json(await segmentPage(db, scoped, textMatch(searchNeedle(q)), PAGE_SIZE, segment));
     }
+    if (archived) return c.json(await listPage(db, viaIndex("messages_archived_idx", NEWEST_FIRST_SQL, cond)));
     return c.json(await listPage(db, cond));
   })
 

@@ -9,6 +9,7 @@ import { AdminSidebar } from "@/components/admin-sidebar";
 import { AuthNotice, LoginScreen, SetupScreen } from "@/components/auth-screens";
 import { Brand } from "@/components/brand";
 import { linkClass } from "@/components/form";
+import { GlobalSearchProvider } from "@/components/global-search";
 import { Onboarding } from "@/components/onboarding";
 import { Button } from "@/components/ui/button";
 import { DialogOverlay } from "@/components/ui/dialog";
@@ -48,7 +49,11 @@ function AdminGate() {
   }
   if (!state.hasPassword) return <SetupScreen />;
   if (!state.authed) return <LoginScreen totp={state.totp} reset={state.reset} />;
-  return <AdminLayout />;
+  return (
+    <GlobalSearchProvider>
+      <AdminLayout />
+    </GlobalSearchProvider>
+  );
 }
 
 /** 后台骨架：电脑上左侧固定侧边栏，手机上是抽屉（顶部菜单按钮打开）。 */
@@ -120,6 +125,10 @@ function AdminLayout() {
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+              }}
+              // 从抽屉里点了搜索：焦点已经在搜索框里，抽屉收起后别再把它抢回"打开导航"按钮
+              onCloseAutoFocus={(event) => {
+                if (document.activeElement?.closest('[role="dialog"]')) event.preventDefault();
               }}
               className="data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left fixed inset-y-0 left-0 z-40 w-64 max-w-[85vw] border-sidebar-border border-r bg-sidebar text-sidebar-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in md:hidden"
             >

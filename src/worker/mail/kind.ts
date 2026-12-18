@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import type { Db } from "../db";
 import { addresses, messages } from "../db/schema";
@@ -19,3 +19,12 @@ export const mailInCategory = (db: Db, categoryId: number) =>
       .from(addresses)
       .where(and(eq(addresses.kind, "mailbox"), eq(addresses.categoryId, categoryId))),
   );
+
+/** 条件："在归档页里"。又归档又在稍后提醒的，只算提醒中 */
+export const archivedMail = and(isNotNull(messages.archivedAt), isNull(messages.snoozedUntil));
+
+/** 条件："在稍后提醒页里" */
+export const snoozedMail = isNotNull(messages.snoozedUntil);
+
+/** 条件："还在收信列表里"：没归档，也没在稍后提醒 */
+export const activeMail = and(isNull(messages.archivedAt), isNull(messages.snoozedUntil));
