@@ -293,6 +293,16 @@ describe("全局搜索：在哪", () => {
     ]);
   });
 
+  /** 往 mailboxId 这个邮箱里一次塞 count 封比别的邮件都新的邮件，正文是 SQL 表达式 body（i 是第几封） */
+  const seedFillers = (count: number, body: string) =>
+    env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+       INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
+       SELECT ?1, 'hello@example.com', 'a@remote.test', 'filler ' || i, ${body}, 100, ?3 + i FROM n`,
+    )
+      .bind(mailboxId, count, BASE + 100)
+      .run();
+
   it("不选就都搜：已归档的、提醒中的、未认领的都在，只有回收站里的不搜", async () => {
     expect(subjects(await find({}))).toEqual([
       "stray",
@@ -335,13 +345,7 @@ describe("全局搜索：在哪", () => {
 
   it("分类、未认领里的邮件少、别处的邮件多：不读整张邮件表，搜到的和以前一样", async () => {
     // 比"在哪"里的邮件都新的一大批收件箱邮件：先试的那一小段里一封都没有，也比"小范围"的上限多
-    await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-       INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
-       SELECT ?1, 'hello@example.com', 'a@remote.test', 'filler ' || i, 'body ' || i, 100, ?3 + i FROM n`,
-    )
-      .bind(mailboxId, PROBE_ROWS + SMALL_SCOPE_MAX, BASE + 100)
-      .run();
+    await seedFillers(PROBE_ROWS + SMALL_SCOPE_MAX, "'body ' || i");
     const spy = spyDb();
     const db = getDb(envWith({ DB: spy.DB }));
     const cases: [Partial<SearchParams>, string[]][] = [
@@ -368,13 +372,7 @@ describe("全局搜索：在哪", () => {
 
   it("这个位置里的邮件其实不少：先试的、数的都不够，回到原来的查法，搜到的照旧", async () => {
     // 收件箱里有比"小范围"的上限还多的邮件，只有最老的三封里有搜索词
-    await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-       INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
-       SELECT ?1, 'hello@example.com', 'a@remote.test', 'filler ' || i, CASE WHEN i <= 3 THEN 'needle' ELSE '' END, 100, ?3 + i FROM n`,
-    )
-      .bind(mailboxId, SMALL_SCOPE_MAX + 100, BASE + 100)
-      .run();
+    await seedFillers(SMALL_SCOPE_MAX + 100, "CASE WHEN i <= 3 THEN 'needle' ELSE '' END");
     const spy = spyDb();
     const db = getDb(envWith({ DB: spy.DB }));
     const page = await searchMessages(db, { limit: 50, place: `category:${INBOX_CATEGORY_ID}`, q: "needle" }, SEGMENT);

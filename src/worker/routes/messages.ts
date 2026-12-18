@@ -21,7 +21,7 @@ import { z } from "zod";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
 import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
 import { messages } from "../db/schema";
-import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
+import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail, unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
@@ -310,12 +310,9 @@ export const SMALL_SCOPE_MAX = 200;
 export const scopeIds = (scope: SQL) =>
   sql`SELECT ${messages.id} FROM messages INDEXED BY messages_address_idx WHERE ${scope} AND ${messages.deletedAt} IS NULL`;
 
-/**
- * 一个范围里收信列表中的未读邮件编号。强制走只含未读的小索引，只读未读的那几封；
- * 条件要写成字面量、和索引的定义一模一样，SQLite 才认（见 unreadCount）
- */
+/** 一个范围里收信列表中的未读邮件编号。强制走只含未读的小索引（条件见 unreadActiveMail），只读未读的那几封 */
 export const unreadScopeIds = (scope: SQL) =>
-  sql`SELECT ${messages.id} FROM messages INDEXED BY messages_unread_active_idx WHERE ${messages.isRead} = 0 AND ${messages.deletedAt} IS NULL AND ${messages.archivedAt} IS NULL AND ${messages.snoozedUntil} IS NULL AND ${scope}`;
+  sql`SELECT ${messages.id} FROM messages INDEXED BY messages_unread_active_idx WHERE ${unreadActiveMail("messages")} AND ${scope}`;
 
 /**
  * 范围比全部邮件小得多的列表（小分类、未认领、邮箱里很少的未读）：别让数据库为了凑够一页把整张邮件表读一遍。
