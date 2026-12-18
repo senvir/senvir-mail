@@ -39,6 +39,34 @@ export const envWith = (overrides: Partial<Env>): Env =>
     Object.fromEntries(Object.entries(overrides).map(([name, value]) => [name, { value, enumerable: true }])),
   );
 
+/** 记下请求发给数据库的每条 SQL 和参数；查询本身照常交给真的数据库 */
+export const spyDb = () => {
+  const calls: { sql: string; params: unknown[] }[] = [];
+  const DB = {
+    prepare: (sql: string) => ({
+      bind: (...params: unknown[]) => {
+        calls.push({ sql, params });
+        return env.DB.prepare(sql).bind(...params);
+      },
+    }),
+    batch: (statements: D1PreparedStatement[]) => env.DB.batch(statements),
+  } as unknown as D1Database;
+  return { DB, calls };
+};
+
+/** spyDb 记下的读邮件的查询，按发出的先后，各自的查询计划（一条一段文字） */
+export const readPlans = (calls: ReturnType<typeof spyDb>["calls"]) =>
+  Promise.all(
+    calls
+      .filter(({ sql }) => /^select/i.test(sql) && /from "?messages"?/i.test(sql))
+      .map(async ({ sql, params }) => {
+        const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .bind(...params)
+          .all<{ detail: string }>();
+        return results.map((row) => row.detail).join("\n");
+      }),
+  );
+
 export interface Client {
   get(path: string): Promise<Response>;
   send(method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<Response>;

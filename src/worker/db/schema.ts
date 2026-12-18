@@ -167,7 +167,8 @@ export const messages = sqliteTable(
     index("messages_address_idx").on(t.addressId, t.deletedAt, t.receivedAt),
     // 全部邮箱和回收站的列表
     index("messages_time_idx").on(t.deletedAt, t.receivedAt),
-    // 未读数：只给"未读、不在回收站、没归档、没在提醒中"的邮件建索引，数的时候只读这条索引，不用扫全表也不用回表
+    // 未读数：只给"未读、不在回收站、没归档、没在提醒中"的邮件建索引，数的时候只读这条索引，不用扫全表也不用回表。
+    // 下面的条件要和 mail/kind.ts 的 unreadActiveMail 一模一样，改一边就要改另一边
     index("messages_unread_active_idx")
       .on(t.addressId)
       .where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL AND ${t.archivedAt} IS NULL AND ${t.snoozedUntil} IS NULL`),
