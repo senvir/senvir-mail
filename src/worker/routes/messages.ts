@@ -317,13 +317,15 @@ const listQuery = z.object({
 });
 
 /**
- * 已归档、稍后提醒这两个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
+ * 已归档、稍后提醒、星标这三个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
  * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
  * 所以先在子查询里按这个索引挑出前 limit 封的编号（顺序和外面一致），外面再按编号取整行。
+ * 条件必须能推出索引自己的条件，否则 INDEXED BY 直接报 no query solution，不会退回全表；
+ * 部分索引认不出绑定参数，所以星标的"= 1"要写成字面量（用 eq(...) 会变成 = ?）。
  * limit 默认是列表多取一封（和 listPage 一致）；分段搜索时传"一段 + 1"。
  */
 export const viaIndex = (
-  index: "messages_archived_idx" | "messages_snoozed_idx",
+  index: "messages_archived_idx" | "messages_snoozed_idx" | "messages_starred_idx",
   order: SQL,
   cond: SQL | undefined,
   limit = PAGE_SIZE + 1,
@@ -346,7 +348,8 @@ export const messageRoutes = new Hono<AppEnv>()
       where.push(isNotNull(messages.deletedAt));
     } else if (scope === "starred") {
       // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领；归档了的、提醒中的也在，列表里带着标记
-      where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
+      // 星标的值写成字面量：走 viaIndex 强制用星标索引，绑定参数它认不出
+      where.push(isNull(messages.deletedAt), sql`${messages.isStarred} = 1`);
     } else if (archived || snoozed) {
       // 未认领的邮件不能归档、不能设提醒，所以这里不用再排除它们
       // 归档了又设了提醒的，只出现在稍后提醒页里
@@ -372,13 +375,15 @@ export const messageRoutes = new Hono<AppEnv>()
       const order = sql`${messages.snoozedUntil}, ${messages.id}`;
       return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
     }
+    // 归档页、星标页：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
+    const index = archived ? "messages_archived_idx" : scope === "starred" ? "messages_starred_idx" : null;
     if (q) {
       // 搜索：只往前查一段，没查完的交给"继续往前搜"
       const segment = await getSearchSegment(db);
-      const scoped = archived ? viaIndex("messages_archived_idx", NEWEST_FIRST_SQL, cond, segment + 1) : cond;
+      const scoped = index ? viaIndex(index, NEWEST_FIRST_SQL, cond, segment + 1) : cond;
       return c.json(await segmentPage(db, scoped, textMatch(searchNeedle(q)), PAGE_SIZE, segment));
     }
-    if (archived) return c.json(await listPage(db, viaIndex("messages_archived_idx", NEWEST_FIRST_SQL, cond)));
+    if (index) return c.json(await listPage(db, viaIndex(index, NEWEST_FIRST_SQL, cond)));
     return c.json(await listPage(db, cond));
   })
 

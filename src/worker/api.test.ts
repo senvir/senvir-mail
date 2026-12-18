@@ -5,7 +5,18 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LOGIN_WINDOW_MS, MAX_LOGIN_FAILS, takeLoginAttempt } from "./auth";
 import { getDb } from "./db";
 import { handleEmail } from "./email";
-import { adminClient, clearData, client, errorOf, fakeEmail, PASSWORD, rawMail, seedMailbox } from "./test/helpers";
+import {
+  adminClient,
+  adminOn,
+  clearData,
+  client,
+  envWith,
+  errorOf,
+  fakeEmail,
+  PASSWORD,
+  rawMail,
+  seedMailbox,
+} from "./test/helpers";
 
 interface ListItem {
   id: number;
@@ -29,6 +40,21 @@ const deliver = async (to: string, raw: string) => {
   const mail = fakeEmail(to, raw);
   await handleEmail(mail.message, env, createExecutionContext());
   if (mail.rejectedWith()) throw new Error(`rejected: ${mail.rejectedWith()}`);
+};
+
+/** 记下请求发给数据库的每条 SQL 和参数；查询本身照常交给真的数据库 */
+const spyDb = () => {
+  const calls: { sql: string; params: unknown[] }[] = [];
+  const DB = {
+    prepare: (sql: string) => ({
+      bind: (...params: unknown[]) => {
+        calls.push({ sql, params });
+        return env.DB.prepare(sql).bind(...params);
+      },
+    }),
+    batch: (statements: D1PreparedStatement[]) => env.DB.batch(statements),
+  } as unknown as D1Database;
+  return { DB, calls };
 };
 
 beforeEach(clearData);
@@ -338,6 +364,61 @@ describe("邮件", () => {
     expect((await byScope("scope=trash")).map((m) => m.subject)).toEqual(["second"]);
     await c.send("POST", "/messages/empty-trash");
     expect((await byScope("scope=trash")).length).toBe(0);
+  });
+
+  it("星标页强制走星标索引：带上未读、搜索、翻页都查得出来；归档的、提醒中的照样在，回收站里的不在", async () => {
+    const c = await adminClient();
+    await seedMailbox(c);
+    for (const subject of ["first", "second", "third", "fourth"]) {
+      await deliver("hello@example.com", rawMail({ subject }));
+    }
+    const { items } = await (await c.get("/messages")).json<ListBody>();
+    const [fourth, third, second, first] = items as [ListItem, ListItem, ListItem, ListItem];
+    const act = (action: string, ids: number[], snoozedUntil?: number) =>
+      c.send("POST", "/messages/batch", { ids, action, snoozedUntil });
+    await act("star", [first.id, second.id, third.id, fourth.id]);
+    await act("read", [second.id]);
+    await act("archive", [first.id]);
+    await act("snooze", [third.id], Date.now() + 3_600_000);
+    await act("trash", [fourth.id]);
+
+    const cases: [string, string[]][] = [
+      ["scope=starred", ["third", "second", "first"]],
+      ["scope=starred&filter=unread", ["third", "first"]],
+      ["scope=starred&q=second", ["second"]],
+      ["scope=starred&filter=unread&q=fir", ["first"]],
+      ["scope=starred&q=nothing", []],
+      [`scope=starred&before=${second.receivedAt}_${second.id}`, ["first"]],
+    ];
+    // 请求发给数据库的、读邮件的每条查询，查询计划里都得是星标索引，不能退回按时间的总索引（那样星标少时会扫全表）
+    const spy = spyDb();
+    const s = await adminOn(envWith({ DB: spy.DB }));
+    for (const [query, expected] of cases) {
+      spy.calls.length = 0;
+      const body = await (await s.get(`/messages?${query}`)).json<ListBody>();
+      expect(
+        body.items.map((m) => m.subject),
+        query,
+      ).toEqual(expected);
+      const reads = spy.calls.filter(({ sql }) => sql.startsWith("select") && sql.includes('from "messages"'));
+      expect(reads.length, query).toBeGreaterThan(0);
+      for (const { sql, params } of reads) {
+        const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .bind(...params)
+          .all<{ detail: string }>();
+        const plan = results.map((row) => row.detail).join("\n");
+        expect(plan, query).toContain("messages_starred_idx");
+        expect(plan, query).not.toContain("messages_time_idx");
+      }
+    }
+
+    // 归档的、提醒中的带着标记
+    const starred = (await (await s.get("/messages?scope=starred")).json<ListBody>()).items;
+    expect(starred.map((m) => [m.subject, m.archived, m.snoozedUntil !== null])).toEqual([
+      ["third", false, true],
+      ["second", false, false],
+      ["first", true, false],
+    ]);
   });
 
   it("归档：离开分类和邮箱的列表、不算未读，只在已归档页和星标页出现；取消归档回原处；未认领的不能归档", async () => {
