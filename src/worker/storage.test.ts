@@ -7,6 +7,7 @@ import { runCleanup } from "./cleanup";
 import { getDb } from "./db";
 import { handleEmail, REJECT_FULL } from "./email";
 import { BODY_LIMITS } from "./mail/parse";
+import { wakeDue } from "./mail/snooze";
 import { handleScheduled } from "./scheduled";
 import { levelOf, sweepRawOrphans } from "./storage";
 import {
@@ -564,6 +565,22 @@ describe("自动清理", () => {
     expect(await runCleanup(env)).toEqual({ trash: 0, unclaimed: 0, retention: 1 });
     expect(await stored()).toHaveLength(10);
     expect(await unclaimedAddresses()).toEqual(["jobs@example.com", "sales@example.com"]);
+  });
+
+  it("稍后提醒中的邮件不自动删；到点放回来后，保留天数从到点的时间重新算", async () => {
+    await seedAll();
+    const snoozeTemp = (at: number) =>
+      env.DB.prepare("UPDATE messages SET snoozed_until = ? WHERE subject = 'temp old'").bind(at).run();
+
+    await snoozeTemp(Date.now() + DAY);
+    expect(await runCleanup(env)).toEqual({ trash: 1, unclaimed: 1, retention: 0 });
+    expect(await subjects()).toContain("temp old");
+
+    // 到点放回来：收信时间成了现在，不再是 31 天前
+    await snoozeTemp(Date.now() - 1000);
+    await wakeDue(getDb(env));
+    expect(await runCleanup(env)).toEqual({ trash: 0, unclaimed: 0, retention: 0 });
+    expect(await subjects()).toContain("temp old");
   });
 
   it("定时任务跑的就是这一轮清理", async () => {

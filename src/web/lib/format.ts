@@ -23,6 +23,20 @@ export function formatListTime(ms: number, language: Language | string, yesterda
   return date.toLocaleDateString(locale(language), { year: "numeric", month: "numeric", day: "numeric" });
 }
 
+/** 提醒时间：今天只显示几点几分，其他日子带上日期和星期（不是今年再带年份） */
+export function formatSnoozeTime(ms: number, language: Language | string, now = new Date()): string {
+  const date = new Date(ms);
+  const time = date.toLocaleTimeString(locale(language), { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (sameDay(date, now)) return time;
+  const day = date.toLocaleDateString(locale(language), {
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    month: "short",
+    day: "numeric",
+    weekday: "short",
+  });
+  return `${day} ${time}`;
+}
+
 /** 只到"哪一天"的日期：今年的显示月日，更早的带上年份 */
 export function formatDay(ms: number, language: Language | string, now = new Date()): string {
   const date = new Date(ms);

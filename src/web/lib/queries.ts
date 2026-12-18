@@ -13,25 +13,56 @@ import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
-/** 邮件列表看的是哪一处：某个分类、所有星标邮件、回收站、某一个邮箱，或者一次全局搜索的结果 */
+/**
+ * 邮件列表看的是哪一处：某个分类、所有星标邮件、已归档和稍后提醒（都可以只看某一个邮箱的）、回收站、
+ * 某一个邮箱，或者一次全局搜索的结果
+ */
 export type MailScope =
   | { kind: "category"; id: number }
   | { kind: "starred" }
+  | { kind: "archived"; mailboxId?: number }
+  | { kind: "snoozed"; mailboxId?: number }
   | { kind: "trash" }
   | { kind: "mailbox"; id: number }
   | { kind: "search"; q: string };
 export type MailFilter = "all" | "unread" | "starred";
-export type MailAction = "read" | "unread" | "star" | "unstar" | "trash" | "restore" | "delete";
+export type MailAction =
+  | "read"
+  | "unread"
+  | "star"
+  | "unstar"
+  | "archive"
+  | "unarchive"
+  | "snooze"
+  | "unsnooze"
+  | "trash"
+  | "restore"
+  | "delete";
 
 export const scopeKey = (scope: MailScope) => {
   if (scope.kind === "category") return `category:${scope.id}`;
   if (scope.kind === "mailbox") return String(scope.id);
   if (scope.kind === "search") return `search:${scope.q}`;
+  if ((scope.kind === "archived" || scope.kind === "snoozed") && scope.mailboxId !== undefined) {
+    return `${scope.kind}:${scope.mailboxId}`;
+  }
   return scope.kind;
 };
 
 /** 这个操作会不会让邮件离开它现在所在的列表（进回收站、恢复、彻底删除） */
 export const movesMail = (action: MailAction) => action === "trash" || action === "restore" || action === "delete";
+
+/**
+ * 这个操作之后，邮件还在不在 scope 这个列表里：movesMail，加上归档（离开分类和邮箱）和取消归档（离开已归档页）。
+ * 稍后提醒（设了提醒就离开分类、邮箱和已归档页）和取消提醒（离开稍后提醒页）同理。
+ * 星标页例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
+ */
+export const leavesScope = (scope: MailScope, action: MailAction) =>
+  movesMail(action) ||
+  (action === "archive" && scope.kind !== "starred") ||
+  (action === "unarchive" && scope.kind === "archived") ||
+  (action === "snooze" && scope.kind !== "starred" && scope.kind !== "snoozed") ||
+  (action === "unsnooze" && scope.kind === "snoozed");
 
 export const keys = {
   auth: ["auth"] as const,
@@ -267,24 +298,49 @@ export function useMailDetail(id: number | null) {
   });
 }
 
-const FLAG_PATCH: Partial<Record<MailAction, Partial<Pick<MailItem, "isRead" | "isStarred">>>> = {
+const FLAG_PATCH: Partial<
+  Record<MailAction, Partial<Pick<MailItem, "isRead" | "isStarred" | "archived" | "snoozedUntil">>>
+> = {
   read: { isRead: true },
   unread: { isRead: false },
   star: { isStarred: true },
   unstar: { isStarred: false },
+  archive: { archived: true },
+  unarchive: { archived: false },
+  unsnooze: { snoozedUntil: null },
 };
 
 /**
- * 对一封或一批邮件做操作（已读、星标、删除、恢复…）。
+ * 归档、取消归档、稍后提醒、取消提醒会让邮件换个地方：只有这里列的列表里它还留着（只改标记），别的列表里直接拿掉。
+ * 值是 scopeKey 冒号前的那段：星标页里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
+ */
+const KEPT_IN: Partial<Record<MailAction, readonly string[]>> = {
+  archive: ["starred"],
+  unarchive: ["starred"],
+  snooze: ["starred", "snoozed"],
+  unsnooze: ["starred"],
+};
+
+/**
+ * 对一封或一批邮件做操作（已读、星标、删除、恢复、稍后提醒…）。
  * 先直接改页面上的数据，让操作立刻见效，再发请求；失败了重新拉一次，回到真实状态。
  * quiet：自动标已读时用，不重新拉列表（否则在"未读"筛选下，刚点开的邮件会从列表里消失）。
+ * snoozedUntil：稍后提醒要在什么时候回来（毫秒时间戳），只有 snooze 用。
  */
 export function useMailAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ ids, action }: { ids: number[]; action: MailAction; quiet?: boolean }) =>
-      call(api.messages.batch.$post({ json: { ids, action } })),
-    onMutate: async ({ ids, action }) => {
+    mutationFn: ({
+      ids,
+      action,
+      snoozedUntil,
+    }: {
+      ids: number[];
+      action: MailAction;
+      snoozedUntil?: number;
+      quiet?: boolean;
+    }) => call(api.messages.batch.$post({ json: { ids, action, snoozedUntil } })),
+    onMutate: async ({ ids, action, snoozedUntil }) => {
       await qc.cancelQueries({ queryKey: keys.lists, predicate: (query) => !isSearchList(query) });
       // 搜索结果不能取消：取消了这个静态查询就再也不会重查（isStatic() 在还没拿到数据时是 false，不能用它判断）。
       // 还在查的就等它回来再改，免得晚到的旧结果盖掉刚改的已读、星标；刚打开结果页时，读信区自动标已读就会走到这里
@@ -295,23 +351,31 @@ export function useMailAction() {
           .map((query) => query.promise),
       );
       const hit = new Set(ids);
-      const patch = FLAG_PATCH[action];
-      qc.setQueriesData<InfiniteData<MailPage>>({ queryKey: keys.lists }, (data) =>
-        data
-          ? {
-              ...data,
-              pages: data.pages.map((page) => ({
-                ...page,
-                items: patch
-                  ? page.items.map((m) => (hit.has(m.id) ? { ...m, ...patch } : m))
-                  : page.items.filter((m) => !hit.has(m.id)),
-              })),
-            }
-          : data,
-      );
+      const patch = action === "snooze" && snoozedUntil !== undefined ? { snoozedUntil } : FLAG_PATCH[action];
+      const keptIn = KEPT_IN[action];
+      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) {
+        const patched = patch && (!keptIn || keptIn.includes(String(queryKey[2]).split(":")[0] ?? ""));
+        qc.setQueryData<InfiniteData<MailPage>>(queryKey, (data) =>
+          data
+            ? {
+                ...data,
+                pages: data.pages.map((page) => ({
+                  ...page,
+                  items: patched
+                    ? page.items.map((m) => (hit.has(m.id) ? { ...m, ...patch } : m))
+                    : page.items.filter((m) => !hit.has(m.id)),
+                })),
+              }
+            : data,
+        );
+      }
+      // 进回收站会清掉提醒，详情里的提醒时间也跟着清
+      const trashed = action === "trash";
       for (const id of ids) {
         qc.setQueryData<MailDetail>(keys.detail(id), (m) =>
-          m ? { ...m, ...patch, ...(patch ? {} : { inTrash: action === "trash" }) } : m,
+          m
+            ? { ...m, ...patch, ...(patch ? {} : { inTrash: trashed, ...(trashed ? { snoozedUntil: null } : {}) }) }
+            : m,
         );
       }
     },
@@ -320,10 +384,16 @@ export function useMailAction() {
       if (action !== "star" && action !== "unstar") {
         for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
       }
-      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除也让列表重新拉
-      const leavesList = movesMail(action) || action === "unstar";
+      // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除、归档、取消归档、设置和取消提醒也让列表重新拉（已归档页、稍后提醒页和各分类都要变）
+      const snoozing = action === "snooze" || action === "unsnooze";
+      const leavesList =
+        movesMail(action) || snoozing || action === "unstar" || action === "archive" || action === "unarchive";
       if (error || (leavesList && !quiet)) void qc.invalidateQueries({ queryKey: keys.lists });
       if (error) for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id) });
+      // 提醒到点后邮件的收信时间会换成到点的时间：下次再打开它时重新取，别用缓存里提醒前的样子（现在不取，只标成过期）
+      if (snoozing && !error) {
+        for (const id of ids) void qc.invalidateQueries({ queryKey: keys.detail(id), refetchType: "none" });
+      }
       if (action === "delete" && !error) for (const id of ids) qc.removeQueries({ queryKey: keys.detail(id) });
     },
   });
@@ -557,6 +627,8 @@ export function useUpdateSettings() {
       filesLimitGb?: number;
       searchSegment?: number;
       api?: { perMinute?: number; newAddressesPerHour?: number };
+      /** 稍后提醒里"早上""晚些时候"是几点：从零点起的分钟数 */
+      snooze?: { morning?: number; evening?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上

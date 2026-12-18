@@ -80,6 +80,9 @@ export function segmentQuery(db: Db, needle: string, before: string | undefined,
       isStarred: recent.isStarred,
       receivedAt: recent.receivedAt,
       deletedAt: recent.deletedAt,
+      archivedAt: recent.archivedAt,
+      snoozedUntil: recent.snoozedUntil,
+      originalReceivedAt: recent.originalReceivedAt,
     })
     .from(recent)
     .where(eq(recent.hit, 1))
