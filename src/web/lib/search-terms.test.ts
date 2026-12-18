@@ -8,6 +8,8 @@ import {
   searchApiQuery,
   searchKey,
   termsFromSearch,
+  toBytes,
+  toField,
   withoutCondition,
 } from "./search-terms";
 
@@ -133,5 +135,26 @@ describe("日期换算", () => {
     expect(date && dayKey(date)).toBe("2026-03-09");
     expect(parseDay("2026-02-29")).toBeNull();
     expect(parseDay("2024-02-29")).not.toBeNull();
+  });
+});
+
+describe("大小输入框", () => {
+  it("字节数填进输入框再点应用，条件不会悄悄变（小到不足 0.1 KB 的、不是一位小数的也一样）", () => {
+    for (const bytes of [1, 10, 1000, 1024, 1280, 1536, 52429, 1048576, 1572864, 5 * 1048576, 1234567]) {
+      expect(toBytes(toField(bytes))).toBe(bytes);
+    }
+  });
+
+  it("整数个 MB 写成 MB，其余写成 KB，能一位小数写准的就写一位", () => {
+    expect(toField(5 * 1048576)).toEqual({ value: "5", unit: "MB" });
+    expect(toField(1536)).toEqual({ value: "1.5", unit: "KB" });
+    expect(toField(undefined)).toEqual({ value: "", unit: "MB" });
+  });
+
+  it("逗号当小数点；空的、负的、不是数的当没填", () => {
+    expect(toBytes({ value: "1,5", unit: "KB" })).toBe(1536);
+    expect(toBytes({ value: "", unit: "MB" })).toBeUndefined();
+    expect(toBytes({ value: "-3", unit: "MB" })).toBeUndefined();
+    expect(toBytes({ value: "abc", unit: "KB" })).toBeUndefined();
   });
 });

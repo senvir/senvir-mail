@@ -3,6 +3,7 @@ import {
   keepPreviousData,
   type Query,
   type QueryClient,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -350,19 +351,12 @@ export function useMailAction() {
       quiet?: boolean;
     }) => call(api.messages.batch.$post({ json: { ids, action, snoozedUntil } })),
     onMutate: async ({ ids, action, snoozedUntil }) => {
+      // 搜索结果不能取消：取消了这个静态查询就再也不会重查（isStatic() 在还没拿到数据时是 false，不能用它判断）
       await qc.cancelQueries({ queryKey: keys.lists, predicate: (query) => !isSearchList(query) });
-      // 搜索结果不能取消：取消了这个静态查询就再也不会重查（isStatic() 在还没拿到数据时是 false，不能用它判断）。
-      // 还在查的就等它回来再改，免得晚到的旧结果盖掉刚改的已读、星标；刚打开结果页时，读信区自动标已读就会走到这里
-      await Promise.allSettled(
-        qc
-          .getQueryCache()
-          .findAll({ queryKey: keys.lists, predicate: isSearchList, fetchStatus: "fetching" })
-          .map((query) => query.promise),
-      );
       const hit = new Set(ids);
       const patch = action === "snooze" && snoozedUntil !== undefined ? { snoozedUntil } : FLAG_PATCH[action];
       const keptIn = KEPT_IN[action];
-      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) {
+      const patchList = (queryKey: QueryKey) => {
         const patched = patch && (!keptIn || keptIn.includes(String(queryKey[2]).split(":")[0] ?? ""));
         qc.setQueryData<InfiniteData<MailPage>>(queryKey, (data) =>
           data
@@ -377,6 +371,17 @@ export function useMailAction() {
               }
             : data,
         );
+      };
+      for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) patchList(queryKey);
+      // 还在查的搜索结果不等它，操作照常立刻生效；晚到的结果是按查询开始时的样子拼的，会盖掉刚改的已读、星标，
+      // 所以它落地后再改一遍（改法重复做也不会变样）。刚打开结果页时，读信区自动标已读就会走到这里
+      const searching = qc.getQueryCache().findAll({
+        queryKey: keys.lists,
+        predicate: isSearchList,
+        fetchStatus: "fetching",
+      });
+      for (const query of searching) {
+        void query.promise?.then(() => patchList(query.queryKey)).catch(() => undefined);
       }
       // 进回收站会清掉提醒，详情里的提醒时间也跟着清
       const trashed = action === "trash";

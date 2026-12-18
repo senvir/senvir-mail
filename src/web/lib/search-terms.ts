@@ -133,3 +133,28 @@ export function quickSince(range: QuickRange, now = new Date()) {
   else start.setFullYear(start.getFullYear() - 1);
   return dayKey(start);
 }
+
+const UNIT_BYTES = { KB: 1024, MB: 1024 * 1024 } as const;
+
+/** 大小输入框里填的内容：数字照打的存着，单位另选 */
+export interface SizeField {
+  value: string;
+  unit: keyof typeof UNIT_BYTES;
+}
+
+/** 字节数 → 输入框里的数和单位：正好是整数个 MB 就用 MB，否则用 KB。一位小数写不准的就多写几位，免得再点"应用"时条件悄悄变了 */
+export function toField(bytes: number | undefined): SizeField {
+  if (bytes === undefined) return { value: "", unit: "MB" };
+  if (bytes >= UNIT_BYTES.MB && bytes % UNIT_BYTES.MB === 0) {
+    return { value: String(bytes / UNIT_BYTES.MB), unit: "MB" };
+  }
+  const kb = bytes / UNIT_BYTES.KB;
+  const short = Number(kb.toFixed(1));
+  return { value: String(Math.round(short * UNIT_BYTES.KB) === bytes ? short : kb), unit: "KB" };
+}
+
+/** 输入框里的数 → 字节；空的、不是正数的当没填 */
+export function toBytes({ value, unit }: SizeField) {
+  const n = Number(value.replace(",", "."));
+  return n > 0 ? Math.round(n * UNIT_BYTES[unit]) : undefined;
+}

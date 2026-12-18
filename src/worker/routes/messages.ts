@@ -235,6 +235,7 @@ export const textMatch = (needle: string) =>
 
 // 里面那层不带"收件地址类型"：它要给这一段里的每一封信都去查一次地址表，白白多读一段
 const { addressKind: _kind, ...rowColumns } = listColumns;
+const rowKeys = Object.keys(rowColumns) as (keyof typeof rowColumns)[];
 
 /**
  * 在 where 圈出的邮件里，只看最近 segment 封，从中挑出 hit 成立的，最多取 limit 封。
@@ -248,27 +249,13 @@ export function segmentQuery(db: Db, where: SQL | undefined, hit: SQL | undefine
     .orderBy(...NEWEST_FIRST)
     .limit(segment)
     .as("recent");
+  // 外面这层把里面那层的列原样取出来（hit 除外），只多算一个收件地址类型：只给挑中的那几封查地址表
+  const columns = Object.fromEntries(rowKeys.map((key) => [key, recent[key]])) as Pick<
+    typeof recent,
+    keyof typeof rowColumns
+  >;
   return db
-    .select({
-      id: recent.id,
-      addressId: recent.addressId,
-      addressKind: addressKindOf(recent.addressId),
-      toAddr: recent.toAddr,
-      fromAddr: recent.fromAddr,
-      fromName: recent.fromName,
-      subject: recent.subject,
-      preview: recent.preview,
-      code: recent.code,
-      link: recent.link,
-      attachments: recent.attachments,
-      isRead: recent.isRead,
-      isStarred: recent.isStarred,
-      receivedAt: recent.receivedAt,
-      deletedAt: recent.deletedAt,
-      archivedAt: recent.archivedAt,
-      snoozedUntil: recent.snoozedUntil,
-      originalReceivedAt: recent.originalReceivedAt,
-    })
+    .select({ ...columns, addressKind: addressKindOf(recent.addressId) })
     .from(recent)
     .where(eq(recent.hit, 1))
     .orderBy(desc(recent.receivedAt), desc(recent.id))

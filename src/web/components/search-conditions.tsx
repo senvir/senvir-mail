@@ -29,7 +29,10 @@ import {
   type QuickRange,
   quickSince,
   type SearchTerms,
+  type SizeField,
   termsFromSearch,
+  toBytes,
+  toField,
   withoutCondition,
 } from "@/lib/search-terms";
 
@@ -148,33 +151,10 @@ export function SearchConditionsDialog({
   );
 }
 
-const UNIT_BYTES = { KB: 1024, MB: 1024 * 1024 } as const;
-type Unit = keyof typeof UNIT_BYTES;
 const UNIT_OPTIONS = [
   { value: "KB", label: "KB" },
   { value: "MB", label: "MB" },
 ] as const;
-
-/** 大小输入框里填的内容：数字照打的存着，单位另选 */
-interface SizeField {
-  value: string;
-  unit: Unit;
-}
-
-/** 字节数 → 输入框里的数和单位：正好是整数个 MB 就用 MB，否则用 KB */
-function toField(bytes: number | undefined): SizeField {
-  if (bytes === undefined) return { value: "", unit: "MB" };
-  if (bytes >= UNIT_BYTES.MB && bytes % UNIT_BYTES.MB === 0) {
-    return { value: String(bytes / UNIT_BYTES.MB), unit: "MB" };
-  }
-  return { value: String(Number((bytes / UNIT_BYTES.KB).toFixed(1))), unit: "KB" };
-}
-
-/** 输入框里的数 → 字节；空的、不是正数的当没填 */
-function toBytes({ value, unit }: SizeField) {
-  const n = Number(value.replace(",", "."));
-  return n > 0 ? Math.round(n * UNIT_BYTES[unit]) : undefined;
-}
 
 type DateMode = "any" | QuickRange | "custom";
 const QUICK_RANGES: readonly QuickRange[] = ["week", "month", "year"];

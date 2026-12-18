@@ -82,6 +82,8 @@ export function searchMessages(db: Db, p: SearchParams, segment: number = SEARCH
     p.before ? beforeCursor(p.before) : undefined,
   );
   // 归档的、提醒中的只是少数：强制走各自的部分索引，不然为了找它们要把所有邮件翻一遍（详见 viaIndex）
+  // shortcut: 提醒中的索引按到点时间排、不按收信时间，搜它要把提醒中的邮件全读一遍再排序，不受"一次查多少封"限制；
+  // 提醒攒到上万封时，加一个按收信时间排的部分索引（要新迁移）
   if (p.place === "archived" || p.place === "snoozed") {
     const index = p.place === "archived" ? "messages_archived_idx" : "messages_snoozed_idx";
     range = viaIndex(index, NEWEST_FIRST_SQL, range, segment + 1);
