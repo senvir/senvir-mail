@@ -1,8 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  AlarmClockOff,
   Archive,
   ArchiveRestore,
   ArchiveX,
+  Clock,
+  Ellipsis,
   ListChecks,
   Mail,
   MailOpen,
@@ -18,10 +21,17 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IconAction } from "@/components/icon-action";
 import { MailRow, PickMark } from "@/components/mail/mail-row";
 import { ReadingPane } from "@/components/mail/reading-pane";
+import { SnoozeDialog } from "@/components/mail/snooze-dialog";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { ToggleGroup } from "@/components/toggle-group";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { isDesktop, useDebounced, useSpinning } from "@/lib/hooks";
 import {
   keys,
@@ -63,7 +73,8 @@ export function MailView({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const inTrash = scope.kind === "trash";
-  const showFilter = !inTrash && scope.kind !== "starred";
+  const inSnoozed = scope.kind === "snoozed";
+  const showFilter = !inTrash && !inSnoozed && scope.kind !== "starred";
   const [filter, setFilter] = useState<MailFilter>("all");
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
@@ -74,6 +85,7 @@ export function MailView({
   const selecting = picked !== null;
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
 
   const items = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   // 只认还在列表里的勾选（邮件被删掉或筛掉之后，它的勾选自然作废）
@@ -81,9 +93,9 @@ export function MailView({
   const pickedIds = useMemo(() => pickedMails.map((mail) => mail.id), [pickedMails]);
   const picking = pickedIds.length > 0;
   const allPicked = picking && pickedIds.length === items.length;
-  // 勾选的全是已归档的，按钮是"取消归档"，否则是"归档"；勾的全是未认领的信时灰掉（未认领的不能归档）
+  // 勾选的全是已归档的，按钮是"取消归档"，否则是"归档"；勾的全是未认领的信时归档和稍后提醒都灰掉（未认领的不能归档、不能提醒）
   const unarchiving = picking && pickedMails.every((mail) => mail.archived);
-  const archivable = pickedMails.some((mail) => mail.addressKind !== "unclaimed");
+  const organizable = pickedMails.some((mail) => mail.addressKind !== "unclaimed");
 
   const index = selectedId === null ? -1 : items.findIndex((mail) => mail.id === selectedId);
   const prev = index > 0 ? items[index - 1] : undefined;
@@ -107,8 +119,8 @@ export function MailView({
     return () => window.removeEventListener("keydown", onKey);
   }, [selecting]);
 
-  const runBatch = (name: MailAction) => {
-    action.mutate({ ids: pickedIds, action: name });
+  const runBatch = (name: MailAction, snoozedUntil?: number) => {
+    action.mutate({ ids: pickedIds, action: name, snoozedUntil });
     if (leavesScope(scope, name) && selectedId !== null && pickedIds.includes(selectedId)) {
       onSelect(null, { replace: true });
     }
@@ -174,36 +186,86 @@ export function MailView({
                 </>
               ) : (
                 <>
-                  <IconAction
-                    icon={MailOpen}
-                    label={t("inbox.markRead")}
-                    disabled={!picking}
-                    onClick={() => runBatch("read")}
-                  />
-                  <IconAction
-                    icon={Mail}
-                    label={t("inbox.markUnread")}
-                    disabled={!picking}
-                    onClick={() => runBatch("unread")}
-                  />
+                  {/* 稍后提醒页里的信本来就不算未读，也不归档（到点会回分类），所以只有星标、改时间、取消提醒、删除 */}
+                  {inSnoozed ? null : (
+                    <>
+                      <IconAction
+                        icon={MailOpen}
+                        label={t("inbox.markRead")}
+                        disabled={!picking}
+                        onClick={() => runBatch("read")}
+                      />
+                      <IconAction
+                        icon={Mail}
+                        label={t("inbox.markUnread")}
+                        disabled={!picking}
+                        onClick={() => runBatch("unread")}
+                      />
+                    </>
+                  )}
                   <IconAction
                     icon={Star}
                     label={t("inbox.star")}
                     disabled={!picking}
                     onClick={() => runBatch("star")}
                   />
+                  {inSnoozed ? null : (
+                    <IconAction
+                      icon={unarchiving ? ArchiveX : Archive}
+                      label={t(unarchiving ? "inbox.unarchive" : "inbox.archive")}
+                      disabled={!organizable}
+                      onClick={() => runBatch(unarchiving ? "unarchive" : "archive")}
+                      className="max-md:hidden"
+                    />
+                  )}
                   <IconAction
-                    icon={unarchiving ? ArchiveX : Archive}
-                    label={t(unarchiving ? "inbox.unarchive" : "inbox.archive")}
-                    disabled={!archivable}
-                    onClick={() => runBatch(unarchiving ? "unarchive" : "archive")}
+                    icon={Clock}
+                    label={t(inSnoozed ? "inbox.snoozeChange" : "inbox.snooze")}
+                    disabled={!organizable}
+                    onClick={() => setSnoozing(true)}
+                    className={inSnoozed ? undefined : "max-md:hidden"}
                   />
+                  {inSnoozed ? (
+                    <IconAction
+                      icon={AlarmClockOff}
+                      label={t("inbox.snoozeCancel")}
+                      disabled={!picking}
+                      onClick={() => runBatch("unsnooze")}
+                    />
+                  ) : null}
                   <IconAction
                     icon={Trash2}
                     label={t("inbox.delete")}
                     disabled={!picking}
                     onClick={() => setConfirmTrash(true)}
                   />
+                  {/* 手机上一排放不下这么多图标：归档、稍后提醒收进"⋯" */}
+                  {inSnoozed ? null : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t("inbox.more")}
+                          disabled={!organizable}
+                          className="size-8 text-muted-foreground md:hidden"
+                        >
+                          <Ellipsis />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => runBatch(unarchiving ? "unarchive" : "archive")}>
+                          {unarchiving ? <ArchiveX /> : <Archive />}
+                          {t(unarchiving ? "inbox.unarchive" : "inbox.archive")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setSnoozing(true)}>
+                          <Clock />
+                          {t("inbox.snooze")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </>
               )}
               <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(null)}>
@@ -265,6 +327,7 @@ export function MailView({
                   toLink={scope.kind !== "mailbox"}
                   canStar={!inTrash}
                   showArchived={scope.kind === "starred"}
+                  showSnoozed={inSnoozed ? "time" : scope.kind === "starred" ? "tag" : undefined}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
                   onStar={() => action.mutate({ ids: [mail.id], action: mail.isStarred ? "unstar" : "star" })}
@@ -306,6 +369,13 @@ export function MailView({
         />
       </section>
 
+      {/* 只勾了一封时，弹窗里写出它现在的提醒时间 */}
+      <SnoozeDialog
+        open={snoozing}
+        onOpenChange={setSnoozing}
+        onPick={(snoozedUntil) => runBatch("snooze", snoozedUntil)}
+        current={pickedMails.length === 1 ? pickedMails[0]?.snoozedUntil : null}
+      />
       <ConfirmDialog
         open={confirmTrash}
         onOpenChange={setConfirmTrash}

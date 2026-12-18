@@ -2,6 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Archive,
   ChevronsUpDown,
+  Clock,
   Ellipsis,
   Folder,
   Inbox,
@@ -207,6 +208,13 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             icon={Star}
             label={t("nav.starred")}
             active={pathname === "/admin/starred"}
+            onNavigate={onNavigate}
+          />
+          <NavItem
+            to="/admin/snoozed"
+            icon={Clock}
+            label={t("nav.snoozed")}
+            active={pathname === "/admin/snoozed"}
             onNavigate={onNavigate}
           />
           <NavItem

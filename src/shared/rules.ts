@@ -112,6 +112,12 @@ export const percentOf = (used: number, limit: number) => Math.min(100, Math.rou
 export const TRASH_DAYS = { min: 1, max: 365, fallback: 30 } as const;
 
 /**
+ * "稍后提醒"里两个常用时间：用"从零点起第几分钟"表示（8:00 就是 480），可设范围和默认值。
+ * morning（早上）给"明天早上""下周一早上"用，evening（晚些时候）给"今天晚些时候"用。
+ */
+export const SNOOZE_TIMES = { min: 0, max: 24 * 60 - 1, fallback: { morning: 8 * 60, evening: 18 * 60 } } as const;
+
+/**
  * 附件存储给这个程序用多少 GB：可设范围和默认值。默认就是 R2 每月免费的量；
  * 这个免费量是整个 Cloudflare 账号共用的，别的程序也在用时可以调小。只用来显示和提醒，超过了不会停。
  */

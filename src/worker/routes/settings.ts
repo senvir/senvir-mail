@@ -10,12 +10,14 @@ import {
   API_PER_MINUTE,
   CLEANUP_RULES,
   FILES_LIMIT_GB,
+  SNOOZE_TIMES,
   TRASH_DAYS,
 } from "../../shared/rules";
 import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addresses";
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
+import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
 import { API_NEW_ADDRESSES_KEY, API_PER_MINUTE_KEY } from "./open";
@@ -51,6 +53,8 @@ const SETTINGS_KEYS = [
   FILES_LIMIT_KEY,
   API_PER_MINUTE_KEY,
   API_NEW_ADDRESSES_KEY,
+  SNOOZE_MORNING_KEY,
+  SNOOZE_EVENING_KEY,
 ] as const;
 
 /** 存着的一个数；没有或者存坏了的用默认值 */
@@ -63,7 +67,8 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
  * 给页面看的全部设置。
  * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理留在设置页的两条规则各自开没开；
  * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）；
- * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址
+ * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址；
+ * snooze：稍后提醒里"早上""晚些时候"两个常用时间（从零点起的分钟数）
  */
 function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
   return {
@@ -75,6 +80,10 @@ function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
     api: {
       perMinute: storedNumber(stored, API_PER_MINUTE_KEY, API_PER_MINUTE.fallback),
       newAddressesPerHour: storedNumber(stored, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
+    },
+    snooze: {
+      morning: storedNumber(stored, SNOOZE_MORNING_KEY, SNOOZE_TIMES.fallback.morning),
+      evening: storedNumber(stored, SNOOZE_EVENING_KEY, SNOOZE_TIMES.fallback.evening),
     },
   };
 }
@@ -114,11 +123,17 @@ export const settingsRoutes = new Hono<AppEnv>()
               .optional(),
           })
           .optional(),
+        snooze: z
+          .object({
+            morning: z.number().int().min(SNOOZE_TIMES.min).max(SNOOZE_TIMES.max).optional(),
+            evening: z.number().int().min(SNOOZE_TIMES.min).max(SNOOZE_TIMES.max).optional(),
+          })
+          .optional(),
       }),
     ),
     async (c) => {
       const db = c.var.db;
-      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, api } = c.req.valid("json");
+      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, api, snooze } = c.req.valid("json");
 
       const [stored, currentConfig] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAddressConfig(db)]);
       let configPatch = newMailbox;
@@ -147,6 +162,8 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (filesLimitGb !== undefined) entries.push([FILES_LIMIT_KEY, filesLimitGb]);
       if (api?.perMinute !== undefined) entries.push([API_PER_MINUTE_KEY, api.perMinute]);
       if (api?.newAddressesPerHour !== undefined) entries.push([API_NEW_ADDRESSES_KEY, api.newAddressesPerHour]);
+      if (snooze?.morning !== undefined) entries.push([SNOOZE_MORNING_KEY, snooze.morning]);
+      if (snooze?.evening !== undefined) entries.push([SNOOZE_EVENING_KEY, snooze.evening]);
       await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);
 
       for (const [key, value] of entries) stored.set(key, value);

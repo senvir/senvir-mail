@@ -1,4 +1,19 @@
-import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
@@ -6,6 +21,7 @@ import { INBOX_CATEGORY_ID } from "../../shared/rules";
 import { type Db, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
 import { mailInCategory, unclaimedMail } from "../mail/kind";
+import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
 import { type AppEnv, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
@@ -22,6 +38,8 @@ export const BATCH_ACTIONS = [
   "unstar",
   "archive",
   "unarchive",
+  "snooze",
+  "unsnooze",
   "trash",
   "restore",
   "delete",
@@ -49,16 +67,21 @@ export const listColumns = {
   receivedAt: messages.receivedAt,
   deletedAt: messages.deletedAt,
   archivedAt: messages.archivedAt,
+  snoozedUntil: messages.snoozedUntil,
+  originalReceivedAt: messages.originalReceivedAt,
 };
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number];
 
-export function selectList(db: Db, where: SQL | undefined, limit: number) {
+/** 稍后提醒页的顺序：快到点的在前 */
+const BY_DUE = [asc(messages.snoozedUntil), asc(messages.id)];
+
+export function selectList(db: Db, where: SQL | undefined, limit: number, byDue = false) {
   return db
     .select(listColumns)
     .from(messages)
     .where(where)
-    .orderBy(desc(messages.receivedAt), desc(messages.id))
+    .orderBy(...(byDue ? BY_DUE : [desc(messages.receivedAt), desc(messages.id)]))
     .limit(limit);
 }
 
@@ -83,6 +106,10 @@ export function toListItem(row: ListRow) {
     receivedAt: row.receivedAt.getTime(),
     inTrash: row.deletedAt !== null,
     archived: row.archivedAt !== null,
+    /** 提醒到点的时间；没在提醒中是 null */
+    snoozedUntil: row.snoozedUntil?.getTime() ?? null,
+    /** 提醒到点放回来的邮件：它真正的收信时间（receivedAt 那时被改成了到点的时间）；没被提醒过是 null */
+    originalReceivedAt: row.originalReceivedAt?.getTime() ?? null,
   };
 }
 
@@ -130,14 +157,25 @@ export function beforeCursor(before: string): SQL | undefined {
   return or(lt(messages.receivedAt, at), and(eq(messages.receivedAt, at), lt(messages.id, Number(id))));
 }
 
-/** 取一页邮件（多取一封，用来判断后面还有没有），整理成接口返回的样子 */
-export async function listPage(db: Db, where: SQL | undefined) {
-  const rows = await selectList(db, where, PAGE_SIZE + 1);
+/** 翻页：稍后提醒页是从早到晚排的，所以要比"上一页最后一封"更晚到点的 */
+function afterDueCursor(before: string): SQL | undefined {
+  const [time = "0", id = "0"] = before.split("_");
+  const at = new Date(Number(time));
+  return or(gt(messages.snoozedUntil, at), and(eq(messages.snoozedUntil, at), gt(messages.id, Number(id))));
+}
+
+/**
+ * 取一页邮件（多取一封，用来判断后面还有没有），整理成接口返回的样子。
+ * byDue 是稍后提醒页：按到点时间排，nextBefore 里的时间也是到点时间（参数名不变，页面只管原样传回来）
+ */
+export async function listPage(db: Db, where: SQL | undefined, byDue = false) {
+  const rows = await selectList(db, where, PAGE_SIZE + 1, byDue);
   const page = rows.slice(0, PAGE_SIZE);
   const last = page.at(-1);
+  const at = byDue ? last?.snoozedUntil : last?.receivedAt;
   return {
     items: page.map(toListItem),
-    nextBefore: rows.length > PAGE_SIZE && last ? `${last.receivedAt.getTime()}_${last.id}` : null,
+    nextBefore: rows.length > PAGE_SIZE && last && at ? `${at.getTime()}_${last.id}` : null,
   };
 }
 
@@ -166,11 +204,14 @@ function searchCondition(q: string): SQL | undefined {
 const listQuery = z.object({
   /**
    * trash：回收站；starred：所有加星的邮件（不含回收站）；archived：所有归档的邮件，archived:编号 只看某一个邮箱的；
-   * category:编号：某个分类；数字：某一个地址。分类和单个邮箱的列表里没有归档的邮件
+   * snoozed：所有稍后提醒中的邮件，snoozed:编号 只看某一个邮箱的；
+   * category:编号：某个分类；数字：某一个地址。分类、单个邮箱的列表里没有归档的邮件，这几个列表（星标除外）里也没有提醒中的邮件
    */
   scope: z
     .string()
-    .regex(/^(?:trash|starred|archived(?::[1-9]\d{0,15})?|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/)
+    .regex(
+      /^(?:trash|starred|archived(?::[1-9]\d{0,15})?|snoozed(?::[1-9]\d{0,15})?|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/,
+    )
     .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
   q: z.string().trim().max(100).optional(),
@@ -179,12 +220,12 @@ const listQuery = z.object({
 });
 
 /**
- * 已归档列表：强制走归档的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出归档的，
- * 归档得少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
- * 所以先在子查询里按这个索引挑出这一页的编号（数量和 listPage 多取一封一致），外面再按编号取整行。
+ * 已归档、稍后提醒这两个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
+ * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
+ * 所以先在子查询里按这个索引挑出这一页的编号（数量和 listPage 多取一封一致，顺序和外面一致），外面再按编号取整行。
  */
-const viaArchivedIndex = (cond: SQL | undefined) =>
-  sql`${messages.id} IN (SELECT id FROM messages INDEXED BY messages_archived_idx WHERE ${cond} ORDER BY ${messages.receivedAt} DESC, ${messages.id} DESC LIMIT ${PAGE_SIZE + 1})`;
+const viaIndex = (index: "messages_archived_idx" | "messages_snoozed_idx", order: SQL, cond: SQL | undefined) =>
+  sql`${messages.id} IN (SELECT id FROM messages INDEXED BY ${sql.raw(index)} WHERE ${cond} ORDER BY ${order} LIMIT ${PAGE_SIZE + 1})`;
 
 export const messageRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -192,20 +233,28 @@ export const messageRoutes = new Hono<AppEnv>()
   .get("/", queryParams(listQuery), async (c) => {
     const db = c.var.db;
     const { scope, filter, q, before } = c.req.valid("query");
+    // 到点的提醒先放回收件箱再查，这一页才看得到
+    await wakeDue(db);
     const where: (SQL | undefined)[] = [];
+    const archived = scope.startsWith("archived");
+    const snoozed = scope.startsWith("snoozed");
 
     if (scope === "trash") {
       where.push(isNotNull(messages.deletedAt));
     } else if (scope === "starred") {
-      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领；归档了的也在，列表里带着归档标记
+      // 星标是状态：除回收站外所有地址都算，包括自定义分类和未认领；归档了的、提醒中的也在，列表里带着标记
       where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
-    } else if (scope.startsWith("archived")) {
-      // 未认领的邮件不能归档，所以这里不用再排除它们
-      where.push(isNull(messages.deletedAt), isNotNull(messages.archivedAt));
+    } else if (archived || snoozed) {
+      // 未认领的邮件不能归档、不能设提醒，所以这里不用再排除它们
+      where.push(isNull(messages.deletedAt));
+      // 归档了又设了提醒的，只出现在稍后提醒页里
+      where.push(
+        snoozed ? isNotNull(messages.snoozedUntil) : and(isNotNull(messages.archivedAt), isNull(messages.snoozedUntil)),
+      );
       const [, mailbox] = scope.split(":");
       if (mailbox) where.push(eq(messages.addressId, Number(mailbox)));
     } else {
-      where.push(isNull(messages.deletedAt), isNull(messages.archivedAt));
+      where.push(isNull(messages.deletedAt), isNull(messages.archivedAt), isNull(messages.snoozedUntil));
       if (scope.startsWith("category:")) {
         where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {
@@ -215,10 +264,18 @@ export const messageRoutes = new Hono<AppEnv>()
     if (filter === "unread") where.push(eq(messages.isRead, false));
     if (filter === "starred" && scope !== "starred") where.push(eq(messages.isStarred, true));
     if (q) where.push(searchCondition(q));
-    if (before) where.push(beforeCursor(before));
+    if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
 
     const cond = and(...where);
-    return c.json(await listPage(db, scope.startsWith("archived") ? viaArchivedIndex(cond) : cond));
+    if (snoozed) {
+      const order = sql`${messages.snoozedUntil}, ${messages.id}`;
+      return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
+    }
+    if (archived) {
+      const order = sql`${messages.receivedAt} DESC, ${messages.id} DESC`;
+      return c.json(await listPage(db, viaIndex("messages_archived_idx", order, cond)));
+    }
+    return c.json(await listPage(db, cond));
   })
 
   /** 一封邮件的全部内容。只是读，不会顺手标成已读（标已读由页面单独发请求） */
@@ -269,17 +326,22 @@ export const messageRoutes = new Hono<AppEnv>()
   .post(
     "/batch",
     jsonBody(
-      z.object({
-        ids: z
-          .array(z.number().int().positive())
-          .min(1)
-          .max(PAGE_SIZE * 4),
-        action: z.enum(BATCH_ACTIONS),
-      }),
+      z
+        .object({
+          ids: z
+            .array(z.number().int().positive())
+            .min(1)
+            .max(PAGE_SIZE * 4),
+          action: z.enum(BATCH_ACTIONS),
+          /** 稍后提醒到点的时间（毫秒时间戳）。snooze 必填；改时间也是再发一次 snooze。上限是 JS 日期能表示的最大值 */
+          snoozedUntil: z.number().int().positive().max(8.64e15).optional(),
+        })
+        .refine((body) => body.action !== "snooze" || body.snoozedUntil !== undefined),
     ),
     async (c) => {
       const db = c.var.db;
-      const { ids, action } = c.req.valid("json");
+      const { ids, action, snoozedUntil } = c.req.valid("json");
+      const snoozeAt = snoozedUntil === undefined ? null : new Date(snoozedUntil);
       for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
         const chunk = inArray(messages.id, ids.slice(i, i + IDS_PER_STATEMENT));
         switch (action) {
@@ -308,10 +370,24 @@ export const messageRoutes = new Hono<AppEnv>()
               .set({ archivedAt: null })
               .where(and(chunk, isNotNull(messages.archivedAt)));
             break;
-          case "trash":
+          case "snooze":
+            // 未认领的、回收站里的邮件不能设提醒；已经有提醒的直接改成新时间
             await db
               .update(messages)
-              .set({ deletedAt: new Date() })
+              .set({ snoozedUntil: snoozeAt })
+              .where(and(chunk, isNull(messages.deletedAt), not(unclaimedMail(db))));
+            break;
+          case "unsnooze":
+            await db
+              .update(messages)
+              .set({ snoozedUntil: null })
+              .where(and(chunk, isNotNull(messages.snoozedUntil)));
+            break;
+          case "trash":
+            // 删掉的邮件不再提醒：恢复后回到原来的位置，不会自己再冒出来
+            await db
+              .update(messages)
+              .set({ deletedAt: new Date(), snoozedUntil: null })
               .where(and(chunk, isNull(messages.deletedAt)));
             break;
           case "restore":

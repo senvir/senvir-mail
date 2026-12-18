@@ -15,6 +15,9 @@ interface ListItem {
   isStarred: boolean;
   inTrash: boolean;
   archived: boolean;
+  receivedAt: number;
+  snoozedUntil: number | null;
+  originalReceivedAt: number | null;
   code: string | null;
 }
 interface ListBody {
@@ -388,6 +391,127 @@ describe("邮件", () => {
     expect(row).toEqual({ archived_at: null });
   });
 
+  it("稍后提醒：到点前不在分类和邮箱列表里、不算未读，只在稍后提醒页（先到点的在前）和星标页出现；取消回原处；删除会清掉；未认领的不能设", async () => {
+    const c = await adminClient();
+    const { domainId, mailboxId } = await seedMailbox(c);
+    for (const subject of ["first", "second", "third"]) await deliver("hello@example.com", rawMail({ subject }));
+    const subjects = async (query: string) =>
+      (await (await c.get(`/messages?${query}`)).json<ListBody>()).items.map((m) => m.subject);
+    const unread = async () =>
+      (await (await c.get("/mailboxes")).json<{ mailboxes: { unread: number }[] }>()).mailboxes[0]?.unread;
+    const act = (action: string, ids: number[], snoozedUntil?: number) =>
+      c.send("POST", "/messages/batch", { ids, action, snoozedUntil });
+    const idOf = async (subject: string) =>
+      (await env.DB.prepare("SELECT id FROM messages WHERE subject = ?").bind(subject).first<{ id: number }>())?.id ??
+      0;
+    const [first, second] = [await idOf("first"), await idOf("second")];
+    const soon = Date.now() + 3_600_000;
+
+    expect((await act("snooze", [first])).status).toBe(400);
+    await act("snooze", [first], soon + 1000);
+    await act("snooze", [second], soon);
+    expect(await subjects("scope=category:1")).toEqual(["third"]);
+    expect(await subjects(`scope=${mailboxId}`)).toEqual(["third"]);
+    expect(await subjects("scope=archived")).toEqual([]);
+    expect(await unread()).toBe(1);
+
+    // 稍后提醒页：先到点的在前；能按邮箱、搜索缩小，也能接着上一封翻页
+    expect(await subjects("scope=snoozed")).toEqual(["second", "first"]);
+    expect(await subjects(`scope=snoozed:${mailboxId}`)).toEqual(["second", "first"]);
+    expect(await subjects(`scope=snoozed:${mailboxId + 1}`)).toEqual([]);
+    expect(await subjects("scope=snoozed&filter=unread&q=fir")).toEqual(["first"]);
+    expect(await subjects(`scope=snoozed&before=${soon}_${second}`)).toEqual(["first"]);
+
+    // 星标页里照样有，带着提醒时间
+    await act("star", [first]);
+    const starred = (await (await c.get("/messages?scope=starred")).json<ListBody>()).items;
+    expect(starred.map((m) => [m.subject, m.snoozedUntil])).toEqual([["first", soon + 1000]]);
+
+    // 取消提醒回到原处；进回收站会清掉提醒，恢复后也不再提醒
+    await act("unsnooze", [first]);
+    expect(await subjects("scope=category:1")).toEqual(["third", "first"]);
+    await act("trash", [second]);
+    expect(await subjects("scope=snoozed")).toEqual([]);
+    await act("restore", [second]);
+    expect(await subjects("scope=category:1")).toEqual(["third", "second", "first"]);
+    expect(await unread()).toBe(3);
+
+    // 未认领的邮件不能设提醒
+    await c.send("PATCH", `/domains/${domainId}`, { unknownPolicy: "unclaimed" });
+    await deliver("stranger@example.com", rawMail({ subject: "stray" }));
+    await act("snooze", [await idOf("stray")], soon);
+    const row = await env.DB.prepare("SELECT snoozed_until FROM messages WHERE subject = 'stray'").first();
+    expect(row).toEqual({ snoozed_until: null });
+  });
+
+  it("提醒到点：回到分类最上面、变成未读，收信时间换成到点的时间；归档的也放回分类；再次提醒保留最早的收信时间", async () => {
+    const c = await adminClient();
+    await seedMailbox(c);
+    await deliver("hello@example.com", rawMail({ subject: "first" }));
+    await deliver("hello@example.com", rawMail({ subject: "second" }));
+    // 都当成一小时前收到、看过的，免得和下面"刚到点"的时间挤在同一毫秒
+    await env.DB.prepare("UPDATE messages SET received_at = received_at - 3600000, is_read = 1").run();
+    const row = (subject: string) =>
+      env.DB.prepare(
+        "SELECT received_at, original_received_at, snoozed_until, archived_at, is_read FROM messages WHERE subject = ?",
+      )
+        .bind(subject)
+        .first<{ received_at: number; original_received_at: number | null; archived_at: number | null }>();
+    const first = (await env.DB.prepare("SELECT id FROM messages WHERE subject = 'first'").first<{ id: number }>())?.id;
+    const received = (await row("first"))?.received_at;
+    // 列表接口一收到请求就会把到点的放回去，所以给一个已经过去的时间，下一次取列表就是"到点之后"
+    const snooze = (at: number) =>
+      c.send("POST", "/messages/batch", { ids: [first], action: "snooze", snoozedUntil: at });
+    const list = async () => (await (await c.get("/messages?scope=category:1")).json<ListBody>()).items;
+
+    await c.send("POST", "/messages/batch", { ids: [first], action: "archive" });
+    const due = Date.now() - 1000;
+    await snooze(due);
+    expect(await row("first")).toMatchObject({ snoozed_until: due, archived_at: expect.any(Number) });
+
+    const [top, next] = await list();
+    expect([top?.subject, next?.subject]).toEqual(["first", "second"]);
+    expect(top).toMatchObject({ isRead: false, archived: false, snoozedUntil: null, receivedAt: due });
+    expect(top?.originalReceivedAt).toBe(received);
+    expect(await row("first")).toMatchObject({ snoozed_until: null, archived_at: null, is_read: 0 });
+
+    // 再提醒一次：留的还是最早那次的收信时间
+    await snooze(due + 500);
+    expect((await list())[0]).toMatchObject({ subject: "first", receivedAt: due + 500, originalReceivedAt: received });
+  });
+
+  it("稍后提醒页一页 50 封，按到点时间翻页", async () => {
+    const c = await adminClient();
+    const { mailboxId } = await seedMailbox(c);
+    const insert = env.DB.prepare(
+      "INSERT INTO messages (address_id, to_addr, from_addr, subject, raw_size, received_at, snoozed_until) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    // 好几封到点时间一样，翻页不能漏也不能重
+    const base = Date.now() + 3_600_000;
+    await env.DB.batch(
+      Array.from({ length: 60 }, (_, i) =>
+        insert.bind(
+          mailboxId,
+          "hello@example.com",
+          "a@remote.test",
+          `mail ${i}`,
+          100,
+          1_800_000_000_000,
+          base + (i >> 2),
+        ),
+      ),
+    );
+
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page: ListBody = await (await c.get(`/messages?scope=snoozed${before ? `&before=${before}` : ""}`)).json();
+      seen.push(...page.items.map((m) => m.subject));
+      before = page.nextBefore;
+    } while (before);
+    expect(seen).toEqual(Array.from({ length: 60 }, (_, i) => `mail ${i}`));
+  });
+
   it("搜索：主题、发件人、正文都能搜，中文两个字也行", async () => {
     const c = await adminClient();
     await seedMailbox(c);
@@ -438,5 +562,15 @@ describe("邮件", () => {
     expect(await (await c.get("/settings")).json()).toMatchObject({ blockRemoteImages: true });
     await c.send("PATCH", "/settings", { blockRemoteImages: false });
     expect(await (await c.get("/settings")).json()).toMatchObject({ blockRemoteImages: false });
+  });
+
+  it("稍后提醒的两个常用时间：默认早上 8:00、晚些时候 18:00，可以只改一个，超出一天的不收", async () => {
+    const c = await adminClient();
+    expect(await (await c.get("/settings")).json()).toMatchObject({ snooze: { morning: 480, evening: 1080 } });
+    const saved = await c.send("PATCH", "/settings", { snooze: { morning: 540 } });
+    expect(await saved.json()).toMatchObject({ snooze: { morning: 540, evening: 1080 } });
+    for (const bad of [-1, 1440, 8.5]) {
+      expect((await c.send("PATCH", "/settings", { snooze: { evening: bad } })).status, String(bad)).toBe(400);
+    }
   });
 });

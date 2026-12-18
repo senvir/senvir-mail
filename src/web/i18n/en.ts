@@ -58,6 +58,7 @@ export const en: Messages = {
     label: "Admin navigation",
     inbox: "Inbox",
     starred: "Starred",
+    snoozed: "Snoozed",
     archived: "Archived",
     filterMailboxes: "Filter {{count}} mailboxes",
     filterLabel: "Filter mailboxes",
@@ -110,6 +111,25 @@ export const en: Messages = {
     emptyTitle: "No archived mail yet",
     emptyBody:
       "Archive mail you're done with and it lands here. Archived mail leaves your categories and isn't counted as unread, and you can unarchive it any time.",
+  },
+  snoozed: {
+    emptyTitle: "No snoozed mail",
+    emptyBody:
+      "Snooze an email and pick a time. It leaves your list for now and comes back to its category, at the very top, when the time is up.",
+  },
+  snooze: {
+    title: "Snooze",
+    hint: "When the time comes, the email returns to its category at the very top.",
+    current: "Currently set for {{time}}",
+    later: "Later today",
+    tomorrow: "Tomorrow morning",
+    nextWeek: "Next Monday morning",
+    custom: "Pick a date and time",
+    back: "Back",
+    confirm: "Confirm",
+    hour: "Hour",
+    minute: "Minute",
+    past: "That time has already passed. Pick a later one.",
   },
   prefs: {
     language: "Language",
@@ -178,6 +198,12 @@ export const en: Messages = {
     archive: "Archive",
     unarchive: "Unarchive",
     archivedTag: "Archived",
+    snooze: "Snooze",
+    snoozeChange: "Change snooze time",
+    snoozeCancel: "Cancel snooze",
+    snoozedTag: "Snoozed",
+    wokenTag: "Reminder",
+    wokenHint: "Originally received {{time}}",
     more: "More actions",
     delete: "Delete",
     trashConfirmTitle: "Move to trash? {{count}} selected.",
@@ -469,6 +495,13 @@ export const en: Messages = {
     blockImages: "Block remote images in emails",
     blockImagesHint:
       "When on, images show only after you choose “Load images”, so senders can't tell whether you opened the email. When off, images load on their own and senders can see when and roughly where you opened it.",
+    snooze: {
+      title: "Snooze",
+      morning: "Morning",
+      morningHint: "The time used by “Tomorrow morning” and “Next Monday morning”.",
+      evening: "Later today",
+      eveningHint: "The time used by “Later today”.",
+    },
     cleanup: "Auto cleanup",
     cleanupMain: "Clean up mail automatically",
     cleanupMainHint:

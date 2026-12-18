@@ -20,11 +20,13 @@ import {
 } from "@/components/settings-save";
 import { AlertBadge, useStorageAlert } from "@/components/storage-alert";
 import { StorageSettings } from "@/components/storage-settings";
+import { TimeSelect } from "@/components/time-select";
 import { SecuritySettings } from "@/components/totp";
 import { NewVersionChip, UpdateBlock, useHasNewVersion } from "@/components/update";
 import { fallbackErrorKey } from "@/lib/api";
 import { useHealth, useServerSettings, useUpdateSettings } from "@/lib/queries";
 import { SETTINGS_TABS, type SettingsTab, toSettingsTab } from "@/lib/settings-tabs";
+import { SNOOZE_TIMES } from "../../shared/rules";
 
 export const Route = createFileRoute("/admin/settings/$tab")({
   // 网址里写了不认识的页签（手打错、以后删掉的页签）就回到设置首页，由它去第一个
@@ -136,7 +138,7 @@ function SettingsPage() {
 /** 上游项目的仓库（构建时读进来的 __UPSTREAM_REPO__）。不链到用户自己的：一键部署建的是一份独立的仓库，那里没有 Issues，文档也不会跟着更新 */
 const UPSTREAM = `https://github.com/${__UPSTREAM_REPO__}`;
 
-/** 通用：语言和外观（只存在这台设备上，选了就生效）、读信时要不要屏蔽远程图片、更新、版本号和帮助链接、服务状态 */
+/** 通用：语言和外观（只存在这台设备上，选了就生效）、读信时要不要屏蔽远程图片、稍后提醒的两个时间、更新、版本号和帮助链接、服务状态 */
 function GeneralSettings() {
   const { t, i18n } = useTranslation();
   const health = useHealth();
@@ -171,6 +173,10 @@ function GeneralSettings() {
 
       <SettingsBlock id="reading" title={t("settings.reading")}>
         <ReadingSettings />
+      </SettingsBlock>
+
+      <SettingsBlock id="snooze" title={t("settings.snooze.title")}>
+        <SnoozeSettings />
       </SettingsBlock>
 
       <UpdateBlock />
@@ -228,6 +234,52 @@ function ReadingSettings() {
         disabled={saved === undefined}
         onCheckedChange={setDraft}
       />
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/** 稍后提醒：现成选项里"早上"和"晚些时候"是几点。选时间只是暂存，点右上角"保存"才生效 */
+function SnoozeSettings() {
+  const { t } = useTranslation();
+  const settings = useServerSettings();
+  const update = useUpdateSettings();
+  const saved = settings.data?.snooze;
+  const [draft, setDraft] = useState<{ morning?: number; evening?: number }>({});
+  const [error, setError] = useState<string | null>(null);
+  const dirty = (["morning", "evening"] as const).some(
+    (key) => draft[key] !== undefined && draft[key] !== saved?.[key],
+  );
+
+  useSettingsSave(dirty, async () => {
+    try {
+      await update.mutateAsync({ snooze: draft });
+    } catch (cause) {
+      setError(t(fallbackErrorKey(cause)));
+      return false;
+    }
+    setError(null);
+    setDraft({});
+    return true;
+  });
+
+  return (
+    <div className="grid gap-5">
+      {(["morning", "evening"] as const).map((key) => (
+        <fieldset
+          key={key}
+          aria-label={t(`settings.snooze.${key}`)}
+          className="grid min-w-0 content-start gap-1.5 sm:max-w-sm"
+        >
+          <FieldLabel tip={t(`settings.snooze.${key}Hint`)} className="font-medium text-sm">
+            {t(`settings.snooze.${key}`)}
+          </FieldLabel>
+          <TimeSelect
+            value={draft[key] ?? saved?.[key] ?? SNOOZE_TIMES.fallback[key]}
+            onChange={(minutes) => setDraft((current) => ({ ...current, [key]: minutes }))}
+          />
+        </fieldset>
+      ))}
       <ErrorText>{error}</ErrorText>
     </div>
   );

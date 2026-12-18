@@ -14,6 +14,7 @@ import {
 import { categoryExists } from "../categories";
 import { type Db, idIn } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
+import { wakeDue } from "../mail/snooze";
 import { dbUsage } from "../storage";
 import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
@@ -24,9 +25,9 @@ const memo = z.string().trim().max(MEMO_MAX);
  * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
  * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
  * （D1 按读了多少行计费）。条件要写成字面量、和索引的定义一模一样，SQLite 才认。
- * 归档的邮件不算未读：索引里没有归档这一列，所以多读的是"未读的那几行"本身，量级不变。
+ * 归档的、稍后提醒中的邮件不算未读：这两个条件也写在索引的定义里，所以它们不会被读到。
  */
-export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL AND m.archived_at IS NULL)`;
+export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND m.is_read = 0 AND m.deleted_at IS NULL AND m.archived_at IS NULL AND m.snoozed_until IS NULL)`;
 
 /** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
 export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
@@ -89,6 +90,8 @@ export const mailboxRoutes = new Hono<AppEnv>()
 
   /** 所有正式邮箱（不分分类）和各自的未读数。排序（有未读的排前面）由页面来做 */
   .get("/", async (c) => {
+    // 到点的提醒先放回收件箱：放回来的是未读邮件，要算进未读数
+    await wakeDue(c.var.db);
     const rows = await c.var.db
       .select(mailboxColumns)
       .from(addresses)

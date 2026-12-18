@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNotNull, isNull, min, or } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, isNull, min, or, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
@@ -133,7 +133,10 @@ async function reachable(db: Db, key: ApiKey, address: string): Promise<number |
 
 const addressParam = z.string().trim().toLowerCase().min(1).max(320);
 
-/** 列表里的一封邮件给脚本看的样子；时间用 ISO 字符串，和取验证码接口一样 */
+/**
+ * 列表里的一封邮件给脚本看的样子；时间用 ISO 字符串，和取验证码接口一样。
+ * 稍后提醒放回来的邮件，收信时间是它真正收到的时间（库里的 receivedAt 那时被改成了提醒到点的时间）
+ */
 const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
   id: item.id,
   from: item.fromAddr,
@@ -143,7 +146,7 @@ const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
   code: item.code,
   link: item.link,
   attachmentCount: item.attachmentCount,
-  receivedAt: new Date(item.receivedAt).toISOString(),
+  receivedAt: new Date(item.originalReceivedAt ?? item.receivedAt).toISOString(),
 });
 
 const notFound = { error: "not_found" as const };
@@ -199,24 +202,30 @@ export const openRoutes = new Hono<OpenEnv>()
       if (target === "hidden") return c.json(notFound, 404);
       if (target === "missing") return c.json({ found: false as const });
 
+      const cutoff = new Date(Date.now() - minutes * MINUTE_MS);
+      // 稍后提醒放回来的邮件，库里的 receivedAt 是提醒到点的时间，"几分钟内"要按它真正收到的时间算
+      const receivedAt = sql`coalesce(${messages.originalReceivedAt}, ${messages.receivedAt})`.mapWith(
+        messages.receivedAt,
+      );
       const mail = await db
         .select({
           code: messages.code,
           link: messages.link,
           from: messages.fromAddr,
           subject: messages.subject,
-          receivedAt: messages.receivedAt,
+          receivedAt,
         })
         .from(messages)
         .where(
           and(
             eq(messages.addressId, target),
             isNull(messages.deletedAt),
-            gte(messages.receivedAt, new Date(Date.now() - minutes * MINUTE_MS)),
+            gte(messages.receivedAt, cutoff),
+            or(isNull(messages.originalReceivedAt), gte(messages.originalReceivedAt, cutoff)),
             or(isNotNull(messages.code), isNotNull(messages.link)),
           ),
         )
-        .orderBy(desc(messages.receivedAt))
+        .orderBy(desc(receivedAt))
         .get();
       if (!mail) return c.json({ found: false as const });
       return c.json({ found: true as const, ...mail, receivedAt: mail.receivedAt.toISOString() });
@@ -257,6 +266,7 @@ export const openRoutes = new Hono<OpenEnv>()
         fromName: messages.fromName,
         subject: messages.subject,
         receivedAt: messages.receivedAt,
+        originalReceivedAt: messages.originalReceivedAt,
         text: messages.textBody,
         truncated: messages.truncated,
         code: messages.code,
@@ -276,7 +286,7 @@ export const openRoutes = new Hono<OpenEnv>()
       from: row.from,
       fromName: row.fromName,
       subject: row.subject,
-      receivedAt: row.receivedAt.toISOString(),
+      receivedAt: (row.originalReceivedAt ?? row.receivedAt).toISOString(),
       text: row.text,
       truncated: row.truncated,
       code: row.code,
