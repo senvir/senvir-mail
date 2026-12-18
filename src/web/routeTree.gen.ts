@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminArchivedRouteImport } from './routes/admin.archived'
+import { Route as AdminSnoozedRouteImport } from './routes/admin.snoozed'
 import { Route as AdminStarredRouteImport } from './routes/admin.starred'
 import { Route as AdminTrashRouteImport } from './routes/admin.trash'
 import { Route as AdminAnonIndexRouteImport } from './routes/admin.anon.index'
@@ -40,6 +42,16 @@ const AdminRoute = AdminRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminArchivedRoute = AdminArchivedRouteImport.update({
+  id: '/archived',
+  path: '/archived',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSnoozedRoute = AdminSnoozedRouteImport.update({
+  id: '/snoozed',
+  path: '/snoozed',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminStarredRoute = AdminStarredRouteImport.update({
@@ -116,6 +128,8 @@ const AdminUnclaimedAddressIdRoute = AdminUnclaimedAddressIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/admin/archived': typeof AdminArchivedRoute
+  '/admin/snoozed': typeof AdminSnoozedRoute
   '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
@@ -134,6 +148,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin/archived': typeof AdminArchivedRoute
+  '/admin/snoozed': typeof AdminSnoozedRoute
   '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin': typeof AdminIndexRoute
@@ -154,6 +170,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/admin/archived': typeof AdminArchivedRoute
+  '/admin/snoozed': typeof AdminSnoozedRoute
   '/admin/starred': typeof AdminStarredRoute
   '/admin/trash': typeof AdminTrashRoute
   '/admin/': typeof AdminIndexRoute
@@ -175,6 +193,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/admin/archived'
+    | '/admin/snoozed'
     | '/admin/starred'
     | '/admin/trash'
     | '/admin/'
@@ -193,6 +213,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin/archived'
+    | '/admin/snoozed'
     | '/admin/starred'
     | '/admin/trash'
     | '/admin'
@@ -212,6 +234,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
+    | '/admin/archived'
+    | '/admin/snoozed'
     | '/admin/starred'
     | '/admin/trash'
     | '/admin/'
@@ -255,6 +279,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/archived': {
+      id: '/admin/archived'
+      path: '/archived'
+      fullPath: '/admin/archived'
+      preLoaderRoute: typeof AdminArchivedRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/snoozed': {
+      id: '/admin/snoozed'
+      path: '/snoozed'
+      fullPath: '/admin/snoozed'
+      preLoaderRoute: typeof AdminSnoozedRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/starred': {
@@ -359,6 +397,8 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminArchivedRoute: typeof AdminArchivedRoute
+  AdminSnoozedRoute: typeof AdminSnoozedRoute
   AdminStarredRoute: typeof AdminStarredRoute
   AdminTrashRoute: typeof AdminTrashRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -377,6 +417,8 @@ interface AdminRouteChildren {
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminArchivedRoute: AdminArchivedRoute,
+  AdminSnoozedRoute: AdminSnoozedRoute,
   AdminStarredRoute: AdminStarredRoute,
   AdminTrashRoute: AdminTrashRoute,
   AdminIndexRoute: AdminIndexRoute,

@@ -1,10 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import {
+  AlarmClockOff,
+  Archive,
   ArchiveRestore,
+  ArchiveX,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Clock,
   Download,
+  Ellipsis,
   Mail,
   MailOpen,
   Paperclip,
@@ -20,12 +25,26 @@ import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
 import { RawActions } from "@/components/mail/raw-actions";
+import { SnoozeDialog } from "@/components/mail/snooze-dialog";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
 import { adminFiles, type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
-import { type MailDetail, useMailAction, useMailDetail, useServerSettings } from "@/lib/queries";
+import {
+  leavesScope,
+  type MailDetail,
+  type MailScope,
+  useMailAction,
+  useMailDetail,
+  useServerSettings,
+} from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 import { INLINE_IMAGE_TYPES } from "../../../shared/rules";
@@ -44,16 +63,19 @@ export const COLUMN = "mx-auto max-w-[680px]";
  */
 export function ReadingPane({
   mailId,
+  scope,
   onBack,
   onPrev,
   onNext,
   onRemoved,
 }: {
   mailId: number | null;
+  /** 正在看的是哪个列表：归档或取消归档之后，这封信还在不在这个列表里，决定要不要跳去下一封 */
+  scope: MailScope;
   onBack: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
-  /** 这封信被删除、恢复或彻底删除之后：由外面决定接下来看哪一封 */
+  /** 这封信离开了当前列表（删除、恢复、彻底删除、归档）之后：由外面决定接下来看哪一封 */
   onRemoved: () => void;
 }) {
   const { t } = useTranslation();
@@ -62,7 +84,29 @@ export function ReadingPane({
   const action = useMailAction();
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const mail = mailId === null ? undefined : detail.data;
+  // 归档和取消归档是同一个按钮；未认领的信不能归档、不能稍后提醒，按钮干脆不出现
+  const canOrganize = mail !== undefined && mail.addressKind !== "unclaimed";
+  const snoozedNow = mail !== undefined && mail.snoozedUntil !== null;
+  // 提醒中的信不再给归档按钮：到时间它会回到收件箱，归档了也留不住
+  const canArchive = canOrganize && !snoozedNow;
+  const archive = () => {
+    if (!mail) return;
+    const name = mail.archived ? "unarchive" : "archive";
+    action.mutate({ ids: [mail.id], action: name });
+    if (leavesScope(scope, name)) onRemoved();
+  };
+  const snooze = (snoozedUntil: number) => {
+    if (!mail) return;
+    action.mutate({ ids: [mail.id], action: "snooze", snoozedUntil });
+    if (leavesScope(scope, "snooze")) onRemoved();
+  };
+  const unsnooze = () => {
+    if (!mail) return;
+    action.mutate({ ids: [mail.id], action: "unsnooze" });
+    if (leavesScope(scope, "unsnooze")) onRemoved();
+  };
 
   // 点开一封未读的信，自动标成已读。每次点开只标一回：
   // 这样用户接着点"标为未读"时，不会又被马上标回已读。
@@ -115,7 +159,65 @@ export function ReadingPane({
                     label={mail.isRead ? t("inbox.markUnread") : t("inbox.markRead")}
                     onClick={() => action.mutate({ ids: [mail.id], action: mail.isRead ? "unread" : "read" })}
                   />
+                  {canArchive ? (
+                    <IconAction
+                      icon={mail.archived ? ArchiveX : Archive}
+                      label={mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
+                      onClick={archive}
+                      className="max-md:hidden"
+                    />
+                  ) : null}
+                  {canOrganize ? (
+                    <IconAction
+                      icon={Clock}
+                      label={snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                      onClick={() => setSnoozing(true)}
+                      className="max-md:hidden"
+                    />
+                  ) : null}
+                  {snoozedNow ? (
+                    <IconAction
+                      icon={AlarmClockOff}
+                      label={t("inbox.snoozeCancel")}
+                      onClick={unsnooze}
+                      className="max-md:hidden"
+                    />
+                  ) : null}
                   <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
+                  {/* 手机上图标排放不下更多按钮：归档、稍后提醒这类不常用的操作收进"⋯" */}
+                  {canOrganize ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t("inbox.more")}
+                          className="size-8 text-muted-foreground md:hidden"
+                        >
+                          <Ellipsis />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        {canArchive ? (
+                          <DropdownMenuItem onSelect={archive}>
+                            {mail.archived ? <ArchiveX /> : <Archive />}
+                            {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
+                          </DropdownMenuItem>
+                        ) : null}
+                        <DropdownMenuItem onSelect={() => setSnoozing(true)}>
+                          <Clock />
+                          {snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                        </DropdownMenuItem>
+                        {snoozedNow ? (
+                          <DropdownMenuItem onSelect={unsnooze}>
+                            <AlarmClockOff />
+                            {t("inbox.snoozeCancel")}
+                          </DropdownMenuItem>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
                 </>
               )
             ) : null}
@@ -174,6 +276,7 @@ export function ReadingPane({
         <Loading className="flex-1" />
       )}
 
+      <SnoozeDialog open={snoozing} onOpenChange={setSnoozing} onPick={snooze} current={mail?.snoozedUntil} />
       <ConfirmDialog
         open={confirmTrash}
         onOpenChange={setConfirmTrash}
@@ -315,6 +418,7 @@ export function MailArticle({
   const { t, i18n } = useTranslation();
   const subject = mail.subject || t("inbox.noSubject");
   const from = mail.fromName || mail.fromAddr;
+  const received = mail.originalReceivedAt ?? mail.receivedAt;
   // 附件在接口里的位置（第几个）要留着：下载时按它取
   const attached = mail.attachments.flatMap((file, index) => (file.inline ? [] : [{ file, index }]));
   const column = useRef<HTMLDivElement>(null);
@@ -333,11 +437,9 @@ export function MailArticle({
               <span className="mr-2 font-medium text-foreground text-sm">{from}</span>
               {mail.fromName ? <span className="meta-text text-xs">{mail.fromAddr}</span> : null}
             </div>
-            <time
-              dateTime={new Date(mail.receivedAt).toISOString()}
-              className="meta-text text-muted-foreground text-xs"
-            >
-              {formatFullTime(mail.receivedAt, i18n.language)}
+            {/* 提醒到点回来的信，显示它原本收到的时间，不是提醒的时间 */}
+            <time dateTime={new Date(received).toISOString()} className="meta-text text-muted-foreground text-xs">
+              {formatFullTime(received, i18n.language)}
             </time>
             <div className="col-span-2 flex min-w-0 items-center gap-1">
               <span className="shrink-0">{t("read.to")}</span>

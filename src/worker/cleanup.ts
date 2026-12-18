@@ -62,9 +62,15 @@ export async function runCleanup(
   ]);
   const days = { ...CLEANUP_DAYS, trash: trashDays };
   const before = (rule: CleanupRule) => new Date(now - days[rule] * DAY_MS);
-  /** 到期的邮件：不在回收站、到了截止时间、没加星标（再加各自的范围条件） */
+  /** 到期的邮件：不在回收站、没在"稍后提醒"里、到了截止时间、没加星标（再加各自的范围条件） */
   const dueMail = (cutoff: Date, ...more: SQL[]) =>
-    and(isNull(messages.deletedAt), lt(messages.receivedAt, cutoff), eq(messages.isStarred, false), ...more);
+    and(
+      isNull(messages.deletedAt),
+      isNull(messages.snoozedUntil),
+      lt(messages.receivedAt, cutoff),
+      eq(messages.isStarred, false),
+      ...more,
+    );
   const due: Record<CleanupRule, SQL | undefined> = {
     trash: lt(messages.deletedAt, before("trash")),
     unclaimed: dueMail(before("unclaimed"), unclaimedMail(db)),

@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Minus, Paperclip, Star } from "lucide-react";
+import { ArrowRight, Check, Clock, Minus, Paperclip, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { CodeChip, LinkChip } from "@/components/code-keys";
-import { formatListTime } from "@/lib/format";
+import { formatFullTime, formatListTime, formatSnoozeTime } from "@/lib/format";
 import type { MailItem } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +79,8 @@ export function MailRow({
   showTo,
   toLink,
   canStar,
+  showArchived,
+  showSnoozed,
   onOpen,
   onPick,
   onStar,
@@ -93,6 +95,10 @@ export function MailRow({
   /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
   toLink?: boolean;
   canStar: boolean;
+  /** 归档的信也会出现的列表（星标页）里，给归档的信标上"已归档" */
+  showArchived?: boolean;
+  /** 提醒中的信也会出现的列表：稍后提醒页（"time"：时间处显示提醒时间）、星标页（"tag"：标上"提醒中"） */
+  showSnoozed?: "time" | "tag";
   onOpen: () => void;
   onPick: () => void;
   onStar: () => void;
@@ -100,6 +106,9 @@ export function MailRow({
   const { t, i18n } = useTranslation();
   const { from, subject, files, label } = useRowText(mail);
   const activate = selecting ? onPick : onOpen;
+  const dueAt = showSnoozed === "time" ? mail.snoozedUntil : null;
+  // 提醒到点回来、还没打开过的信：标上"提醒"，停上去看它原本是什么时候收到的
+  const wokenFrom = mail.isRead ? null : mail.originalReceivedAt;
 
   return (
     <li
@@ -137,10 +146,13 @@ export function MailRow({
           <span className="flex shrink-0 items-center gap-1.5">
             {files ? <AttachmentMark files={files} onOpen={activate} /> : null}
             <time
-              dateTime={new Date(mail.receivedAt).toISOString()}
-              className="meta-text text-muted-foreground text-xs"
+              dateTime={new Date(dueAt ?? mail.receivedAt).toISOString()}
+              className="meta-text flex items-center gap-1 text-muted-foreground text-xs"
             >
-              {formatListTime(mail.receivedAt, i18n.language, t("time.yesterday"))}
+              {dueAt !== null ? <Clock className="size-3" /> : null}
+              {dueAt !== null
+                ? formatSnoozeTime(dueAt, i18n.language)
+                : formatListTime(mail.receivedAt, i18n.language, t("time.yesterday"))}
             </time>
           </span>
         </div>
@@ -149,6 +161,29 @@ export function MailRow({
           <span className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "text-foreground")}>
             {subject}
           </span>
+          {wokenFrom !== null ? (
+            // 和回形针一样：浮在整行按钮上，点它等于点这一行
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              title={t("inbox.wokenHint", { time: formatFullTime(wokenFrom, i18n.language) })}
+              onClick={activate}
+              className="relative z-10 shrink-0 cursor-default rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4"
+            >
+              {t("inbox.wokenTag")}
+            </button>
+          ) : null}
+          {showSnoozed === "tag" && mail.snoozedUntil !== null ? (
+            <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
+              {t("inbox.snoozedTag")}
+            </span>
+          ) : null}
+          {showArchived && mail.archived ? (
+            <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
+              {t("inbox.archivedTag")}
+            </span>
+          ) : null}
           {canStar ? (
             <button
               type="button"

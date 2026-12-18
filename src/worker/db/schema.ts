@@ -149,16 +149,36 @@ export const messages = sqliteTable(
     receivedAt: integer("received_at", { mode: "timestamp_ms" }).notNull(),
     /** 进回收站的时间；不在回收站时是 null */
     deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    /** 归档的时间；没归档是 null。归档的信不在分类和邮箱的列表里、不算未读，只在"已归档"页（和星标页）里出现 */
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    /**
+     * 稍后提醒：设了它，邮件先从分类、邮箱的列表里藏起来、不算未读、不被自动清理，只在"稍后提醒"页（和星标页）里出现；
+     * 到点由 wakeDue 放回去。没设提醒是 null。
+     */
+    snoozedUntil: integer("snoozed_until", { mode: "timestamp_ms" }),
+    /**
+     * 提醒到点放回去的邮件，这里留着它真正的收信时间（那时 receivedAt 被改成了到点的时间，好让它排到最上面）。
+     * 从没被提醒唤醒过是 null。
+     */
+    originalReceivedAt: integer("original_received_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     // 单个邮箱的列表：按邮箱取、分"在不在回收站"、按时间倒序
     index("messages_address_idx").on(t.addressId, t.deletedAt, t.receivedAt),
     // 全部邮箱和回收站的列表
     index("messages_time_idx").on(t.deletedAt, t.receivedAt),
-    // 未读数：只给"未读、不在回收站"的邮件建索引，数的时候不用扫全表
-    index("messages_unread_idx").on(t.addressId).where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL`),
+    // 未读数：只给"未读、不在回收站、没归档、没在提醒中"的邮件建索引，数的时候只读这条索引，不用扫全表也不用回表
+    index("messages_unread_active_idx")
+      .on(t.addressId)
+      .where(sql`${t.isRead} = 0 AND ${t.deletedAt} IS NULL AND ${t.archivedAt} IS NULL AND ${t.snoozedUntil} IS NULL`),
     // 星标页：只给"加了星标、不在回收站"的邮件建索引，按时间倒序翻页不用扫全表
     index("messages_starred_idx").on(t.receivedAt, t.id).where(sql`${t.isStarred} = 1 AND ${t.deletedAt} IS NULL`),
+    // 已归档页：只给"归档了、不在回收站"的邮件建索引。新增的列都是空的，建这条索引不用动已有的邮件
+    index("messages_archived_idx")
+      .on(t.receivedAt, t.id)
+      .where(sql`${t.archivedAt} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+    // 稍后提醒页和"到点了没"：只给设了提醒的邮件建索引。新增的列都是空的，建这条索引不用动已有的邮件
+    index("messages_snoozed_idx").on(t.snoozedUntil, t.id).where(sql`${t.snoozedUntil} IS NOT NULL`),
     // 存储页"每个邮箱占了多少"：只读这条索引就能算出来，不用把每封邮件的正文翻一遍
     index("messages_size_idx").on(t.addressId, t.rawSize, t.r2Key),
   ],

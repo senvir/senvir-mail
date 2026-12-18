@@ -168,6 +168,24 @@ describe("取最新验证码", () => {
     expect(await (await latest(key, "nobody@example.com")).json()).toEqual({ found: false });
   });
 
+  it("提醒到点放回来的邮件：给出真正的收信时间，找最新验证码也按这个时间算", async () => {
+    const admin = await adminClient();
+    await seedMailbox(admin);
+    const { key } = await createKey(admin);
+    await deliver("hello@example.com", rawMail({ subject: "Your code", text: "验证码 123456" }));
+    // 十分钟前收到，刚被提醒放回来：收信时间已经成了现在，真正的时间留在 original_received_at
+    const original = Date.now() - 10 * 60_000;
+    await env.DB.prepare("UPDATE messages SET original_received_at = ?").bind(original).run();
+
+    const found = await (await latest(key, "hello@example.com", "&minutes=20")).json();
+    expect(found).toMatchObject({ found: true, code: "123456", receivedAt: new Date(original).toISOString() });
+    expect(await (await latest(key, "hello@example.com", "&minutes=5")).json()).toEqual({ found: false });
+    const id = await messageIdOf("Your code");
+    expect(await (await script(`/messages/${id}`, key)).json()).toMatchObject({
+      receivedAt: new Date(original).toISOString(),
+    });
+  });
+
   it("没带密钥、密钥不对、只带后台登录都是 401", async () => {
     const admin = await adminClient();
     await seedMailbox(admin);
