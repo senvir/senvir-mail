@@ -374,14 +374,20 @@ export function useMailAction() {
       };
       for (const { queryKey } of qc.getQueryCache().findAll({ queryKey: keys.lists })) patchList(queryKey);
       // 还在查的搜索结果不等它，操作照常立刻生效；晚到的结果是按查询开始时的样子拼的，会盖掉刚改的已读、星标，
-      // 所以它落地后再改一遍（改法重复做也不会变样）。刚打开结果页时，读信区自动标已读就会走到这里
+      // 所以它落地后再改一遍（改法重复做也不会变样）。刚打开结果页时，读信区自动标已读就会走到这里。
+      // 操作要是已经失败了就别改：晚到的结果带的才是真实状态（onSettled 里记下失败）
+      const outcome = { failed: false };
       const searching = qc.getQueryCache().findAll({
         queryKey: keys.lists,
         predicate: isSearchList,
         fetchStatus: "fetching",
       });
       for (const query of searching) {
-        void query.promise?.then(() => patchList(query.queryKey)).catch(() => undefined);
+        void query.promise
+          ?.then(() => {
+            if (!outcome.failed) patchList(query.queryKey);
+          })
+          .catch(() => undefined);
       }
       // 进回收站会清掉提醒，详情里的提醒时间也跟着清
       const trashed = action === "trash";
@@ -392,8 +398,10 @@ export function useMailAction() {
             : m,
         );
       }
+      return outcome;
     },
-    onSettled: (_data, error, { ids, action, quiet }) => {
+    onSettled: (_data, error, { ids, action, quiet }, outcome) => {
+      if (error && outcome) outcome.failed = true;
       // 未读数（侧栏、分类、邮箱下拉）和未认领的数字要跟着变；星标不影响这些，就不用重新数
       if (action !== "star" && action !== "unstar") {
         for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });

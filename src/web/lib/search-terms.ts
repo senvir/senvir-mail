@@ -76,6 +76,7 @@ export const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 const day = (value: unknown) => (typeof value === "string" && parseDay(value) ? value : undefined);
+// 0 也认，和接口一致（大于 0 基本等于不过滤，小于 0 什么都查不到）；条件面板里 0 当没填，所以只有手写网址会带 0
 const bytes = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 // 网址里 ?unread=true 或 ?unread=1 都认
