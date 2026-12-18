@@ -19,7 +19,7 @@ import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
-import { type Db, getSetting, IDS_PER_STATEMENT } from "../db";
+import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
 import { messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
@@ -273,6 +273,13 @@ export function edgeQuery(db: Db, where: SQL | undefined, segment: number) {
     .offset(segment - 1);
 }
 
+/** 凑够一页（多取的那一封也有了）：前 limit 封，加上"继续往前"该从哪封之后开始 */
+function fullPage(rows: ListRow[], limit: number) {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return { items: page.map(toListItem), nextBefore: last ? cursorOf(last.receivedAt, last.id) : null };
+}
+
 /**
  * 搜一段，回这一段里对得上的邮件。nextBefore 是"继续往前搜"该从哪封之前开始；没有了就是 null。
  * 凑够一页（limit 封）时，从这一页最后一封之后接着搜；没凑够，说明这一段整个查完了，从这一段的最后一封之后接着搜。
@@ -286,16 +293,48 @@ export async function segmentPage(
   segment: number,
 ) {
   const rows = await segmentQuery(db, where, hit, limit + 1, segment);
-  if (rows.length > limit) {
-    const page = rows.slice(0, limit);
-    const last = page.at(-1);
-    return { items: page.map(toListItem), nextBefore: last ? cursorOf(last.receivedAt, last.id) : null };
-  }
+  if (rows.length > limit) return fullPage(rows, limit);
   const [scannedLast, after] = await edgeQuery(db, where, segment);
   return {
     items: rows.map(toListItem),
     nextBefore: scannedLast && after ? cursorOf(scannedLast.receivedAt, scannedLast.id) : null,
   };
+}
+
+/** 先试一小段时最多往前读多少封（见 narrowScope）。试不成就白读了，所以只取几页的量；分类页每封还要多查一次所属邮箱，实际读的是两倍 */
+export const PROBE_ROWS = 200;
+/** 一个范围里的邮件不超过这么多封，才算"小范围"（见 narrowScope）。后面的查询每封要读好几次，再大就不比老办法省了 */
+export const SMALL_SCOPE_MAX = 200;
+
+/** 一个范围（scope：对地址的条件）里没进回收站的邮件编号。强制走"按地址"的索引，只读这个范围里的，不扫全表 */
+export const scopeIds = (scope: SQL) =>
+  sql`SELECT ${messages.id} FROM messages INDEXED BY messages_address_idx WHERE ${scope} AND ${messages.deletedAt} IS NULL`;
+
+/**
+ * 一个范围里收信列表中的未读邮件编号。强制走只含未读的小索引，只读未读的那几封；
+ * 条件要写成字面量、和索引的定义一模一样，SQLite 才认（见 unreadCount）
+ */
+export const unreadScopeIds = (scope: SQL) =>
+  sql`SELECT ${messages.id} FROM messages INDEXED BY messages_unread_active_idx WHERE ${messages.isRead} = 0 AND ${messages.deletedAt} IS NULL AND ${messages.archivedAt} IS NULL AND ${messages.snoozedUntil} IS NULL AND ${scope}`;
+
+/**
+ * 范围比全部邮件小得多的列表（小分类、未认领、邮箱里很少的未读）：别让数据库为了凑够一页把整张邮件表读一遍。
+ * 先按老办法试一小段（所有没进回收站的邮件里，最近 window 封）：这一段里就凑够一页的，直接给这一页，
+ * 结果和老办法完全一样、读得也一样少（邮件多的大分类、满屏未读都走这条，和以前没区别）。
+ * 凑不够，再查一次"这个范围里的邮件编号"（candidates，走各自的小索引，最多取 SMALL_SCOPE_MAX + 1 封）：
+ * 不超过 SMALL_SCOPE_MAX 封，就把编号交回（ids），后面的查询用 viaIds 只碰这几封；
+ * 超过了，范围其实不小，什么都不交回，后面照老办法查。
+ * base 是试这一段时圈邮件的条件（不含范围本身），hit 是一封信算数要满足的全部条件（含范围）。
+ * 两次查询之间新到的邮件这一次可能没算进去，下一次刷新就有。
+ */
+export async function narrowScope(
+  db: Db,
+  o: { base: SQL | undefined; hit: SQL | undefined; window: number; limit: number; candidates: SQL },
+): Promise<{ page?: ReturnType<typeof fullPage>; ids?: number[] }> {
+  const rows = await segmentQuery(db, o.base, o.hit, o.limit + 1, o.window);
+  if (rows.length > o.limit) return { page: fullPage(rows, o.limit) };
+  const found = await db.all<{ id: number }>(sql`${o.candidates} LIMIT ${SMALL_SCOPE_MAX + 1}`);
+  return found.length > SMALL_SCOPE_MAX ? {} : { ids: found.map((row) => row.id) };
 }
 
 const listQuery = z.object({
@@ -317,7 +356,7 @@ const listQuery = z.object({
 });
 
 /**
- * 已归档、稍后提醒、星标这三个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
+ * 已归档、稍后提醒、星标这三个列表（分类页、邮箱页加了星标筛选也算）：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
  * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
  * 所以先在子查询里按这个索引挑出前 limit 封的编号（顺序和外面一致），外面再按编号取整行。
  * 条件必须能推出索引自己的条件，否则 INDEXED BY 直接报 no query solution，不会退回全表；
@@ -332,6 +371,14 @@ export const viaIndex = (
 ) =>
   sql`${messages.id} IN (SELECT id FROM messages INDEXED BY ${sql.raw(index)} WHERE ${cond} ORDER BY ${order} LIMIT ${limit})`;
 
+/**
+ * 编号在 ids 里的邮件（narrowScope 挑出的那几百封），写法和 viaIndex 一样：子查询里按编号取、按 cond 挑出前 limit 封，外面再取整行。
+ * 不能直接把"编号在这些里"并进 cond：cond 里有"没进回收站"，数据库（默认估算以为这样的邮件只有十来封）会按时间的总索引把全表读一遍，
+ * 编号反倒成了逐封检查的条件。子查询写成 NOT INDEXED（不用任何索引，但仍可按编号取），外面只剩"编号在子查询里"一个条件，就只会按编号取。
+ */
+export const viaIds = (ids: number[], order: SQL, cond: SQL | undefined, limit = PAGE_SIZE + 1) =>
+  sql`${messages.id} IN (SELECT id FROM messages NOT INDEXED WHERE ${and(idIn(messages.id, ids), cond)} ORDER BY ${order} LIMIT ${limit})`;
+
 export const messageRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
@@ -343,6 +390,8 @@ export const messageRoutes = new Hono<AppEnv>()
     const where: (SQL | undefined)[] = [];
     const archived = scope.startsWith("archived");
     const snoozed = scope.startsWith("snoozed");
+    // 收信列表（某个分类，或某一个邮箱）才有：范围条件单独留着，范围小的时候要用（见 narrowScope）
+    let inbox: { inScope: SQL; mailbox?: number } | undefined;
 
     if (scope === "trash") {
       where.push(isNotNull(messages.deletedAt));
@@ -357,15 +406,17 @@ export const messageRoutes = new Hono<AppEnv>()
       const [, mailbox] = scope.split(":");
       if (mailbox) where.push(eq(messages.addressId, Number(mailbox)));
     } else {
-      where.push(isNull(messages.deletedAt), activeMail);
-      if (scope.startsWith("category:")) {
-        where.push(mailInCategory(db, Number(scope.slice("category:".length))));
-      } else {
-        where.push(eq(messages.addressId, Number(scope)));
-      }
+      const mailbox = scope.startsWith("category:") ? undefined : Number(scope);
+      const inScope =
+        mailbox === undefined
+          ? mailInCategory(db, Number(scope.slice("category:".length)))
+          : eq(messages.addressId, mailbox);
+      where.push(isNull(messages.deletedAt), activeMail, inScope);
+      inbox = { inScope, mailbox };
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
-    if (filter === "starred" && scope !== "starred") where.push(eq(messages.isStarred, true));
+    // 星标的值写成字面量：加了星标筛选要强制走星标索引（见下面），绑定参数它认不出
+    if (filter === "starred" && scope !== "starred") where.push(sql`${messages.isStarred} = 1`);
     // shortcut: 稍后提醒页里的搜索不分段（提醒中的邮件不会多），搜索词直接放进条件；提醒攒到上万封时要改成和别的页一样分段
     if (q && snoozed) where.push(textMatch(searchNeedle(q)));
     if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
@@ -375,16 +426,38 @@ export const messageRoutes = new Hono<AppEnv>()
       const order = sql`${messages.snoozedUntil}, ${messages.id}`;
       return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
     }
-    // 归档页、星标页：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
-    const index = archived ? "messages_archived_idx" : scope === "starred" ? "messages_starred_idx" : null;
-    if (q) {
-      // 搜索：只往前查一段，没查完的交给"继续往前搜"
-      const segment = await getSearchSegment(db);
-      const scoped = index ? viaIndex(index, NEWEST_FIRST_SQL, cond, segment + 1) : cond;
-      return c.json(await segmentPage(db, scoped, textMatch(searchNeedle(q)), PAGE_SIZE, segment));
+    // 归档页、星标页（分类页、邮箱页加了星标筛选也算）：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
+    const index = archived
+      ? "messages_archived_idx"
+      : scope === "starred" || (inbox && filter === "starred")
+        ? "messages_starred_idx"
+        : null;
+    // 搜索：只往前查一段，没查完的交给"继续往前搜"
+    const segment = q ? await getSearchSegment(db) : 0;
+    const hit = q ? textMatch(searchNeedle(q)) : undefined;
+    // 小分类、邮箱里很少的未读：不让数据库为了凑够一页把整张邮件表读一遍。
+    // 邮箱的全部邮件走"按地址"的索引，本来就只读这个邮箱里的，不用管
+    let ids: number[] | undefined;
+    if (inbox && !index && (filter === "unread" || inbox.mailbox === undefined)) {
+      const narrowed = await narrowScope(db, {
+        base: and(
+          inbox.mailbox === undefined ? undefined : eq(messages.addressId, inbox.mailbox),
+          isNull(messages.deletedAt),
+          before ? beforeCursor(before) : undefined,
+        ),
+        hit: and(cond, hit),
+        window: q ? Math.min(PROBE_ROWS, segment) : PROBE_ROWS,
+        limit: PAGE_SIZE,
+        candidates: (filter === "unread" ? unreadScopeIds : scopeIds)(inbox.inScope),
+      });
+      if (narrowed.page) return c.json(narrowed.page);
+      ids = narrowed.ids;
     }
-    if (index) return c.json(await listPage(db, viaIndex(index, NEWEST_FIRST_SQL, cond)));
-    return c.json(await listPage(db, cond));
+    // 要查的邮件已经圈小了（编号、归档或星标的索引）就只查它们，没有就直接按条件查
+    const scoped = (limit?: number) =>
+      ids ? viaIds(ids, NEWEST_FIRST_SQL, cond, limit) : index ? viaIndex(index, NEWEST_FIRST_SQL, cond, limit) : cond;
+    if (q) return c.json(await segmentPage(db, scoped(segment + 1), hit, PAGE_SIZE, segment));
+    return c.json(await listPage(db, scoped()));
   })
 
   /** 一封邮件的全部内容。只是读，不会顺手标成已读（标已读由页面单独发请求） */
