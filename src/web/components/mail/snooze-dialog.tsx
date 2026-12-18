@@ -1,5 +1,5 @@
 import { CalendarDays } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { TimeSelect } from "@/components/time-select";
@@ -73,6 +73,10 @@ function SnoozeBody({ current, onPick }: { current?: number | null; onPick: (sno
   // 用户没动过时间，就一直跟着设置里的"早上"走：设置可能在弹窗打开之后才加载回来
   const [pickedTime, setTime] = useState<number | null>(null);
   const time = pickedTime ?? morning;
+  // 弹窗可能开了好一会儿，"现在"早已往前走：点下去时再核对一次。过期就重新排一遍（过期的现成时间消失，
+  // 自选时间提示"已过"），不关弹窗；否则会被服务端退回，界面悄悄回滚、看上去没反应
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const pick = (when: number) => (when > Date.now() ? onPick(when) : refresh());
 
   const header = (
     <DialogHeader>
@@ -97,7 +101,7 @@ function SnoozeBody({ current, onPick }: { current?: number | null; onPick: (sno
         {header}
         <div className="grid gap-2">
           {presets.map((preset) => (
-            <Button key={preset.key} variant="outline" className="justify-between" onClick={() => onPick(preset.when)}>
+            <Button key={preset.key} variant="outline" className="justify-between" onClick={() => pick(preset.when)}>
               <span>{t(`snooze.${preset.key}`)}</span>
               <span className="font-normal text-muted-foreground">
                 {formatSnoozeTime(preset.when, i18n.language, now)}
@@ -138,7 +142,7 @@ function SnoozeBody({ current, onPick }: { current?: number | null; onPick: (sno
         <Button variant="outline" onClick={() => setCustom(false)}>
           {t("snooze.back")}
         </Button>
-        <Button disabled={past} onClick={() => onPick(at(date, 0, time))}>
+        <Button disabled={past} onClick={() => pick(at(date, 0, time))}>
           {t("snooze.confirm")}
         </Button>
       </DialogFooter>
