@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Search, SearchX, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useGlobalSearch } from "@/components/global-search";
@@ -30,12 +30,12 @@ export const Route = createFileRoute("/admin/search")({
  */
 function SearchPage() {
   const { t } = useTranslation();
-  const search = Route.useSearch();
+  // validateSearch 已经把网址读成了条件（加上 mail），拆开用就行
+  const { mail, ...terms } = Route.useSearch();
   const navigate = Route.useNavigate();
   const open = useGlobalSearch();
   const [editing, setEditing] = useState(false);
-  const terms = useMemo(() => termsFromSearch(search), [search]);
-  const scope = useMemo<MailScope>(() => ({ kind: "search", terms }), [terms]);
+  const scope: MailScope = { kind: "search", terms };
   const count = conditionsOf(terms).length;
   // 改条件等于换了一次搜索：记一条新的历史，正在看的邮件放下
   const change = (next: SearchTerms) => void navigate({ search: next });
@@ -43,7 +43,7 @@ function SearchPage() {
     <>
       <MailView
         scope={scope}
-        selectedId={search.mail ?? null}
+        selectedId={mail ?? null}
         onSelect={(id, { replace }) => void navigate({ search: { ...terms, ...mailSearch(id) }, replace })}
         title={<ListHeading title={<h1 className="font-medium text-base">{t("search.resultsTitle")}</h1>} />}
         toolbar={

@@ -1,11 +1,11 @@
-import { and, eq, gt, gte, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, gte, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { SEARCH_SEGMENT } from "../../shared/rules";
+import { SEARCH_PLACE, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
 import type { Db } from "../db";
 import { messages } from "../db/schema";
-import { mailInCategory, unclaimedMail } from "../mail/kind";
+import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { type AppEnv, queryParams, requireAuth } from "./common";
 import {
@@ -22,8 +22,8 @@ import {
   viaIndex,
 } from "./messages";
 
-/** 文字条件：去掉首尾空白，1～100 个字 */
-const text = z.string().trim().min(1).max(100);
+/** 文字条件：去掉首尾空白，不能空，最多 SEARCH_TEXT_MAX 个字 */
+const text = z.string().trim().min(1).max(SEARCH_TEXT_MAX);
 /** 毫秒时间戳、字节数：非负整数。上限是 JS 日期能表示的最大值 */
 const count = z.coerce.number().int().min(0).max(8.64e15);
 const flag = z.literal("1");
@@ -48,10 +48,7 @@ const searchQuery = z.object({
   unread: flag.optional(),
   starred: flag.optional(),
   /** 在哪：某个分类、已归档、提醒中、未认领；不填就是除回收站外所有邮件 */
-  place: z
-    .string()
-    .regex(/^(?:archived|snoozed|unclaimed|category:[1-9]\d{0,15})$/)
-    .optional(),
+  place: z.string().regex(SEARCH_PLACE).optional(),
   /** 继续往前搜：上一次回的 nextBefore */
   before: z.string().regex(BEFORE_CURSOR).optional(),
   /** 最多要几封：⌘K 弹窗只要最近几封，结果页要一整页 */
@@ -65,14 +62,10 @@ const hasAttachment = sql`EXISTS (SELECT 1 FROM json_each(${messages.attachments
 
 /** "在哪"：算法和各个列表页一致——分类里没有归档的、提醒中的；归档页里没有提醒中的（又归档又提醒的只算提醒中） */
 function placeCondition(db: Db, place: string): SQL | undefined {
-  if (place === "archived") return and(isNotNull(messages.archivedAt), isNull(messages.snoozedUntil));
-  if (place === "snoozed") return isNotNull(messages.snoozedUntil);
+  if (place === "archived") return archivedMail;
+  if (place === "snoozed") return snoozedMail;
   if (place === "unclaimed") return unclaimedMail(db);
-  return and(
-    mailInCategory(db, Number(place.slice("category:".length))),
-    isNull(messages.archivedAt),
-    isNull(messages.snoozedUntil),
-  );
+  return and(mailInCategory(db, Number(place.slice("category:".length))), activeMail);
 }
 
 /**
@@ -109,7 +102,7 @@ export function searchMessages(db: Db, p: SearchParams, segment: number = SEARCH
 
 export const searchRoutes = new Hono<AppEnv>().use(requireAuth).get("/", queryParams(searchQuery), async (c) => {
   const db = c.var.db;
-  // 到点的提醒先放回收件箱再查，"提醒中"的标记和筛选才是准的
-  await wakeDue(db);
-  return c.json(await searchMessages(db, c.req.valid("query"), await getSearchSegment(db)));
+  // 到点的提醒先放回收件箱再查，"提醒中"的标记和筛选才是准的；读"一次查多少封"的设置和它不相干，一起发
+  const [, segment] = await Promise.all([wakeDue(db), getSearchSegment(db)]);
+  return c.json(await searchMessages(db, c.req.valid("query"), segment));
 });

@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { isDesktop, useDebounced, useSpinning } from "@/lib/hooks";
 import {
+  isMixedScope,
   keys,
   leavesScope,
   type MailAction,
@@ -91,7 +92,7 @@ export function MailView({
   // 搜索一次只查最近一段，没查完时列表底部是「继续往前搜」；稍后提醒页的搜索不分段
   const segmented = searching || (q !== "" && !inSnoozed);
   // 星标页和搜索结果里什么邮件都有，行上要带"已归档""提醒中"的标记
-  const mixed = scope.kind === "starred" || searching;
+  const mixed = isMixedScope(scope);
   const list = useMailList(scope, filter, q);
   const action = useMailAction();
   // 多选是一个单独的状态：点"多选"进入，一封都没选时也还在多选里，点"完成"或按 Esc 才退出。null 就是没在多选

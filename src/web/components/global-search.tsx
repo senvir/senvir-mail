@@ -29,10 +29,11 @@ import { type SearchTerms, searchApiQuery, searchKey } from "@/lib/search-terms"
 import { useImeInput } from "@/lib/use-ime-input";
 import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
+import { SEARCH_TEXT_MAX } from "../../shared/rules";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** 界面上写的快捷键：Mac 是 ⌘K，其他是 Ctrl K */
-export const SHORTCUT = MAC ? "⌘K" : "Ctrl K";
+const SHORTCUT = MAC ? "⌘K" : "Ctrl K";
 
 const MAILBOX_CAP = 5;
 const UNCLAIMED_CAP = 3;
@@ -102,6 +103,8 @@ type Row =
   | { key: string; kind: "mailbox"; id: number; address: string; memo: string; unread: number; unclaimed: boolean }
   | { key: string; kind: "mail"; mail: MailItem }
   | { key: "all"; kind: "all" };
+type BoxRow = Extract<Row, { kind: "mailbox" }>;
+type MailRow = Extract<Row, { kind: "mail" }>;
 
 const ROW_CLASS = "block w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sm transition-colors duration-100";
 
@@ -118,7 +121,7 @@ function GlobalSearchDialog({
   filters?: SearchTerms;
   onClose: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(initial);
   const ime = useImeInput(text, setText);
@@ -143,7 +146,7 @@ function GlobalSearchDialog({
   });
 
   const needle = term.toLowerCase();
-  const boxRows: Row[] = [];
+  const boxRows: BoxRow[] = [];
   if (needle) {
     for (const m of mailboxes ?? []) {
       if (boxRows.length >= MAILBOX_CAP) break;
@@ -176,7 +179,7 @@ function GlobalSearchDialog({
   const failed = preview.isError;
   const items = needle && !failed ? (preview.data?.page.items ?? []) : [];
   const stale = preview.data?.q !== term;
-  const mailRows: Row[] = items.map((mail) => ({ key: `mail-${mail.id}`, kind: "mail", mail }));
+  const mailRows: MailRow[] = items.map((mail) => ({ key: `mail-${mail.id}`, kind: "mail", mail }));
   const rows: Row[] = [...boxRows, ...mailRows, ...(needle ? [{ key: "all", kind: "all" } as const] : [])];
 
   let note: string | null = null;
@@ -259,7 +262,7 @@ function GlobalSearchDialog({
             autoComplete="off"
             enterKeyHint="search"
             autoFocus
-            maxLength={100}
+            maxLength={SEARCH_TEXT_MAX}
             onKeyDown={onKeyDown}
             placeholder={t("search.placeholder")}
             className="h-12 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -286,29 +289,27 @@ function GlobalSearchDialog({
                 <p aria-hidden="true" className="px-2 pt-1 pb-1 text-muted-foreground text-xs">
                   {t("search.mailboxes")}
                 </p>
-                {boxRows.map((row) =>
-                  row.kind === "mailbox" ? (
-                    // 键盘操作都在输入框上（aria-activedescendant），选项本身不进 Tab 顺序
-                    <div
-                      key={row.key}
-                      {...rowProps(row)}
-                      className={cn(ROW_CLASS, "flex items-center gap-2", row === current && "bg-accent")}
-                    >
-                      <span className="meta-text min-w-0 truncate">
-                        {splitAddress(row.address)[0]}
-                        <span className="text-muted-foreground">{splitAddress(row.address)[1]}</span>
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.memo}</span>
-                      {row.unclaimed ? (
-                        <Badge variant="outline" className="px-1.5 py-0 font-normal text-[11px] text-muted-foreground">
-                          {t("search.unclaimed")}
-                        </Badge>
-                      ) : (
-                        <UnreadMark count={row.unread} label={t("nav.unread", { count: row.unread })} />
-                      )}
-                    </div>
-                  ) : null,
-                )}
+                {boxRows.map((row) => (
+                  // 键盘操作都在输入框上（aria-activedescendant），选项本身不进 Tab 顺序
+                  <div
+                    key={row.key}
+                    {...rowProps(row)}
+                    className={cn(ROW_CLASS, "flex items-center gap-2", row === current && "bg-accent")}
+                  >
+                    <span className="meta-text min-w-0 truncate">
+                      {splitAddress(row.address)[0]}
+                      <span className="text-muted-foreground">{splitAddress(row.address)[1]}</span>
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.memo}</span>
+                    {row.unclaimed ? (
+                      <Badge variant="outline" className="px-1.5 py-0 font-normal text-[11px] text-muted-foreground">
+                        {t("search.unclaimed")}
+                      </Badge>
+                    ) : (
+                      <UnreadMark count={row.unread} label={t("nav.unread", { count: row.unread })} />
+                    )}
+                  </div>
+                ))}
               </div>
             ) : null}
 
@@ -317,17 +318,15 @@ function GlobalSearchDialog({
               <p aria-hidden="true" className="px-2 pt-2 pb-1 text-muted-foreground text-xs">
                 {t("search.mails")}
               </p>
-              {mailRows.map((row) =>
-                row.kind === "mail" ? (
-                  <div
-                    key={row.key}
-                    {...rowProps(row)}
-                    className={cn(ROW_CLASS, row === current && "bg-accent", stale && "opacity-60")}
-                  >
-                    <MailOption mail={row.mail} place={place(row.mail)} language={i18n.language} />
-                  </div>
-                ) : null,
-              )}
+              {mailRows.map((row) => (
+                <div
+                  key={row.key}
+                  {...rowProps(row)}
+                  className={cn(ROW_CLASS, row === current && "bg-accent", stale && "opacity-60")}
+                >
+                  <MailOption mail={row.mail} place={place(row.mail)} />
+                </div>
+              ))}
               {note ? (
                 <p role="status" className="px-2 py-2 text-muted-foreground text-sm">
                   {note}
@@ -361,8 +360,8 @@ function GlobalSearchDialog({
 }
 
 /** 弹窗里的一封信：发件人和时间、主题、最底下一行是收件地址和它在哪个分类 */
-function MailOption({ mail, place, language }: { mail: MailItem; place: string | null; language: string }) {
-  const { t } = useTranslation();
+function MailOption({ mail, place }: { mail: MailItem; place: string | null }) {
+  const { t, i18n } = useTranslation();
   const { from, subject } = useRowText(mail);
   return (
     <>
@@ -373,7 +372,7 @@ function MailOption({ mail, place, language }: { mail: MailItem; place: string |
           dateTime={new Date(mail.receivedAt).toISOString()}
           className="meta-text shrink-0 text-muted-foreground text-xs"
         >
-          {formatListTime(mail.receivedAt, language, t("time.yesterday"))}
+          {formatListTime(mail.receivedAt, i18n.language, t("time.yesterday"))}
         </time>
       </span>
       <span className="block truncate text-[13px] text-foreground-2">{subject}</span>

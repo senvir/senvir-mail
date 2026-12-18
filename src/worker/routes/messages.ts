@@ -18,10 +18,10 @@ import {
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { INBOX_CATEGORY_ID, SEARCH_SEGMENT } from "../../shared/rules";
+import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
 import { type Db, getSetting, IDS_PER_STATEMENT } from "../db";
 import { messages } from "../db/schema";
-import { mailInCategory, unclaimedMail } from "../mail/kind";
+import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
 import { bucketOf } from "../storage";
@@ -42,10 +42,9 @@ export const SEARCH_SEGMENT_KEY = "search.segment";
 export const getSearchSegment = (db: Db): Promise<number> =>
   getSetting(db, SEARCH_SEGMENT_KEY, SEARCH_SEGMENT.fallback);
 
-/** 邮件的顺序：最新的在前，收信时间一样的编号大的在前 */
-const NEWEST_FIRST = [desc(messages.receivedAt), desc(messages.id)] as const;
-/** 同上，手写的子查询（viaIndex）里用 */
+/** 邮件的顺序：最新的在前，收信时间一样的编号大的在前。手写的子查询（viaIndex）里也用它 */
 export const NEWEST_FIRST_SQL = sql`${messages.receivedAt} DESC, ${messages.id} DESC`;
+const NEWEST_FIRST = [NEWEST_FIRST_SQL] as const;
 
 export const BATCH_ACTIONS = [
   "read",
@@ -61,10 +60,12 @@ export const BATCH_ACTIONS = [
   "delete",
 ] as const;
 
-/** 这封信所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
-export const addressKind = sql<
-  "mailbox" | "unclaimed"
->`(SELECT a.kind FROM addresses a WHERE a.id = ${messages.addressId})`;
+/** 某个地址编号所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+const addressKindOf = (addressId: AnySQLiteColumn | SQL) =>
+  sql<"mailbox" | "unclaimed">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
+
+/** 这封信所属地址的类型 */
+export const addressKind = addressKindOf(messages.addressId);
 
 export const listColumns = {
   id: messages.id,
@@ -189,6 +190,9 @@ function afterDueCursor(before: string): SQL | undefined {
   return pageCursor(before, messages.snoozedUntil, true);
 }
 
+/** 翻页参数 "时间_编号"：一页最后一封的时间和编号，下一页从它之后开始 */
+const cursorOf = (at: Date, id: number) => `${at.getTime()}_${id}`;
+
 /**
  * 取一页邮件（多取一封，用来判断后面还有没有），整理成接口返回的样子。
  * byDue 是稍后提醒页：按到点时间排，nextBefore 里的时间也是到点时间（参数名不变，页面只管原样传回来）
@@ -200,7 +204,7 @@ export async function listPage(db: Db, where: SQL | undefined, byDue = false) {
   const at = byDue ? last?.snoozedUntil : last?.receivedAt;
   return {
     items: page.map(toListItem),
-    nextBefore: rows.length > PAGE_SIZE && last && at ? `${at.getTime()}_${last.id}` : null,
+    nextBefore: rows.length > PAGE_SIZE && last && at ? cursorOf(at, last.id) : null,
   };
 }
 
@@ -248,7 +252,7 @@ export function segmentQuery(db: Db, where: SQL | undefined, hit: SQL | undefine
     .select({
       id: recent.id,
       addressId: recent.addressId,
-      addressKind: sql<"mailbox" | "unclaimed">`(SELECT a.kind FROM addresses a WHERE a.id = ${recent.addressId})`,
+      addressKind: addressKindOf(recent.addressId),
       toAddr: recent.toAddr,
       fromAddr: recent.fromAddr,
       fromName: recent.fromName,
@@ -282,8 +286,6 @@ export function edgeQuery(db: Db, where: SQL | undefined, segment: number) {
     .offset(segment - 1);
 }
 
-const cursorOf = (row: { receivedAt: Date; id: number }) => `${row.receivedAt.getTime()}_${row.id}`;
-
 /**
  * 搜一段，回这一段里对得上的邮件。nextBefore 是"继续往前搜"该从哪封之前开始；没有了就是 null。
  * 凑够一页（limit 封）时，从这一页最后一封之后接着搜；没凑够，说明这一段整个查完了，从这一段的最后一封之后接着搜。
@@ -300,10 +302,13 @@ export async function segmentPage(
   if (rows.length > limit) {
     const page = rows.slice(0, limit);
     const last = page.at(-1);
-    return { items: page.map(toListItem), nextBefore: last ? cursorOf(last) : null };
+    return { items: page.map(toListItem), nextBefore: last ? cursorOf(last.receivedAt, last.id) : null };
   }
   const [scannedLast, after] = await edgeQuery(db, where, segment);
-  return { items: rows.map(toListItem), nextBefore: scannedLast && after ? cursorOf(scannedLast) : null };
+  return {
+    items: rows.map(toListItem),
+    nextBefore: scannedLast && after ? cursorOf(scannedLast.receivedAt, scannedLast.id) : null,
+  };
 }
 
 const listQuery = z.object({
@@ -319,7 +324,7 @@ const listQuery = z.object({
     )
     .default(`category:${INBOX_CATEGORY_ID}`),
   filter: z.enum(["all", "unread", "starred"]).default("all"),
-  q: z.string().trim().max(100).optional(),
+  q: z.string().trim().max(SEARCH_TEXT_MAX).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
   before: z.string().regex(BEFORE_CURSOR).optional(),
 });
@@ -357,15 +362,12 @@ export const messageRoutes = new Hono<AppEnv>()
       where.push(isNull(messages.deletedAt), eq(messages.isStarred, true));
     } else if (archived || snoozed) {
       // 未认领的邮件不能归档、不能设提醒，所以这里不用再排除它们
-      where.push(isNull(messages.deletedAt));
       // 归档了又设了提醒的，只出现在稍后提醒页里
-      where.push(
-        snoozed ? isNotNull(messages.snoozedUntil) : and(isNotNull(messages.archivedAt), isNull(messages.snoozedUntil)),
-      );
+      where.push(isNull(messages.deletedAt), snoozed ? snoozedMail : archivedMail);
       const [, mailbox] = scope.split(":");
       if (mailbox) where.push(eq(messages.addressId, Number(mailbox)));
     } else {
-      where.push(isNull(messages.deletedAt), isNull(messages.archivedAt), isNull(messages.snoozedUntil));
+      where.push(isNull(messages.deletedAt), activeMail);
       if (scope.startsWith("category:")) {
         where.push(mailInCategory(db, Number(scope.slice("category:".length))));
       } else {

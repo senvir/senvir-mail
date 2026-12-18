@@ -1,3 +1,5 @@
+import { SEARCH_PLACE, SEARCH_TEXT_MAX } from "../../shared/rules";
+
 /**
  * 搜索结果页的条件。网址里存的就是这些（可以收藏、分享），发给服务器的参数从它们换算出来。
  * 日期按本地时间的"天"存（YYYY-MM-DD，起止都含当天），大小按字节。
@@ -53,7 +55,8 @@ export const isEmptyTerms = (terms: SearchTerms) => Object.values(terms).every((
 
 const text = (value: unknown) => {
   // 网址里 ?q=123 会被读成数字
-  const s = typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, 100) : "";
+  const s =
+    typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, SEARCH_TEXT_MAX) : "";
   return s || undefined;
 };
 
@@ -77,8 +80,7 @@ const bytes = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 // 网址里 ?unread=true 或 ?unread=1 都认
 const flag = (value: unknown) => (value === true || value === 1 ? true : undefined);
-const place = (value: unknown) =>
-  typeof value === "string" && /^(archived|snoozed|unclaimed|category:\d+)$/.test(value) ? value : undefined;
+const place = (value: unknown) => (typeof value === "string" && SEARCH_PLACE.test(value) ? value : undefined);
 
 /** 从网址参数里读出条件：不认识的、格式不对的当没写 */
 export const termsFromSearch = (search: Record<string, unknown>): SearchTerms => ({

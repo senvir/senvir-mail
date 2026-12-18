@@ -53,13 +53,17 @@ export const scopeKey = (scope: MailScope) => {
 /** 这个操作会不会让邮件离开它现在所在的列表（进回收站、恢复、彻底删除） */
 export const movesMail = (action: MailAction) => action === "trash" || action === "restore" || action === "delete";
 
+/** 哪儿的邮件都列的"混合"列表：星标页和搜索结果。值是 scopeKey 冒号前的那段 */
+const MIXED_KINDS: readonly string[] = ["starred", "search"];
+export const isMixedScope = (scope: MailScope) => MIXED_KINDS.includes(scope.kind);
+
 /**
  * 这个操作之后，邮件还在不在 scope 这个列表里：movesMail，加上归档（离开分类和邮箱）和取消归档（离开已归档页）。
  * 稍后提醒（设了提醒就离开分类、邮箱和已归档页）和取消提醒（离开稍后提醒页）同理。
  * 星标页和搜索结果例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
  */
 export const leavesScope = (scope: MailScope, action: MailAction) => {
-  const listsAll = scope.kind === "starred" || scope.kind === "search";
+  const listsAll = isMixedScope(scope);
   return (
     movesMail(action) ||
     (action === "archive" && !listsAll) ||
@@ -320,10 +324,10 @@ const FLAG_PATCH: Partial<
  * 值是 scopeKey 冒号前的那段：星标页和搜索结果里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
  */
 const KEPT_IN: Partial<Record<MailAction, readonly string[]>> = {
-  archive: ["starred", "search"],
-  unarchive: ["starred", "search"],
-  snooze: ["starred", "search", "snoozed"],
-  unsnooze: ["starred", "search"],
+  archive: MIXED_KINDS,
+  unarchive: MIXED_KINDS,
+  snooze: [...MIXED_KINDS, "snoozed"],
+  unsnooze: MIXED_KINDS,
 };
 
 /**
