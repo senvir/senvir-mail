@@ -16,6 +16,7 @@ import {
   PASSWORD,
   rawMail,
   seedMailbox,
+  spyDb,
 } from "./test/helpers";
 
 interface ListItem {
@@ -40,21 +41,6 @@ const deliver = async (to: string, raw: string) => {
   const mail = fakeEmail(to, raw);
   await handleEmail(mail.message, env, createExecutionContext());
   if (mail.rejectedWith()) throw new Error(`rejected: ${mail.rejectedWith()}`);
-};
-
-/** 记下请求发给数据库的每条 SQL 和参数；查询本身照常交给真的数据库 */
-const spyDb = () => {
-  const calls: { sql: string; params: unknown[] }[] = [];
-  const DB = {
-    prepare: (sql: string) => ({
-      bind: (...params: unknown[]) => {
-        calls.push({ sql, params });
-        return env.DB.prepare(sql).bind(...params);
-      },
-    }),
-    batch: (statements: D1PreparedStatement[]) => env.DB.batch(statements),
-  } as unknown as D1Database;
-  return { DB, calls };
 };
 
 beforeEach(clearData);

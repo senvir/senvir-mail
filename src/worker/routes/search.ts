@@ -15,10 +15,14 @@ import {
   contains,
   getSearchSegment,
   NEWEST_FIRST_SQL,
+  narrowScope,
   PAGE_SIZE,
+  PROBE_ROWS,
+  scopeIds,
   searchNeedle,
   segmentPage,
   textMatch,
+  viaIds,
   viaIndex,
 } from "./messages";
 
@@ -60,12 +64,19 @@ export type SearchParams = z.infer<typeof searchQuery>;
 /** 有附件：附件里有不是内嵌在正文里的（列表上显示的"附件"也是这些） */
 const hasAttachment = sql`EXISTS (SELECT 1 FROM json_each(${messages.attachments}) WHERE coalesce(json_extract(value, '$.inline'), 0) = 0)`;
 
-/** "在哪"：算法和各个列表页一致——分类里没有归档的、提醒中的；归档页里没有提醒中的（又归档又提醒的只算提醒中） */
-function placeCondition(db: Db, place: string): SQL | undefined {
-  if (place === "archived") return archivedMail;
-  if (place === "snoozed") return snoozedMail;
-  if (place === "unclaimed") return unclaimedMail(db);
-  return and(mailInCategory(db, Number(place.slice("category:".length))), activeMail);
+/**
+ * "在哪"：算法和各个列表页一致——分类里没有归档的、提醒中的；归档页里没有提醒中的（又归档又提醒的只算提醒中）。
+ * scope 是其中"按地址划出来的范围"，只有分类、未认领有：它们比全部邮件少得多，要特别处理（见 narrowScope）
+ */
+function placeCondition(db: Db, place: string): { cond: SQL | undefined; scope?: SQL } {
+  if (place === "archived") return { cond: archivedMail };
+  if (place === "snoozed") return { cond: snoozedMail };
+  if (place === "unclaimed") {
+    const scope = unclaimedMail(db);
+    return { cond: scope, scope };
+  }
+  const scope = mailInCategory(db, Number(place.slice("category:".length)));
+  return { cond: and(scope, activeMail), scope };
 }
 
 /**
@@ -73,14 +84,16 @@ function placeCondition(db: Db, place: string): SQL | undefined {
  * 日期、在哪、翻页位置用来圈出要查的范围（日期按收信时间的索引直接跳到那段时间）；
  * 其余条件（字词、发件人、大小……）在这个范围里一封封看，都对得上才算。
  */
-export function searchMessages(db: Db, p: SearchParams, segment: number = SEARCH_SEGMENT.fallback) {
-  let range = and(
+export async function searchMessages(db: Db, p: SearchParams, segment: number = SEARCH_SEGMENT.fallback) {
+  const place = p.place ? placeCondition(db, p.place) : undefined;
+  // 圈范围的条件里不含"在哪"：分类、未认领要单独用（见下面）
+  const area = and(
     isNull(messages.deletedAt),
     p.since === undefined ? undefined : gte(messages.receivedAt, new Date(p.since)),
     p.until === undefined ? undefined : lt(messages.receivedAt, new Date(p.until)),
-    p.place ? placeCondition(db, p.place) : undefined,
     p.before ? beforeCursor(p.before) : undefined,
   );
+  let range = and(area, place?.cond);
   // 归档的、提醒中的只是少数：强制走各自的部分索引，不然为了找它们要把所有邮件翻一遍（详见 viaIndex）
   // shortcut: 提醒中的索引按到点时间排、不按收信时间，搜它要把提醒中的邮件全读一遍再排序，不受"一次查多少封"限制；
   // 提醒攒到上万封时，加一个按收信时间排的部分索引（要新迁移）
@@ -99,6 +112,18 @@ export function searchMessages(db: Db, p: SearchParams, segment: number = SEARCH
     p.unread ? eq(messages.isRead, false) : undefined,
     p.starred ? eq(messages.isStarred, true) : undefined,
   );
+  // 在某个分类、未认领里搜：这个范围比全部邮件小得多，别为了凑够结果把整张邮件表读一遍（详见 narrowScope）
+  if (place?.scope) {
+    const narrowed = await narrowScope(db, {
+      base: area,
+      hit: and(hit, place.cond),
+      window: Math.min(PROBE_ROWS, segment),
+      limit: p.limit,
+      candidates: scopeIds(place.scope),
+    });
+    if (narrowed.page) return narrowed.page;
+    if (narrowed.ids) range = viaIds(narrowed.ids, NEWEST_FIRST_SQL, range, segment + 1);
+  }
   return segmentPage(db, range, hit, p.limit, segment);
 }
 
