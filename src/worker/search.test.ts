@@ -500,6 +500,15 @@ describe("列表头的搜索也一段一段查", () => {
     expect(subjects(await list(`scope=archived&q=needle&before=${first.nextBefore}`))).toEqual(["needle"]);
   });
 
+  it("星标页一样分段：强制走星标索引后，一段的边界照样算得对", async () => {
+    await seedOldNeedle({ star: true });
+    await setSegment(SEARCH_SEGMENT.min);
+    const first = await list("scope=starred&q=needle");
+    expect(first.items).toEqual([]);
+    expect(first.nextBefore).not.toBeNull();
+    expect(subjects(await list(`scope=starred&q=needle&before=${first.nextBefore}`))).toEqual(["needle"]);
+  });
+
   it("稍后提醒页不分段，一次搜全", async () => {
     const later = Date.now() + 3_600_000;
     await seedOldNeedle((i) => ({ snoozeUntil: later + i }));
