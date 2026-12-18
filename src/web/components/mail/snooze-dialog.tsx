@@ -70,7 +70,9 @@ function SnoozeBody({ current, onPick }: { current?: number | null; onPick: (sno
 
   const [custom, setCustom] = useState(false);
   const [date, setDate] = useState(() => new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
-  const [time, setTime] = useState(morning);
+  // 用户没动过时间，就一直跟着设置里的"早上"走：设置可能在弹窗打开之后才加载回来
+  const [pickedTime, setTime] = useState<number | null>(null);
+  const time = pickedTime ?? morning;
 
   const header = (
     <DialogHeader>

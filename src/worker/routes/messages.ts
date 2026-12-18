@@ -150,18 +150,22 @@ export const attachmentIndex = (raw: string): number | null => (/^\d{1,4}$/.test
 /** "查看原始邮件"带 view=1（只要开头一段、当文字看）；下载 .eml 不带 */
 export const rawQuery = z.object({ view: z.literal("1").optional() });
 
-/** 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号" */
-export function beforeCursor(before: string): SQL | undefined {
+/** 翻页游标是"时间_编号"：和列表排序用的那个时间列（column）、编号比；later 为真取比游标更晚的，否则取更早的 */
+function pageCursor(before: string, column: AnySQLiteColumn, later: boolean): SQL | undefined {
   const [time = "0", id = "0"] = before.split("_");
   const at = new Date(Number(time));
-  return or(lt(messages.receivedAt, at), and(eq(messages.receivedAt, at), lt(messages.id, Number(id))));
+  const compare = later ? gt : lt;
+  return or(compare(column, at), and(eq(column, at), compare(messages.id, Number(id))));
+}
+
+/** 翻页：只要比"上一页最后一封"更早的。before 是那一封的"时间_编号" */
+export function beforeCursor(before: string): SQL | undefined {
+  return pageCursor(before, messages.receivedAt, false);
 }
 
 /** 翻页：稍后提醒页是从早到晚排的，所以要比"上一页最后一封"更晚到点的 */
 function afterDueCursor(before: string): SQL | undefined {
-  const [time = "0", id = "0"] = before.split("_");
-  const at = new Date(Number(time));
-  return or(gt(messages.snoozedUntil, at), and(eq(messages.snoozedUntil, at), gt(messages.id, Number(id))));
+  return pageCursor(before, messages.snoozedUntil, true);
 }
 
 /**
@@ -336,7 +340,10 @@ export const messageRoutes = new Hono<AppEnv>()
           /** 稍后提醒到点的时间（毫秒时间戳）。snooze 必填；改时间也是再发一次 snooze。上限是 JS 日期能表示的最大值 */
           snoozedUntil: z.number().int().positive().max(8.64e15).optional(),
         })
-        .refine((body) => body.action !== "snooze" || body.snoozedUntil !== undefined),
+        // 提醒时间必须在将来：过去的时间会被立刻放回去，收信时间也跟着被改成那个过去的时间
+        .refine(
+          (body) => body.action !== "snooze" || (body.snoozedUntil !== undefined && body.snoozedUntil > Date.now()),
+        ),
     ),
     async (c) => {
       const db = c.var.db;

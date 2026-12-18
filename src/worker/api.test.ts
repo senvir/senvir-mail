@@ -408,6 +408,7 @@ describe("邮件", () => {
     const soon = Date.now() + 3_600_000;
 
     expect((await act("snooze", [first])).status).toBe(400);
+    expect((await act("snooze", [first], Date.now() - 1000)).status).toBe(400);
     await act("snooze", [first], soon + 1000);
     await act("snooze", [second], soon);
     expect(await subjects("scope=category:1")).toEqual(["third"]);
@@ -459,9 +460,11 @@ describe("邮件", () => {
         .first<{ received_at: number; original_received_at: number | null; archived_at: number | null }>();
     const first = (await env.DB.prepare("SELECT id FROM messages WHERE subject = 'first'").first<{ id: number }>())?.id;
     const received = (await row("first"))?.received_at;
-    // 列表接口一收到请求就会把到点的放回去，所以给一个已经过去的时间，下一次取列表就是"到点之后"
-    const snooze = (at: number) =>
-      c.send("POST", "/messages/batch", { ids: [first], action: "snooze", snoozedUntil: at });
+    // 接口只收将来的提醒时间：先照常设一个，再把到点时间直接改成已经过去的，下一次取列表（它一收到请求就会把到点的放回去）就是"到点之后"
+    const snooze = async (at: number) => {
+      await c.send("POST", "/messages/batch", { ids: [first], action: "snooze", snoozedUntil: Date.now() + 3_600_000 });
+      await env.DB.prepare("UPDATE messages SET snoozed_until = ? WHERE id = ?").bind(at, first).run();
+    };
     const list = async () => (await (await c.get("/messages?scope=category:1")).json<ListBody>()).items;
 
     await c.send("POST", "/messages/batch", { ids: [first], action: "archive" });

@@ -134,9 +134,15 @@ async function reachable(db: Db, key: ApiKey, address: string): Promise<number |
 const addressParam = z.string().trim().toLowerCase().min(1).max(320);
 
 /**
- * 列表里的一封邮件给脚本看的样子；时间用 ISO 字符串，和取验证码接口一样。
- * 稍后提醒放回来的邮件，收信时间是它真正收到的时间（库里的 receivedAt 那时被改成了提醒到点的时间）
+ * 邮件真正收到的时间，开放接口里的"收信时间"都按它算。稍后提醒放回来的邮件，库里的 receivedAt
+ * 那时被改成了提醒到点的时间，真正的收信时间在 originalReceivedAt 里。
+ * 这是 SQL 写法，要排序、要直接取的查询用；整理好的列表行用 toOpenItem，两处是同一条规则
  */
+const realReceivedAt = sql`coalesce(${messages.originalReceivedAt}, ${messages.receivedAt})`.mapWith(
+  messages.receivedAt,
+);
+
+/** 列表里的一封邮件给脚本看的样子；时间用 ISO 字符串，和取验证码接口一样。收信时间的取法见 realReceivedAt */
 const toOpenItem = (item: ReturnType<typeof toListItem>) => ({
   id: item.id,
   from: item.fromAddr,
@@ -203,17 +209,13 @@ export const openRoutes = new Hono<OpenEnv>()
       if (target === "missing") return c.json({ found: false as const });
 
       const cutoff = new Date(Date.now() - minutes * MINUTE_MS);
-      // 稍后提醒放回来的邮件，库里的 receivedAt 是提醒到点的时间，"几分钟内"要按它真正收到的时间算
-      const receivedAt = sql`coalesce(${messages.originalReceivedAt}, ${messages.receivedAt})`.mapWith(
-        messages.receivedAt,
-      );
       const mail = await db
         .select({
           code: messages.code,
           link: messages.link,
           from: messages.fromAddr,
           subject: messages.subject,
-          receivedAt,
+          receivedAt: realReceivedAt,
         })
         .from(messages)
         .where(
@@ -225,7 +227,7 @@ export const openRoutes = new Hono<OpenEnv>()
             or(isNotNull(messages.code), isNotNull(messages.link)),
           ),
         )
-        .orderBy(desc(receivedAt))
+        .orderBy(desc(realReceivedAt))
         .get();
       if (!mail) return c.json({ found: false as const });
       return c.json({ found: true as const, ...mail, receivedAt: mail.receivedAt.toISOString() });
@@ -265,8 +267,7 @@ export const openRoutes = new Hono<OpenEnv>()
         from: messages.fromAddr,
         fromName: messages.fromName,
         subject: messages.subject,
-        receivedAt: messages.receivedAt,
-        originalReceivedAt: messages.originalReceivedAt,
+        receivedAt: realReceivedAt,
         text: messages.textBody,
         truncated: messages.truncated,
         code: messages.code,
@@ -286,7 +287,7 @@ export const openRoutes = new Hono<OpenEnv>()
       from: row.from,
       fromName: row.fromName,
       subject: row.subject,
-      receivedAt: (row.originalReceivedAt ?? row.receivedAt).toISOString(),
+      receivedAt: row.receivedAt.toISOString(),
       text: row.text,
       truncated: row.truncated,
       code: row.code,
