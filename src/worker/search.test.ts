@@ -5,9 +5,19 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT } from "../shared/rules";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
-import { beforeCursor, edgeQuery, segmentQuery, textMatch } from "./routes/messages";
+import { beforeCursor, edgeQuery, PROBE_ROWS, SMALL_SCOPE_MAX, segmentQuery, textMatch } from "./routes/messages";
 import { type SearchParams, searchMessages } from "./routes/search";
-import { adminClient, type Client, clearData, client, errorOf, seedMailbox } from "./test/helpers";
+import {
+  adminClient,
+  type Client,
+  clearData,
+  client,
+  envWith,
+  errorOf,
+  readPlans,
+  seedMailbox,
+  spyDb,
+} from "./test/helpers";
 
 const BASE = 1_800_000_000_000;
 /** 没改设置时一次往前查多少封 */
@@ -321,6 +331,57 @@ describe("全局搜索：在哪", () => {
     const second = await find({ place: "archived", q: "needle", before: first.nextBefore ?? undefined }, 5);
     expect(subjects(second)).toEqual(["old needle"]);
     expect(second.nextBefore).toBeNull();
+  });
+
+  it("分类、未认领里的邮件少、别处的邮件多：不读整张邮件表，搜到的和以前一样", async () => {
+    // 比"在哪"里的邮件都新的一大批收件箱邮件：先试的那一小段里一封都没有，也比"小范围"的上限多
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+       INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
+       SELECT ?1, 'hello@example.com', 'a@remote.test', 'filler ' || i, 'body ' || i, 100, ?3 + i FROM n`,
+    )
+      .bind(mailboxId, PROBE_ROWS + SMALL_SCOPE_MAX, BASE + 100)
+      .run();
+    const spy = spyDb();
+    const db = getDb(envWith({ DB: spy.DB }));
+    const cases: [Partial<SearchParams>, string[]][] = [
+      [{ place: `category:${workCategory}` }, ["work"]],
+      [{ place: `category:${workCategory}`, q: "work" }, ["work"]],
+      [{ place: "unclaimed" }, ["stray"]],
+      [{ place: "unclaimed", q: "nothing" }, []],
+    ];
+    for (const segment of [10, SEGMENT]) {
+      for (const [params, expected] of cases) {
+        const label = `${segment} ${JSON.stringify(params)}`;
+        spy.calls.length = 0;
+        const page = await searchMessages(db, { limit: 50, ...params }, segment);
+        expect(subjects(page), label).toEqual(expected);
+        expect(page.nextBefore, label).toBeNull();
+        // 先试一小段、查这个位置里有哪些邮件（只读这个位置里的），再按编号取
+        const plans = await readPlans(spy.calls);
+        expect(plans[1], label).toContain("messages_address_idx");
+        for (const plan of plans.slice(1)) expect(plan, label).not.toContain("messages_time_idx");
+        for (const plan of plans.slice(2)) expect(plan, label).toContain("INTEGER PRIMARY KEY");
+      }
+    }
+  });
+
+  it("这个位置里的邮件其实不少：先试的、数的都不够，回到原来的查法，搜到的照旧", async () => {
+    // 收件箱里有比"小范围"的上限还多的邮件，只有最老的三封里有搜索词
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+       INSERT INTO messages (address_id, to_addr, from_addr, subject, text_body, raw_size, received_at)
+       SELECT ?1, 'hello@example.com', 'a@remote.test', 'filler ' || i, CASE WHEN i <= 3 THEN 'needle' ELSE '' END, 100, ?3 + i FROM n`,
+    )
+      .bind(mailboxId, SMALL_SCOPE_MAX + 100, BASE + 100)
+      .run();
+    const spy = spyDb();
+    const db = getDb(envWith({ DB: spy.DB }));
+    const page = await searchMessages(db, { limit: 50, place: `category:${INBOX_CATEGORY_ID}`, q: "needle" }, SEGMENT);
+    expect(subjects(page)).toEqual(["filler 3", "filler 2", "filler 1"]);
+    expect(page.nextBefore).toBeNull();
+    // 先试一小段、数这个位置里有多少封（多了），然后照原来的查法：查一段，再看后面还有没有
+    expect(await readPlans(spy.calls)).toHaveLength(4);
   });
 
   it("搜之前先把到点的提醒放回去：不再算提醒中，回到原来的分类，变成未读", async () => {
