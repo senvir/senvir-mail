@@ -25,6 +25,7 @@ import { api, call } from "@/lib/api";
 import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import { type MailItem, useMailboxes, useUnclaimedList } from "@/lib/queries";
+import { type SearchTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { useImeInput } from "@/lib/use-ime-input";
 import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
@@ -37,9 +38,12 @@ const MAILBOX_CAP = 5;
 const UNCLAIMED_CAP = 3;
 const PREVIEW_COUNT = 6;
 
-const OpenContext = createContext<(initial?: string) => void>(() => {});
+const OpenContext = createContext<(initial?: string, filters?: SearchTerms) => void>(() => {});
 
-/** 打开全局搜索弹窗（initial 是先填进去的词）。在后台页面之外调用不会有任何效果 */
+/**
+ * 打开全局搜索弹窗（initial 是先填进去的词；filters 是要保留的搜索条件：结果页改搜索词时，条件不丢，
+ * 弹窗里预览的邮件和最后去到的结果页都按这些条件）。在后台页面之外调用不会有任何效果
+ */
 export const useGlobalSearch = () => useContext(OpenContext);
 
 /**
@@ -47,8 +51,8 @@ export const useGlobalSearch = () => useContext(OpenContext);
  * 输入框里、别的弹窗开着时也能按；挂在后台布局上，弹窗只在打开时才渲染（关了再开是干净的）。
  */
 export function GlobalSearchProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<{ initial: string } | null>(null);
-  const open = useCallback((initial = "") => setSession({ initial }), []);
+  const [session, setSession] = useState<{ initial: string; filters?: SearchTerms } | null>(null);
+  const open = useCallback((initial = "", filters?: SearchTerms) => setSession({ initial, filters }), []);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -64,7 +68,9 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
   return (
     <OpenContext.Provider value={open}>
       {children}
-      {session ? <GlobalSearchDialog initial={session.initial} onClose={() => setSession(null)} /> : null}
+      {session ? (
+        <GlobalSearchDialog initial={session.initial} filters={session.filters} onClose={() => setSession(null)} />
+      ) : null}
     </OpenContext.Provider>
   );
 }
@@ -103,7 +109,15 @@ const ROW_CLASS = "block w-full cursor-pointer rounded-sm px-2 py-1.5 text-left 
  * 弹窗本体。三块：邮箱（按地址、备注，含未认领，选中直接去那个邮箱）、邮件（最近的几封，选中去结果页并打开它）、
  * 最下面的"查看全部结果"。↑↓ 移动，Enter 选中，Esc 关闭；手机上占满整个屏幕。
  */
-function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: () => void }) {
+function GlobalSearchDialog({
+  initial,
+  filters,
+  onClose,
+}: {
+  initial: string;
+  filters?: SearchTerms;
+  onClose: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(initial);
@@ -115,10 +129,12 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
   const unclaimed = useUnclaimedList(settled, true, settled !== "");
   // 结果里带上它是按哪个词查的：打字时新结果还没回来，旧结果先留着（淡一点），选中它时按旧词去结果页才对得上
   const preview = useQuery({
-    queryKey: ["search", "preview", settled],
+    queryKey: ["search", "preview", settled, searchKey(filters ?? {})],
     queryFn: async () => ({
       q: settled,
-      page: await call(api.search.$get({ query: { q: settled, limit: String(PREVIEW_COUNT) } })),
+      page: await call(
+        api.search.$get({ query: { ...searchApiQuery({ ...filters, q: settled }), limit: String(PREVIEW_COUNT) } }),
+      ),
     }),
     enabled: settled !== "",
     placeholderData: keepPreviousData,
@@ -186,9 +202,9 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
     } else if (row.kind === "mailbox") {
       void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(row.id) } });
     } else if (row.kind === "mail") {
-      void navigate({ to: "/admin/search", search: { q: preview.data?.q ?? term, mail: row.mail.id } });
+      void navigate({ to: "/admin/search", search: { ...filters, q: preview.data?.q ?? term, mail: row.mail.id } });
     } else {
-      void navigate({ to: "/admin/search", search: { q: term } });
+      void navigate({ to: "/admin/search", search: { ...filters, q: term } });
     }
   };
   const move = (step: number) => {

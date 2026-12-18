@@ -25,6 +25,9 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 
 - **Mailbox categories**: create any number of addresses in the admin console and organize them into categories (built-in Inbox plus your own, each with its own keep days); or generate a random-prefix address in one click, with a prefix of random characters or memorable words in a format you can customize; mailboxes can forward mail to an existing mailbox.
 - **Starred**: star mail you want to keep and find it all under Starred in the sidebar.
+- **Archive**: archive mail you have read but do not want to delete; it stops taking up space in your inbox and stays one click away under Archived in the sidebar.
+- **Snooze**: set a reminder on mail you cannot deal with yet (later today, tomorrow morning, next Monday morning or a time you pick; the usual times can be changed in settings). When the time comes, the mail returns to its original category, moves to the top and is marked unread. Mail that is snoozed is listed under Snoozed in the sidebar.
+- **Global search**: press ⌘K (Ctrl+K on Windows and Linux) on any page to search mailboxes and mail, including archived, snoozed and unclaimed mail but not the trash. The results page can be narrowed by sender, recipient address, subject, words, date, size, attachments, unread, starred and location; each condition shows as a tag you can remove. With a lot of mail, search works back through it in segments, and how many messages one search covers can be set in settings.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
 - **Open API**: with a key, scripts can fetch codes or links, read mail and create addresses (optionally in a category); each key can be limited in permission and in the addresses it can reach.
 - **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.
@@ -63,14 +66,14 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
 - [Upgrade Guide](docs/guide/upgrade.en.md): update notifications, three ways to upgrade, rolling back and backing up data
 - [Open API](docs/guide/api.en.md): create keys so scripts can fetch codes, read mail and create addresses, with examples and error codes for every endpoint
-- [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, free plan limits, uninstalling, and more
+- [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, organizing and finding mail, free plan limits, uninstalling, and more
 
 ## Roadmap
 
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
 - **Later**:
-  - Mail organization: archive, labels (applied mainly by scripts and mail rules), snooze, advanced search
+  - Mail organization: labels (applied mainly by scripts and mail rules), search syntax and saved searches
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
   - Mailbox management: pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
   - Mail export and import; more configurable cleanup rules

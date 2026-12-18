@@ -22,7 +22,7 @@ export default defineConfig(async () => {
       __REPO_URL__: JSON.stringify("https://github.com/my-owner/my-mail"),
     },
     test: {
-      include: ["src/worker/**/*.test.ts"],
+      include: ["src/worker/**/*.test.ts", "src/web/lib/**/*.test.ts"],
       setupFiles: ["./src/worker/test/apply-migrations.ts"],
     },
   };

@@ -11,11 +11,12 @@ import {
 
 import { api, call, errorCode } from "@/lib/api";
 import { usePollInterval } from "@/lib/realtime";
+import { type SearchTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { ADDRESS_BATCH_MAX, type CleanupSwitches } from "../../shared/rules";
 
 /**
  * 邮件列表看的是哪一处：某个分类、所有星标邮件、已归档和稍后提醒（都可以只看某一个邮箱的）、回收站、
- * 某一个邮箱，或者一次全局搜索的结果
+ * 某一个邮箱，或者一次全局搜索的结果（字词加上各种条件）
  */
 export type MailScope =
   | { kind: "category"; id: number }
@@ -24,7 +25,7 @@ export type MailScope =
   | { kind: "snoozed"; mailboxId?: number }
   | { kind: "trash" }
   | { kind: "mailbox"; id: number }
-  | { kind: "search"; q: string };
+  | { kind: "search"; terms: SearchTerms };
 export type MailFilter = "all" | "unread" | "starred";
 export type MailAction =
   | "read"
@@ -42,7 +43,7 @@ export type MailAction =
 export const scopeKey = (scope: MailScope) => {
   if (scope.kind === "category") return `category:${scope.id}`;
   if (scope.kind === "mailbox") return String(scope.id);
-  if (scope.kind === "search") return `search:${scope.q}`;
+  if (scope.kind === "search") return `search:${searchKey(scope.terms)}`;
   if ((scope.kind === "archived" || scope.kind === "snoozed") && scope.mailboxId !== undefined) {
     return `${scope.kind}:${scope.mailboxId}`;
   }
@@ -55,14 +56,18 @@ export const movesMail = (action: MailAction) => action === "trash" || action ==
 /**
  * 这个操作之后，邮件还在不在 scope 这个列表里：movesMail，加上归档（离开分类和邮箱）和取消归档（离开已归档页）。
  * 稍后提醒（设了提醒就离开分类、邮箱和已归档页）和取消提醒（离开稍后提醒页）同理。
- * 星标页例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
+ * 星标页和搜索结果例外：归档的、提醒中的邮件在那里照样列着，只多一个标记
  */
-export const leavesScope = (scope: MailScope, action: MailAction) =>
-  movesMail(action) ||
-  (action === "archive" && scope.kind !== "starred") ||
-  (action === "unarchive" && scope.kind === "archived") ||
-  (action === "snooze" && scope.kind !== "starred" && scope.kind !== "snoozed") ||
-  (action === "unsnooze" && scope.kind === "snoozed");
+export const leavesScope = (scope: MailScope, action: MailAction) => {
+  const listsAll = scope.kind === "starred" || scope.kind === "search";
+  return (
+    movesMail(action) ||
+    (action === "archive" && !listsAll) ||
+    (action === "unarchive" && scope.kind === "archived") ||
+    (action === "snooze" && !listsAll && scope.kind !== "snoozed") ||
+    (action === "unsnooze" && scope.kind === "snoozed")
+  );
+};
 
 export const keys = {
   auth: ["auth"] as const,
@@ -95,7 +100,7 @@ export const keys = {
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
 };
 
-/** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:词" */
+/** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:条件" */
 const isSearchList = (query: Query) => String(query.queryKey[2]).startsWith("search:");
 
 const fetchAuth = () => call(api.auth.state.$get());
@@ -113,7 +118,7 @@ const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
   scope.kind === "search"
-    ? call(api.search.$get({ query: { q: scope.q, ...(before ? { before } : {}) } }))
+    ? call(api.search.$get({ query: { ...searchApiQuery(scope.terms), ...(before ? { before } : {}) } }))
     : call(
         api.messages.$get({
           query: { scope: scopeKey(scope), filter, ...(q ? { q } : {}), ...(before ? { before } : {}) },
@@ -312,13 +317,13 @@ const FLAG_PATCH: Partial<
 
 /**
  * 归档、取消归档、稍后提醒、取消提醒会让邮件换个地方：只有这里列的列表里它还留着（只改标记），别的列表里直接拿掉。
- * 值是 scopeKey 冒号前的那段：星标页里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
+ * 值是 scopeKey 冒号前的那段：星标页和搜索结果里归档、提醒中的邮件照样列着；改提醒时间时邮件也还在稍后提醒页里
  */
 const KEPT_IN: Partial<Record<MailAction, readonly string[]>> = {
-  archive: ["starred"],
-  unarchive: ["starred"],
-  snooze: ["starred", "snoozed"],
-  unsnooze: ["starred"],
+  archive: ["starred", "search"],
+  unarchive: ["starred", "search"],
+  snooze: ["starred", "search", "snoozed"],
+  unsnooze: ["starred", "search"],
 };
 
 /**

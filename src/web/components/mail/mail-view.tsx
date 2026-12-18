@@ -61,6 +61,7 @@ export function MailView({
   title,
   actions,
   toolbar,
+  chips,
   empty,
 }: {
   scope: MailScope;
@@ -72,6 +73,8 @@ export function MailView({
   actions?: ReactNode;
   /** 换掉工具栏里的搜索框和筛选（搜索结果页用：搜的词是页面定的，不在列表里再筛一遍） */
   toolbar?: ReactNode;
+  /** 工具栏下面一行：搜索条件的标签（搜索结果页用） */
+  chips?: ReactNode;
   /** 一封邮件都没有时显示什么（搜不到结果时另有说明，不用这个） */
   empty: ReactNode;
 }) {
@@ -85,6 +88,10 @@ export function MailView({
   const [filter, setFilter] = useState<MailFilter>("all");
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
+  // 搜索一次只查最近一段，没查完时列表底部是「继续往前搜」；稍后提醒页的搜索不分段
+  const segmented = searching || (q !== "" && !inSnoozed);
+  // 星标页和搜索结果里什么邮件都有，行上要带"已归档""提醒中"的标记
+  const mixed = scope.kind === "starred" || searching;
   const list = useMailList(scope, filter, q);
   const action = useMailAction();
   // 多选是一个单独的状态：点"多选"进入，一封都没选时也还在多选里，点"完成"或按 Esc 才退出。null 就是没在多选
@@ -313,12 +320,13 @@ export function MailView({
             </>
           )}
         </div>
+        {chips}
 
         {list.isPending ? (
           <Loading />
         ) : list.isError ? (
           <LoadFailed text={t("inbox.loadFailed")} onRetry={() => void list.refetch()} />
-        ) : items.length === 0 && !(searching && list.hasNextPage) ? (
+        ) : items.length === 0 && !(segmented && list.hasNextPage) ? (
           <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
             {q || filter !== "all" ? (
               <EmptyState icon={SearchX} title={t("inbox.noResultsTitle")} body={t("inbox.noResultsBody")} />
@@ -344,8 +352,8 @@ export function MailView({
                   toLink={scope.kind !== "mailbox"}
                   place={searching ? place(mail) : null}
                   canStar={!inTrash}
-                  showArchived={scope.kind === "starred"}
-                  showSnoozed={inSnoozed ? "time" : scope.kind === "starred" ? "tag" : undefined}
+                  showArchived={mixed}
+                  showSnoozed={inSnoozed ? "time" : mixed ? "tag" : undefined}
                   onOpen={() => open(mail.id)}
                   onPick={() => togglePick(mail.id)}
                   onStar={() => action.mutate({ ids: [mail.id], action: mail.isStarred ? "unstar" : "star" })}
@@ -361,7 +369,7 @@ export function MailView({
                   disabled={list.isFetchingNextPage}
                   onClick={() => void list.fetchNextPage()}
                 >
-                  {list.isFetchingNextPage ? t("common.loading") : t(searching ? "search.continue" : "inbox.loadMore")}
+                  {list.isFetchingNextPage ? t("common.loading") : t(segmented ? "search.continue" : "inbox.loadMore")}
                 </Button>
               </div>
             ) : null}

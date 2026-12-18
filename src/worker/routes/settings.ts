@@ -21,8 +21,8 @@ import { domains } from "../db/schema";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
+import { SEARCH_SEGMENT_KEY } from "./messages";
 import { API_NEW_ADDRESSES_KEY, API_PER_MINUTE_KEY } from "./open";
-import { SEARCH_SEGMENT_KEY } from "./search";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";
 
