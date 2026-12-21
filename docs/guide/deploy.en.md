@@ -16,7 +16,7 @@ This guide covers the full process, from one-click deployment to receiving your 
 ## 1. One-click deployment
 
 1. Click the **Deploy to Cloudflare** button in the [README](../../README.en.md#deployment) and sign in to Cloudflare when prompted.
-2. Connect your GitHub or GitLab account. Cloudflare creates a new repository under it and copies the code into it; every push to that repository triggers a redeployment (this is also how [upgrades](upgrade.en.md) work). The first time, GitHub asks you to authorize Cloudflare's app; if you then land on a page asking you to select a repository, click the deploy button in the README again.
+2. Connect your GitHub or GitLab account. Cloudflare creates a new repository under it and copies the code into it; every push to that repository triggers a redeployment (this is also how [upgrades](upgrade.en.md) work). The first time, GitHub asks you to authorize Cloudflare's app; if you then land on a page asking you to select a repository, click the deploy button in the README again. If GitHub shows a 404 page, or takes you straight to the app's settings page instead, see the [FAQ](faq.en.md#what-if-the-github-authorization-step-gets-stuck).
 3. Keep the default names: both the app and the database are named `senvir-mail`. You can rename the app; if you do, substitute your name wherever `senvir-mail` appears below. Leave the other options on the page at their defaults.
 4. Click “Deploy” at the bottom of the page and wait a minute or two.
 
