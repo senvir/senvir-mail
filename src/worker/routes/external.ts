@@ -1,26 +1,50 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 
-import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
+import {
+  EXTERNAL_CLIENT_ID_PATTERN,
+  EXTERNAL_IMPORT_ADDRESS,
+  EXTERNAL_TOKEN_MAX,
+  INBOX_CATEGORY_ID,
+  MEMO_MAX,
+} from "../../shared/rules";
 import { categoryExists } from "../categories";
 import {
   externalMessageCount,
+  externalMessageCountMany,
   getExternalAccount,
   listExternalAccounts,
   readClientId,
   setExternalCategory,
+  setExternalCategoryMany,
   setExternalMemo,
 } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
 import { pushSummary } from "../external/push";
-import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 /** 登录会话的编号（输码、复制网址都一样）：ExternalHub 生成的 UUID */
 const SESSION_ID = /^[0-9a-f-]{36}$/;
 /** 粘回来的网址最长这么长：微软跳回的网址只有一两千个字符 */
 const PASTED_MAX = 4096;
 const categoryBody = z.object({ categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID) });
+/** 批量操作的一批号：去重 */
+const batchIds = addressIds.transform((ids) => [...new Set(ids)]);
+/**
+ * 批量导入的一行：只有邮箱、应用编号、刷新令牌和分类。行里的密码在页面上就丢了，不会送到这里；
+ * 格式不对一律回 400，不把请求里的内容带进回复
+ */
+const importLine = z.object({
+  address: z.string().trim().toLowerCase().max(254).regex(EXTERNAL_IMPORT_ADDRESS),
+  clientId: z
+    .string()
+    .trim()
+    .regex(EXTERNAL_CLIENT_ID_PATTERN)
+    .transform((id) => id.toLowerCase()),
+  token: z.string().trim().min(1).max(EXTERNAL_TOKEN_MAX),
+  categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID),
+});
 
 /**
  * 管理员这次是从哪个地址打开站点的：微软的推送通知要打到这里，所以订阅用它。
@@ -96,6 +120,58 @@ export const externalRoutes = new Hono<AppEnv>()
       if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
       return c.json(await externalHub(c.env).urlFinish(sessionId, url, categoryId, siteOrigin(c)));
     },
+  )
+
+  /**
+   * 批量导入的一行：向微软换一次新令牌来验证，换得动就建号（已经接过的更新令牌）。
+   * 页面按顺序一行一行来、每秒一行左右，所以每次只处理一个号；结果是 created / updated / failed（带原因）
+   */
+  .post("/import", jsonBody(importLine), async (c) => {
+    const { address, clientId, token, categoryId } = c.req.valid("json");
+    if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
+    return c.json(
+      await externalHub(c.env).importToken(
+        "outlook",
+        { address, clientId, refreshToken: token, categoryId },
+        siteOrigin(c),
+      ),
+    );
+  })
+
+  /**
+   * 批量暂停、恢复、改分类、删除：一次改完状态，页面马上看到结果。
+   * 微软那边的善后（暂停、删除时删订阅）交给 ExternalHub 在后台一轮几个慢慢做，不会在一次调用里超额
+   */
+  .post(
+    "/batch",
+    jsonBody(
+      z.discriminatedUnion("action", [
+        z.object({ action: z.literal("pause"), ids: batchIds }),
+        z.object({ action: z.literal("resume"), ids: batchIds }),
+        z.object({ action: z.literal("remove"), ids: batchIds }),
+        z.object({ action: z.literal("move"), ids: batchIds, categoryId: z.number().int().positive() }),
+      ]),
+    ),
+    async (c) => {
+      const body = c.req.valid("json");
+      const hub = externalHub(c.env);
+      if (body.action === "pause") return c.json({ done: await hub.pauseMany(body.ids) });
+      if (body.action === "resume") return c.json({ done: await hub.resumeMany(body.ids) });
+      if (body.action === "move") {
+        if (!(await categoryExists(c.var.db, body.categoryId))) {
+          return c.json({ error: "category_not_found" as const }, 404);
+        }
+        return c.json({ done: await setExternalCategoryMany(c.var.db, body.ids, body.categoryId) });
+      }
+      const removed = await hub.removeMany(body.ids);
+      sweepAfterDelete(c, c.var.db);
+      return c.json({ done: removed.accounts, deleted: removed.deleted });
+    },
+  )
+
+  /** 批量删除前告诉用户一共会删几封信（回收站里的也算） */
+  .post("/stats", jsonBody(z.object({ ids: batchIds })), async (c) =>
+    c.json({ messages: await externalMessageCountMany(c.var.db, c.req.valid("json").ids) }),
   )
 
   /** 立即检查一个号：先换一次令牌（授权被撤销了马上能看出来），再收它收件箱和垃圾箱里接入之后的新信 */

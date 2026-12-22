@@ -215,8 +215,13 @@ class MemoryStore implements ExternalStore {
   async delete(keys: string | string[]) {
     for (const key of Array.isArray(keys) ? keys : [keys]) this.map.delete(key);
   }
-  async list<T>({ prefix }: { prefix: string }) {
-    return new Map([...this.map].filter(([key]) => key.startsWith(prefix)) as [string, T][]);
+  async list<T>({ prefix, limit }: { prefix: string; limit?: number }) {
+    return new Map(
+      [...this.map]
+        .filter(([key]) => key.startsWith(prefix))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .slice(0, limit) as [string, T][],
+    );
   }
 }
 
@@ -3157,5 +3162,586 @@ describe("暂停的号重新授权、状态实时推送、账号 ID、删除后�
     ms.refreshCalls.length = 0;
     await checkRoute(account.id);
     expect(ms.refreshCalls).toEqual(["rt-1"]);
+  });
+});
+
+// ───────────────────────────── 批量导入、批量操作、补收范围 ─────────────────────────────
+
+/** 卖家号里带的应用编号（不是 Thunderbird 的） */
+const SELLER_APP = "11111111-2222-4333-8444-555555555555";
+
+const importLine = (body: Record<string, unknown> = {}) =>
+  admin.send("POST", "/external/import", {
+    address: "a@outlook.com",
+    clientId: SELLER_APP,
+    token: "seller-rt-1",
+    categoryId: INBOX_CATEGORY_ID,
+    ...body,
+  });
+const imported = async (body: Record<string, unknown> = {}) => (await importLine(body)).json<Record<string, unknown>>();
+
+/** 假微软：按行里的令牌决定怎么答。bad 开头的失效，别的换得动 */
+const sellerTokens = (extra: Record<string, unknown> = {}) => {
+  ms.onRefresh = (token) =>
+    token.startsWith("bad")
+      ? { status: 400, body: { error: "invalid_grant", error_description: "AADSTS70000 a@outlook.com" } }
+      : {
+          status: 200,
+          body: { access_token: `at-${token}`, refresh_token: `new-${token}`, expires_in: 3600, ...extra },
+        };
+};
+
+describe("批量导入：逐行结果", () => {
+  beforeEach(() => sellerTokens());
+
+  it("新号成功、已经接过的号只更新令牌、令牌失效的失败；分类和应用编号按行里的来", async () => {
+    const custom = await admin.send("POST", "/categories", { name: "批发" });
+    const categoryId = (await custom.json<{ category: { id: number } }>()).category.id;
+
+    expect(await imported({ categoryId })).toEqual({ status: "created", address: "a@outlook.com" });
+    // 用行里的令牌和应用编号去换，不带 scope；库里存的是加密后的，看不到原文
+    expect(ms.tokenCalls.at(-1)?.get("client_id")).toBe(SELLER_APP);
+    expect(ms.tokenCalls.at(-1)?.get("refresh_token")).toBe("seller-rt-1");
+    expect(ms.tokenCalls.at(-1)?.has("scope")).toBe(false);
+    const stored = await env.DB.prepare("SELECT client_id, token_cipher, status FROM external_accounts").first<{
+      client_id: string;
+      token_cipher: string;
+      status: string;
+    }>();
+    expect(stored).toMatchObject({ client_id: SELLER_APP, status: "ok" });
+    expect(stored?.token_cipher).not.toContain("seller-rt-1");
+    expect(stored?.token_cipher).not.toContain("new-seller-rt-1");
+    expect(await accountsOf(admin)).toMatchObject([{ address: "a@outlook.com", categoryId, status: "ok" }]);
+
+    // 再导一次同一个号（换了令牌）：更新，不会多出一个号，分类不动
+    expect(await imported({ token: "seller-rt-2", categoryId: INBOX_CATEGORY_ID })).toEqual({
+      status: "updated",
+      address: "a@outlook.com",
+    });
+    const accounts = await accountsOf(admin);
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.categoryId).toBe(categoryId);
+
+    // 令牌失效：失败，没有建号
+    expect(await imported({ address: "b@outlook.com", token: "bad-token" })).toEqual({
+      status: "failed",
+      reason: "invalid_token",
+    });
+    expect(await accountsOf(admin)).toHaveLength(1);
+  });
+
+  it("失败的原因分得清：要求验证、授权里没有读邮件、应用编号有问题、请求太多、微软连不上、被拒绝", async () => {
+    const reason = async (answer: () => { status: number; body: unknown }) => {
+      ms.onRefresh = answer;
+      return ((await imported({ address: "x@outlook.com" })) as { reason?: string }).reason;
+    };
+    expect(await reason(() => ({ status: 400, body: { error: "interaction_required" } }))).toBe("interaction_required");
+    expect(await reason(() => ({ status: 400, body: { error: "consent_required" } }))).toBe("invalid_token");
+    expect(
+      await reason(() => ({
+        status: 400,
+        body: { error: "unauthorized_client", error_description: "AADSTS700016 not found" },
+      })),
+    ).toBe("app_not_found");
+    expect(await reason(() => ({ status: 429, body: {} }))).toBe("rate_limited");
+    expect(await reason(() => ({ status: 500, body: {} }))).toBe("unavailable");
+    expect(
+      await reason(() => {
+        throw new TypeError("fetch failed");
+      }),
+    ).toBe("unavailable");
+    expect(await reason(() => ({ status: 400, body: { error: "invalid_request" } }))).toBe("rejected");
+    // 刷新得动，但授权里只有收信协议的权限（读不了 Graph 邮件）：导入时就拒绝
+    expect(
+      await reason(() => ({
+        status: 200,
+        body: {
+          access_token: "a",
+          refresh_token: "r",
+          expires_in: 3600,
+          scope: "https://outlook.office.com/IMAP.AccessAsUser.All",
+        },
+      })),
+    ).toBe("no_mail_scope");
+    // 只有 Mail.ReadBasic（读不了正文）也不行
+    expect(
+      await reason(() => ({
+        status: 200,
+        body: { access_token: "a", refresh_token: "r", expires_in: 3600, scope: "Mail.ReadBasic User.Read" },
+      })),
+    ).toBe("no_mail_scope");
+    for (const scope of ["Mail.Read User.Read openid", "https://graph.microsoft.com/Mail.ReadWrite offline_access"]) {
+      expect(
+        await reason(() => ({
+          status: 200,
+          body: { access_token: "a", refresh_token: "r", expires_in: 3600, scope },
+        })),
+      ).toBeUndefined();
+    }
+    expect(await accountsOf(admin)).toHaveLength(1);
+  });
+
+  it("地址已经是站内的普通邮箱：失败，不会把它改成外部邮箱", async () => {
+    await env.DB.prepare("INSERT INTO domains (name, unknown_policy, created_at) VALUES ('conflict.test', 'reject', ?)")
+      .bind(Date.now())
+      .run();
+    const domain = await env.DB.prepare("SELECT id FROM domains WHERE name = 'conflict.test'").first<{ id: number }>();
+    await env.DB.prepare(
+      "INSERT INTO addresses (address, domain_id, kind, category_id, created_at) VALUES ('hello@conflict.test', ?, 'mailbox', 1, ?)",
+    )
+      .bind(domain?.id, Date.now())
+      .run();
+    expect(await imported({ address: "hello@conflict.test" })).toEqual({
+      status: "failed",
+      reason: "address_conflict",
+    });
+    expect(await accountsOf(admin)).toHaveLength(0);
+  });
+
+  it("授权里带了 id_token 就用它的地址和账号 ID：别名导入的号认得出是已经接过的那个", async () => {
+    await connect(admin, { email: "person@outlook.com", oid: "oid-9" });
+    // 导入行写的是别名，令牌属于 person@outlook.com 这个微软账号
+    sellerTokens({ id_token: idToken("person@outlook.com", "oid-9") });
+    await env.DB.prepare("UPDATE external_accounts SET client_id = ?").bind(SELLER_APP).run();
+    expect(await imported({ address: "alias@outlook.com" })).toEqual({
+      status: "updated",
+      address: "person@outlook.com",
+    });
+    expect(await accountsOf(admin)).toHaveLength(1);
+  });
+
+  it("导入的号和别的号一样能收信、建订阅", async () => {
+    await imported();
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? emptyDelta(url)
+        : deltaResponse([deltaItem("imp-1", new Date(Date.now() + 1000))], deltaLink("inbox", 1));
+    ms.onRaw = () => new Response(rawMail({ subject: "导入后的信", text: "验证码 778899", from: "S <no@site.test>" }));
+    expect((await service.runDue(Date.now() + 130_000)).added).toBe(1);
+    // 用的是导入时换来的令牌（access 是刷新后的），不是行里的原文
+    expect(ms.graphCalls.at(-1)?.auth).toBe("Bearer at-seller-rt-1");
+    expect((await accountRow())?.subscription_id).not.toBeNull();
+    expect((await listRow()).messages).toBe(1);
+  });
+});
+
+describe("批量导入：校验、保密、错开", () => {
+  beforeEach(() => sellerTokens());
+
+  it("请求不合格回 400、分类不存在回 404、没登录回 401；密码不是请求的一部分，传了也被丢掉", async () => {
+    for (const body of [
+      { address: "no-at-sign" },
+      { address: "a@b" },
+      { clientId: "not-a-guid" },
+      { token: "" },
+      { token: "x".repeat(9000) },
+      { categoryId: 0 },
+    ]) {
+      expect((await importLine(body)).status).toBe(400);
+    }
+    expect((await importLine({ categoryId: 9999 })).status).toBe(404);
+    expect((await microsoft().send("POST", "/external/import", { address: "a@outlook.com" })).status).toBe(401);
+    expect(ms.refreshCalls).toHaveLength(0);
+
+    // 大写的地址、应用编号存成小写；多传的 password 字段不读也不存
+    expect(
+      await imported({
+        address: "  Mixed@Outlook.com ",
+        clientId: SELLER_APP.toUpperCase(),
+        password: "Passw0rd-in-line",
+      }),
+    ).toEqual({ status: "created", address: "mixed@outlook.com" });
+    const dump = JSON.stringify(
+      await Promise.all(
+        ["external_accounts", "addresses", "messages", "settings", "raw_orphans"].map(
+          async (table) => (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results,
+        ),
+      ),
+    );
+    expect(dump).not.toContain("Passw0rd-in-line");
+    expect(dump).toContain(SELLER_APP);
+  });
+
+  it("令牌、地址、应用编号、密码不进日志，也不出现在失败和错误的返回里", async () => {
+    const logs = [vi.spyOn(console, "error"), vi.spyOn(console, "log"), vi.spyOn(console, "warn")];
+    for (const spy of logs) spy.mockImplementation(() => {});
+    const replies: string[] = [];
+    // 微软拒绝、微软 500、请求不合格、分类不存在、成功，各来一遍
+    replies.push(await (await importLine({ token: "bad-secret-token", password: "Passw0rd-in-line" })).text());
+    ms.onRefresh = () => ({ status: 500, body: { error_description: "a@outlook.com seller-rt-1" } });
+    replies.push(await (await importLine({ password: "Passw0rd-in-line" })).text());
+    replies.push(await (await importLine({ address: "broken-address", password: "Passw0rd-in-line" })).text());
+    replies.push(await (await importLine({ categoryId: 9999, password: "Passw0rd-in-line" })).text());
+    sellerTokens();
+    replies.push(await (await importLine({ password: "Passw0rd-in-line" })).text());
+    const everything = JSON.stringify(logs.flatMap((spy) => spy.mock.calls)) + replies.join("\n");
+    for (const secret of ["bad-secret-token", "seller-rt-1", "Passw0rd-in-line", "broken-address", SELLER_APP]) {
+      expect(everything).not.toContain(secret);
+    }
+    // 失败的回复里也不带地址（页面自己知道是哪一行）
+    expect(replies.slice(0, 2).join("\n")).not.toContain("a@outlook.com");
+  });
+
+  it("一批号第一次检查（和建订阅）错开：排在 5 秒之后、两分钟里随机，一轮闹钟最多处理 5 个", async () => {
+    const started = Date.now();
+    for (let i = 1; i <= 12; i++)
+      expect(await imported({ address: `m${i}@outlook.com`, token: `rt-${i}` })).toMatchObject({ status: "created" });
+    const rows = (
+      await env.DB.prepare("SELECT next_check_at FROM external_accounts ORDER BY id").all<{ next_check_at: number }>()
+    ).results.map((row) => row.next_check_at);
+    for (const at of rows) {
+      expect(at).toBeGreaterThanOrEqual(started + 4_900);
+      expect(at).toBeLessThanOrEqual(Date.now() + 5_000 + 120_000);
+    }
+    expect(new Set(rows).size).toBeGreaterThan(8);
+    // 闹钟定在最早的那个号，不是马上
+    expect(alarms.at(-1)).toBeGreaterThanOrEqual(started + 4_900);
+
+    // 现在还没到点：什么都不查；到点以后一轮最多 5 个、建订阅最多 5 条
+    ms.onDelta = (url) => emptyDelta(url);
+    expect((await service.runDue(Date.now())).accounts).toBe(0);
+    expect(ms.subCalls).toHaveLength(0);
+    expect((await service.runDue(Date.now() + 130_000)).accounts).toBeLessThanOrEqual(5);
+    expect(ms.subCalls.filter((call) => call.method === "POST").length).toBeLessThanOrEqual(5);
+  });
+
+  it("每导一行只有一两个对外请求、十几次 D1 查询，不管之前导了多少个", async () => {
+    for (let i = 1; i <= 20; i++) await imported({ address: `n${i}@outlook.com`, token: `rt-${i}` });
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+    const outbound = ms.total;
+    const input = {
+      address: "n21@outlook.com",
+      clientId: SELLER_APP,
+      refreshToken: "rt-21",
+      categoryId: INBOX_CATEGORY_ID,
+    };
+    expect(await counted.importToken("outlook", input)).toMatchObject({ status: "created" });
+    expect(ms.total - outbound).toBeLessThanOrEqual(2);
+    expect(spy.calls.length).toBeLessThanOrEqual(20);
+    // 更新已经接过的号：多一个删旧订阅（没有订阅就不用）
+    spy.calls.length = 0;
+    expect(await counted.importToken("outlook", input)).toMatchObject({ status: "updated" });
+    expect(spy.calls.length).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("批量操作", () => {
+  /** 接上 n 个号并跑检查，让它们都建好订阅 */
+  async function subscribedAccounts(n: number) {
+    for (let i = 1; i <= n; i++) await connect(admin, { email: `b${i}@outlook.com`, oid: `oid-b${i}` });
+    ms.onDelta = (url) => emptyDelta(url);
+    for (let round = 0; round < 12; round++) {
+      await service.runDue(Date.now() + 86_400_000);
+      const missing = await env.DB.prepare(
+        "SELECT count(*) AS n FROM external_accounts WHERE subscription_id IS NULL",
+      ).first<{
+        n: number;
+      }>();
+      if (missing?.n === 0) break;
+    }
+    return accountIds();
+  }
+
+  const batch = (body: Record<string, unknown>) => admin.send("POST", "/external/batch", body);
+  const rowsOf = async () =>
+    (
+      await env.DB.prepare(
+        "SELECT id, status, next_check_at, subscription_id, since_at, inbox_delta FROM external_accounts ORDER BY id",
+      ).all<{
+        id: number;
+        status: string;
+        next_check_at: number | null;
+        subscription_id: string | null;
+        since_at: number | null;
+        inbox_delta: string | null;
+      }>()
+    ).results;
+  const releaseKeys = async () => [...(await store.list({ prefix: "external.release." })).keys()];
+
+  it("批量暂停：一次调用状态全改好、不碰微软、D1 只查几次；订阅交给后台一轮几个删，每轮都不超额", async () => {
+    const ids = await subscribedAccounts(14);
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+    const outbound = ms.total;
+    spy.calls.length = 0;
+    expect(await counted.pauseMany(ids)).toBe(14);
+    // 页面马上能看到：全是已暂停，不再检查；这一次调用没有碰微软，D1 也只查了几次
+    expect(ms.total).toBe(outbound);
+    expect(spy.calls.length).toBeLessThanOrEqual(12);
+    expect((await rowsOf()).every((row) => row.status === "paused" && row.next_check_at === null)).toBe(true);
+    expect((await rowsOf()).filter((row) => row.subscription_id !== null)).toHaveLength(14);
+    expect(await releaseKeys()).toHaveLength(14);
+    // 已经暂停的再暂停：不算
+    expect(await counted.pauseMany(ids)).toBe(0);
+
+    // 后台一轮一轮做完：每轮最多 5 个号，对外请求和 D1 都远低于免费版的 50
+    let rounds = 0;
+    while ((await releaseKeys()).length > 0 && rounds < 10) {
+      const before = { ms: ms.total, d1: spy.calls.length, left: (await releaseKeys()).length };
+      await counted.alarm();
+      rounds += 1;
+      expect(ms.total - before.ms).toBeLessThanOrEqual(10);
+      expect(spy.calls.length - before.d1).toBeLessThanOrEqual(45);
+      expect(before.left - (await releaseKeys()).length).toBeLessThanOrEqual(5);
+    }
+    expect(rounds).toBe(3);
+    expect((await rowsOf()).every((row) => row.subscription_id === null)).toBe(true);
+    expect(ms.subCalls.filter((call) => call.method === "DELETE")).toHaveLength(14);
+    // 还有活没做完时闹钟接着定，做完就不再定
+    const armed = alarms.length;
+    await service.alarm();
+    expect(alarms.length).toBe(armed);
+  });
+
+  it("批量暂停排在这个号正在做的检查后面：检查的结果不会把暂停盖回正常", async () => {
+    const [first] = await subscribedAccounts(2);
+    let release = () => {};
+    ms.onDeltaGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const delta = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    ms.onDeltaStart = reached;
+    const checking = checkRoute(first as number).then((res) => res.json());
+    await delta;
+    let answered = false;
+    const pausing = batch({ action: "pause", ids: await accountIds() }).then((res) => {
+      answered = true;
+      return res;
+    });
+    await sleep(80);
+    expect(answered).toBe(false);
+    ms.onDeltaGate = null;
+    ms.onDeltaStart = null;
+    release();
+    expect(await checking).toMatchObject({ status: "ok" });
+    expect((await pausing).status).toBe(200);
+    expect((await rowsOf()).map((row) => row.status)).toEqual(["paused", "paused"]);
+  });
+
+  it("批量恢复：暂停的恢复、其余不动；从恢复那一刻起收，第一次检查在两分钟里错开，调用本身不碰微软", async () => {
+    const ids = await subscribedAccounts(8);
+    await batch({ action: "pause", ids: ids.slice(0, 7) });
+    const resumedAt = Date.now();
+    const outbound = ms.total;
+    const res = await batch({ action: "resume", ids });
+    expect(await res.json()).toEqual({ done: 7 });
+    expect(ms.total).toBe(outbound);
+    const rows = await rowsOf();
+    expect(rows.map((row) => row.status)).toEqual(Array(8).fill("ok"));
+    const resumed = rows.slice(0, 7);
+    for (const row of resumed) {
+      expect(row.inbox_delta).toBeNull();
+      expect(row.since_at).toBeGreaterThanOrEqual(resumedAt);
+      expect(row.next_check_at).toBeGreaterThanOrEqual(resumedAt);
+      expect(row.next_check_at).toBeLessThanOrEqual(Date.now() + 120_000);
+    }
+    expect(new Set(resumed.map((row) => row.next_check_at)).size).toBeGreaterThan(4);
+    // 没暂停的那个没被动过
+    expect(rows[7]?.since_at).toBeNull();
+    // 订阅还没来得及删就恢复了：不影响，号照常收信
+    expect((await rowsOf()).filter((row) => row.subscription_id !== null).length).toBeGreaterThan(0);
+    await counted_alarm();
+    expect((await rowsOf()).filter((row) => row.subscription_id !== null)).toHaveLength(8);
+  });
+
+  it("批量改分类：已经收的信跟着走；分类不存在回 404、不认识的号跳过", async () => {
+    const ids = await subscribedAccounts(3);
+    const custom = await admin.send("POST", "/categories", { name: "批量" });
+    const categoryId = (await custom.json<{ category: { id: number } }>()).category.id;
+    expect(await (await batch({ action: "move", ids: [...ids, 9999], categoryId })).json()).toEqual({ done: 3 });
+    expect((await accountsOf(admin)).map((row) => row.categoryId)).toEqual([categoryId, categoryId, categoryId]);
+    expect((await batch({ action: "move", ids, categoryId: 9999 })).status).toBe(404);
+  });
+
+  it("批量删除：号和信这一刻就删了（回收站里的也算）、不碰微软；订阅用删之前记下的令牌在后台一轮几个删", async () => {
+    const ids = await subscribedAccounts(11);
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 5))
+        : deltaResponse([deltaItem(`bm-${url.length}`, new Date(Date.now() + 1000))], deltaLink("inbox", 5));
+    ms.onRaw = (id) => new Response(rawMail({ subject: id, text: "验证码 135790", from: "S <no@site.test>" }));
+    await service.runDue(Date.now() + 86_400_000);
+    await service.runDue(Date.now() + 86_400_000);
+    const mails = (await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n ?? 0;
+    expect(mails).toBeGreaterThan(0);
+    await env.DB.prepare("UPDATE messages SET deleted_at = ? WHERE id = (SELECT min(id) FROM messages)")
+      .bind(Date.now())
+      .run();
+    expect(await (await admin.send("POST", "/external/stats", { ids })).json()).toEqual({ messages: mails });
+    const subs = (await rowsOf()).map((row) => row.subscription_id);
+
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+    const outbound = ms.total;
+    spy.calls.length = 0;
+    expect(await counted.removeMany(ids)).toEqual({ accounts: 11, deleted: mails });
+    expect(ms.total).toBe(outbound);
+    expect(spy.calls.length).toBeLessThanOrEqual(12);
+    const count = async (table: string) =>
+      (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+    expect(await count("external_accounts")).toBe(0);
+    expect(await count("messages")).toBe(0);
+    expect(await count("addresses WHERE kind = 'external'")).toBe(0);
+    expect(await count("used_addresses")).toBe(0);
+    expect(await accountsOf(admin)).toHaveLength(0);
+    expect(await releaseKeys()).toHaveLength(subs.filter(Boolean).length);
+
+    let rounds = 0;
+    while ((await releaseKeys()).length > 0 && rounds < 10) {
+      const before = { ms: ms.total, d1: spy.calls.length };
+      await counted.alarm();
+      rounds += 1;
+      expect(ms.total - before.ms).toBeLessThanOrEqual(10);
+      expect(spy.calls.length - before.d1).toBeLessThanOrEqual(45);
+    }
+    expect(rounds).toBe(3);
+    const deleted = ms.subCalls.filter((call) => call.method === "DELETE");
+    expect(deleted.map((call) => call.path.split("/").at(-1)).sort()).toEqual(subs.filter(Boolean).sort());
+    // 用的是删之前记下的访问令牌（还没过期，不用再换）
+    expect(deleted.every((call) => call.auth === "Bearer at-1")).toBe(true);
+    // 删完还能把这些号重新接上
+    expect((await connect(admin, { email: "b1@outlook.com", oid: "oid-b1" })).polled).toMatchObject({
+      reauthorized: false,
+    });
+  });
+
+  it("一次调用里有几十个号也不超额：批量调用本身 D1 只查几次，后台每轮只做 5 个号", async () => {
+    const ids = await subscribedAccounts(30);
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+    spy.calls.length = 0;
+    const outbound = ms.total;
+    await counted.pauseMany(ids);
+    const pauseQueries = spy.calls.length;
+    expect(ms.total).toBe(outbound);
+    await counted.resumeMany(ids);
+    await counted.pauseMany(ids);
+    // 号数翻了几倍，D1 次数不变
+    expect(pauseQueries).toBeLessThanOrEqual(12);
+    expect(spy.calls.length).toBeLessThanOrEqual(pauseQueries * 3 + 3);
+    let rounds = 0;
+    while ((await releaseKeys()).length > 0 && rounds < 20) {
+      const before = { ms: ms.total, d1: spy.calls.length };
+      await counted.alarm();
+      rounds += 1;
+      expect(ms.total - before.ms).toBeLessThanOrEqual(45);
+      expect(spy.calls.length - before.d1).toBeLessThanOrEqual(45);
+    }
+    expect(rounds).toBe(6);
+  });
+
+  it("接口校验：空的、太多的、不认识的动作回 400；重复的号只算一次；没登录回 401", async () => {
+    const ids = await subscribedAccounts(2);
+    expect((await batch({ action: "pause", ids: [] })).status).toBe(400);
+    expect((await batch({ action: "pause", ids: Array.from({ length: 201 }, (_, i) => i + 1) })).status).toBe(400);
+    expect((await batch({ action: "explode", ids })).status).toBe(400);
+    expect((await batch({ action: "move", ids })).status).toBe(400);
+    expect((await admin.send("POST", "/external/stats", { ids: [] })).status).toBe(400);
+    expect(await (await batch({ action: "pause", ids: [ids[0], ids[0]] })).json()).toEqual({ done: 1 });
+    expect((await microsoft().send("POST", "/external/batch", { action: "pause", ids })).status).toBe(401);
+    expect((await microsoft().send("POST", "/external/stats", { ids })).status).toBe(401);
+  });
+
+  /** 让后台善后的闹钟跑到没活为止（恢复那个测试用） */
+  async function counted_alarm() {
+    for (let i = 0; i < 5; i++) await service.alarm();
+  }
+});
+
+describe("补收最多往前 24 小时", () => {
+  const filterOf = (url: string) => Date.parse(decodeURIComponent(url).match(/receivedDateTime ge (\S+)/)?.[1] ?? "");
+  const DAY = 86_400_000;
+
+  /** 接上一个号、查一遍存下增量位置，再把接入时间和上次同步时间改到过去 */
+  async function stale(createdAgo: number, syncedAgo: number) {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = emptyDeltaAt(1);
+    await checkRoute(account.id);
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?, synced_at = ?")
+      .bind(Date.now() - createdAgo, Date.now() - syncedAgo)
+      .run();
+    return account;
+  }
+
+  it("增量位置失效（410）：隔了三天就只补最近 24 小时；隔了一小时就是上次同步往前 5 分钟", async () => {
+    const account = await stale(5 * DAY, 3 * DAY);
+    const urls: string[] = [];
+    ms.onDelta = (url) => {
+      urls.push(url);
+      return url === deltaLink("inbox", 1) ? { status: 410, body: {} } : emptyDeltaAt(2)(url);
+    };
+    await checkRoute(account.id);
+    const reset = urls.filter((url) => url.includes("$filter="));
+    expect(reset).toHaveLength(1);
+    expect(Math.abs(filterOf(reset[0] as string) - (Date.now() - DAY))).toBeLessThan(15_000);
+
+    // 上次同步在一小时前：比 24 小时前更晚，就用它往前 5 分钟
+    await env.DB.prepare("UPDATE external_accounts SET inbox_delta = ?, synced_at = ?")
+      .bind(deltaLink("inbox", 1), Date.now() - 3_600_000)
+      .run();
+    urls.length = 0;
+    await checkRoute(account.id);
+    const again = urls.filter((url) => url.includes("$filter="));
+    expect(Math.abs(filterOf(again[0] as string) - (Date.now() - 3_600_000 - 5 * 60_000))).toBeLessThan(15_000);
+  });
+
+  it("增量位置还有效、但隔了很久才重新授权：二十几个小时前的信照收，更早的不灌进来", async () => {
+    const account = await stale(5 * DAY, 3 * DAY);
+    revoke();
+    await checkRoute(account.id);
+    expect((await listRow()).status).toBe("reauth");
+    ms.onRefresh = null;
+    await connect(admin);
+
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 2))
+        : deltaResponse(
+            [
+              deltaItem("two-days", new Date(Date.now() - 2 * DAY)),
+              deltaItem("thirty-hours", new Date(Date.now() - 30 * 3_600_000)),
+              deltaItem("twenty-hours", new Date(Date.now() - 20 * 3_600_000)),
+              deltaItem("fresh", new Date(Date.now() - 60_000)),
+            ],
+            deltaLink("inbox", 2),
+          );
+    ms.onRaw = () => new Response(rawMail({ subject: "补信", text: "验证码 246810", from: "Site <no@site.test>" }));
+    expect((await service.runDue()).added).toBe(2);
+    expect([...ms.rawCalls].sort()).toEqual(["fresh", "twenty-hours"]);
+  });
+});
+
+describe("ExternalHub 外壳：批量暂停、恢复、删除", () => {
+  it("新增的批量方法在真正的 Durable Object 里也通，返回值能跨过去（没有订阅，不碰网络）", async () => {
+    const ids: number[] = [];
+    for (const name of ["batch1", "batch2", "batch3"]) {
+      const saved = await saveExternalAccount(getDb(env), {
+        address: `${name}@outlook.com`,
+        accountId: null,
+        clientId: "client",
+        tokenCipher: "not-a-cipher",
+        categoryId: INBOX_CATEGORY_ID,
+      });
+      if ("error" in saved) throw new Error(saved.error);
+      ids.push(saved.accountId);
+    }
+    const stub = env.EXTERNAL.get(env.EXTERNAL.idFromName("hub"));
+    const statuses = async () =>
+      (await env.DB.prepare("SELECT status FROM external_accounts ORDER BY id").all<{ status: string }>()).results.map(
+        (row) => row.status,
+      );
+
+    expect(await stub.pauseMany(ids)).toBe(3);
+    expect(await statuses()).toEqual(["paused", "paused", "paused"]);
+    expect(await stub.pauseMany(ids)).toBe(0);
+    expect(await stub.resumeMany([...ids, 999_999])).toBe(3);
+    expect(await statuses()).toEqual(["ok", "ok", "ok"]);
+    expect(await stub.removeMany([ids[0] as number, ids[1] as number, 999_999])).toEqual({ accounts: 2, deleted: 0 });
+    expect(await statuses()).toEqual(["ok"]);
   });
 });

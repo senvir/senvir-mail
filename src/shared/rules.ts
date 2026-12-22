@@ -198,3 +198,12 @@ export const EXTERNAL_INTERVAL = { min: 10, max: 1440, fallback: 30 } as const;
 
 /** 微软应用（客户端）编号的格式：8-4-4-4-12 位十六进制。「高级」里填自己的编号时先按它检查 */
 export const EXTERNAL_CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 批量导入外部邮箱一次最多几行：页面一行一行慢慢交给后端验证，行数太多要等很久 */
+export const EXTERNAL_IMPORT_MAX = 300;
+
+/** 导入的刷新令牌最长多少字符：微软给的一般一两千个字符 */
+export const EXTERNAL_TOKEN_MAX = 8192;
+
+/** 导入时一行的邮箱地址：只做最基本的形状检查，真正认不认由微软说了算 */
+export const EXTERNAL_IMPORT_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

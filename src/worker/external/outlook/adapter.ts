@@ -40,6 +40,7 @@ interface TokenBody {
   refresh_token?: unknown;
   expires_in?: unknown;
   id_token?: unknown;
+  scope?: unknown;
   error?: unknown;
 }
 
@@ -116,23 +117,25 @@ function idTokenClaims(idToken: unknown): Record<string, unknown> {
   }
 }
 
+/** id_token 里这个号的邮箱地址：优先 email，其次 preferred_username、upn */
+function addressOf(claims: Record<string, unknown>): string | null {
+  const address = [claims.email, claims.preferred_username, claims.upn].find((value) => typeof value === "string");
+  return typeof address === "string" ? address : null;
+}
+
+/** 账号 ID：优先用 oid；授权页不多加一行（不申请 profile）时 id_token 里没有 oid，只好用 sub */
+function accountIdOf(claims: Record<string, unknown>): string | null {
+  return typeof claims.oid === "string" ? claims.oid : typeof claims.sub === "string" ? claims.sub : null;
+}
+
 /** 登录成功时从令牌接口的回答里取出令牌、这个号的地址和账号 ID；缺了哪样都算登录没成 */
 function loginDone(body: TokenBody): DevicePollResult {
   const tokens = tokensOf(body);
   const claims = idTokenClaims(body.id_token);
-  const address =
-    typeof claims.email === "string"
-      ? claims.email
-      : typeof claims.preferred_username === "string"
-        ? claims.preferred_username
-        : typeof claims.upn === "string"
-          ? claims.upn
-          : null;
+  const address = addressOf(claims);
   if (!tokens || !address?.includes("@")) return { status: "error", code: "login_failed" };
-  // 账号 ID：优先用 oid；授权页不多加一行（不申请 profile）时 id_token 里没有 oid，只好用 sub。
   // sub 对每个应用编号都不一样，所以认号时只在应用编号相同的前提下比较（见 findExternalAccountId）
-  const accountId = typeof claims.oid === "string" ? claims.oid : typeof claims.sub === "string" ? claims.sub : null;
-  return { status: "done", tokens, address: address.toLowerCase(), accountId };
+  return { status: "done", tokens, address: address.toLowerCase(), accountId: accountIdOf(claims) };
 }
 
 /**
@@ -214,6 +217,39 @@ async function graphSend(method: string, url: string, accessToken: string, body?
 
 const graphGet = (url: string, accessToken: string) => graphSend("GET", url, accessToken);
 
+/**
+ * 用刷新令牌换新令牌。不传 scope：沿用当初授权给这个刷新令牌的权限（传了反而要求是原来权限的子集）。
+ * diagnose 是批量导入用的：令牌是别处来的，被拒时再看看是不是应用编号的问题，好告诉用户是哪一项
+ */
+async function refreshCall(
+  clientId: string,
+  refreshToken: string,
+  diagnose: boolean,
+): Promise<{ tokens: ExternalTokens; body: TokenBody }> {
+  const {
+    status,
+    body,
+    retryAfterMs: retry,
+  } = await postToken(
+    new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: refreshToken,
+    }),
+  );
+  const tokens = status === 200 ? tokensOf(body, refreshToken) : null;
+  if (tokens) return { tokens, body };
+  const code = typeof body.error === "string" ? body.error : "";
+  // 改了密码、在微软那边撤销了授权、太久没用：都要重新授权
+  if (code === "invalid_grant" || code === "interaction_required" || code === "consent_required") {
+    throw new ExternalError("invalid_grant", code);
+  }
+  if (status === 429) throw new ExternalError("rate_limited", undefined, retry);
+  const problem = diagnose ? clientProblem(body) : null;
+  if (problem) throw new ExternalError("client", problem);
+  throw new ExternalError("http", `token ${status} ${code}`);
+}
+
 /** 第一次查（还没有增量位置）：只查接入时间之后收到的信 */
 function initialDeltaUrl(path: string, since: Date): string {
   const filter = encodeURIComponent(`receivedDateTime ge ${since.toISOString()}`);
@@ -290,27 +326,18 @@ export const outlookAdapter: ExternalAdapter = {
   },
 
   async refreshTokens(clientId: string, refreshToken: string): Promise<ExternalTokens> {
-    // 不传 scope：沿用当初授权给这个刷新令牌的权限（传了反而要求是原来权限的子集）
-    const {
-      status,
-      body,
-      retryAfterMs: retry,
-    } = await postToken(
-      new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: refreshToken,
-      }),
-    );
-    const tokens = status === 200 ? tokensOf(body, refreshToken) : null;
-    if (tokens) return tokens;
-    const code = typeof body.error === "string" ? body.error : "";
-    // 改了密码、在微软那边撤销了授权、太久没用：都要重新授权
-    if (code === "invalid_grant" || code === "interaction_required" || code === "consent_required") {
-      throw new ExternalError("invalid_grant", code);
+    return (await refreshCall(clientId, refreshToken, false)).tokens;
+  },
+
+  async importToken(clientId: string, refreshToken: string) {
+    const { tokens, body } = await refreshCall(clientId, refreshToken, true);
+    // 刷新得动但授权里没有读邮件（比如只给了收信协议的权限）：以后一定收不了信，导入时就说清楚。
+    // 取原信要 Mail.Read（或 Mail.ReadWrite），只有 Mail.ReadBasic、Mail.Read.Shared 的不行
+    if (typeof body.scope === "string" && !/(^|[\s/])Mail\.Read(?:Write)?(?![\w.])/i.test(body.scope)) {
+      throw new ExternalError("no_mail_scope");
     }
-    if (status === 429) throw new ExternalError("rate_limited", undefined, retry);
-    throw new ExternalError("http", `token ${status} ${code}`);
+    const claims = idTokenClaims(body.id_token);
+    return { tokens, address: addressOf(claims)?.toLowerCase() ?? null, accountId: accountIdOf(claims) };
   },
 
   async startUrlLogin(clientId: string): Promise<UrlLoginStart> {

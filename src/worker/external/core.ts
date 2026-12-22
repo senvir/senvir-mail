@@ -37,6 +37,11 @@ const URL_SESSION_PREFIX = "external.url.";
 const URL_SESSION_MS = 10 * 60_000;
 /** 某个文件夹的增量位置失效后重新收：从上一次同步的时间再往前留这么久的余量（重复的信有 external_id 唯一索引兜着） */
 const RESYNC_MARGIN_MS = 5 * 60_000;
+/**
+ * 补收最多往前补这么久：隔了很久才重新授权、或者增量位置早就失效时，不把一大堆旧信灌进来。
+ * 验证码这类信隔一天就没用了；每个检查间隔最长一天，正常收信碰不到这个下限
+ */
+export const CATCH_UP_MAX_MS = 24 * 3_600_000;
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
 const EXPIRY_SKEW_MS = 60_000;
 /**
@@ -60,7 +65,7 @@ export interface ExternalStore {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<void>;
   delete(keys: string | string[]): Promise<unknown>;
-  list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+  list<T>(options: { prefix: string; limit?: number }): Promise<Map<string, T>>;
 }
 
 interface DeviceSession {
@@ -301,6 +306,8 @@ async function completeLogin(
   login: Extract<DevicePollResult, { status: "done" }>,
   categoryId: number,
   queue?: ExternalQueue,
+  /** 批量导入：这个号第一次（重新授权时是下一次）检查排在几秒之后、再随机错开一段，不一下子去建一大批订阅；也不逐个叫页面刷新 */
+  bulk?: { firstCheckMs: number; spreadMs: number },
 ): Promise<DevicePollPublic> {
   const db = getDb(env);
   const save = async (): Promise<DevicePollPublic> => {
@@ -311,6 +318,7 @@ async function completeLogin(
       clientId,
       tokenCipher,
       categoryId,
+      nextCheckAt: bulk ? new Date(Date.now() + bulk.firstCheckMs + Math.random() * bulk.spreadMs) : undefined,
     });
     if ("error" in saved) return { status: "error", code: saved.error };
     let paused = false;
@@ -330,7 +338,7 @@ async function completeLogin(
         pushTriedAt: null,
       });
     }
-    await announceExternal(env);
+    if (!bulk) await announceExternal(env);
     return {
       status: "done",
       address: saved.address,
@@ -401,6 +409,119 @@ export async function urlFinish(
   if (result.status !== "done") return result;
   await store.delete(key);
   return completeLogin(store, env, session.provider, session.clientId, result, categoryId, queue);
+}
+
+/** 导入的一行：邮箱、行里的应用编号和刷新令牌（密码在页面上就丢了，不会送到这里）、整批选的分类 */
+export interface ImportInput {
+  address: string;
+  clientId: string;
+  refreshToken: string;
+  categoryId: number;
+}
+
+/** 一行没导成的原因（界面按语言翻成白话；应用编号的几种和别处一样指向「高级」） */
+export type ImportFailure =
+  | "invalid_token"
+  | "interaction_required"
+  | "no_mail_scope"
+  | "address_conflict"
+  | "rate_limited"
+  | "unavailable"
+  | "rejected"
+  | "unknown"
+  | ClientProblem;
+
+/** 一行的结果：created 新接入，updated 这个号之前接过、只更新了令牌；address 是实际存下的地址 */
+export type ImportResult =
+  | { status: "created" | "updated"; address: string }
+  | { status: "failed"; reason: ImportFailure };
+
+/** 导入的号第一次检查（和建订阅）排在 5 秒之后，再在两分钟里随机错开：一批号不会同时去建订阅 */
+const IMPORT_FIRST_CHECK_MS = 5_000;
+const IMPORT_SPREAD_MS = 120_000;
+
+function importFailure(cause: unknown): ImportFailure {
+  if (!(cause instanceof ExternalError)) throw cause;
+  switch (cause.code) {
+    case "invalid_grant":
+      return cause.message === "interaction_required" ? "interaction_required" : "invalid_token";
+    case "no_mail_scope":
+      return "no_mail_scope";
+    case "client":
+      return cause.message as ClientProblem;
+    case "rate_limited":
+      return "rate_limited";
+    case "network":
+    case "server":
+      return "unavailable";
+    case "http":
+      return "rejected";
+    default:
+      return "unknown";
+  }
+}
+
+/**
+ * 批量导入的一行：用行里的刷新令牌向微软换一次新令牌来验证，换得动就和输码登录一样建号（已经接过的号只更新令牌）。
+ * 页面一行一行慢慢交过来，每行最多一个对外请求加（重新授权时）一个删旧订阅。
+ * 导入的令牌一般拿不到 id_token，地址以行里的为准；拿到了就用它的（别名也能认出是同一个号）
+ */
+export async function importAccount(
+  store: ExternalStore,
+  env: Env,
+  provider: ExternalProvider,
+  input: ImportInput,
+  queue?: ExternalQueue,
+): Promise<ImportResult> {
+  let login: Awaited<ReturnType<ExternalAdapter["importToken"]>>;
+  try {
+    login = await adapterFor(provider).importToken(input.clientId, input.refreshToken);
+  } catch (cause) {
+    return { status: "failed", reason: importFailure(cause) };
+  }
+  const done = await completeLogin(
+    store,
+    env,
+    provider,
+    input.clientId,
+    { status: "done", tokens: login.tokens, address: login.address ?? input.address, accountId: login.accountId },
+    input.categoryId,
+    queue,
+    { firstCheckMs: IMPORT_FIRST_CHECK_MS, spreadMs: IMPORT_SPREAD_MS },
+  );
+  if (done.status === "done") return { status: done.reauthorized ? "updated" : "created", address: done.address };
+  return {
+    status: "failed",
+    reason: done.status === "error" && done.code === "address_conflict" ? "address_conflict" : "unknown",
+  };
+}
+
+/** 号已经删掉了：删号前记下的订阅，要用当时的令牌去微软那边删 */
+export interface OrphanSubscription {
+  provider: ExternalProvider;
+  clientId: string;
+  tokenCipher: string;
+  subscriptionId: string;
+}
+
+/**
+ * 删掉一个已经不存在的号留在微软那边的订阅。访问令牌还能用就直接用，过期了换一次（号没了，换来的新令牌不用存）。
+ * 尽力而为：出什么错都不往外抛——订阅自己会到期，通知打过来也核对不上。调用前要先确认至少还剩 2 个对外请求额度
+ */
+export async function releaseOrphan(store: ExternalStore, orphan: OrphanSubscription, budget: RequestBudget) {
+  try {
+    const adapter = adapterFor(orphan.provider);
+    let tokens = await open<ExternalTokens>(store, orphan.tokenCipher);
+    if (tokens.expiresAt <= Date.now() + EXPIRY_SKEW_MS) {
+      if (!budget.take()) return;
+      tokens = await adapter.refreshTokens(orphan.clientId, tokens.refreshToken);
+    }
+    if (!budget.take()) return;
+    await adapter.deleteSubscription(tokens.accessToken, orphan.subscriptionId);
+  } catch {
+    // 不记错误对象：里面可能带着账号地址
+    console.error("external: could not delete subscription");
+  }
 }
 
 /**
@@ -574,9 +695,9 @@ export async function checkAccount(
   let forceRefresh = options.reauthorize === true || options.refresh === true;
   // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
   let softRefresh = options.refresh === true && options.reauthorize !== true;
-  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻
-  const since = account.sinceAt ?? account.createdAt;
-  // 某个文件夹的增量位置失效时，那个文件夹从上一次同步往前一点重新收（不早于上面的起点）
+  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻。再晚也不会往前补过 24 小时
+  const since = new Date(Math.max((account.sinceAt ?? account.createdAt).getTime(), Date.now() - CATCH_UP_MAX_MS));
+  // 某个文件夹的增量位置失效时，那个文件夹从上一次同步往前一点重新收（同样不早于上面的起点）
   const resyncSince = new Date(Math.max(since.getTime(), (account.syncedAt ?? since).getTime() - RESYNC_MARGIN_MS));
   const checkStartedAt = new Date();
   const keepRaw = bucketOf(env) !== null;

@@ -1,7 +1,7 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, ne, sql } from "drizzle-orm";
 
 import { EXTERNAL_CLIENT_ID_PATTERN } from "../../shared/rules";
-import { type Db, getSetting } from "../db";
+import { type Db, getSetting, idIn } from "../db";
 import { addresses, domains, type ExternalStatus, externalAccounts, messages } from "../db/schema";
 import { unreadActiveMail } from "../mail/kind";
 import { OUTLOOK_CLIENT_ID } from "./outlook/adapter";
@@ -47,18 +47,20 @@ export interface SaveExternalAccountInput {
   tokenCipher: string;
   /** 新接入时放进哪个分类 */
   categoryId: number;
+  /** 第一次（重新授权时是下一次）检查什么时候做；不给就是马上。批量导入用它把一批号的第一次检查错开 */
+  nextCheckAt?: Date;
 }
 
 /**
  * 重新授权时要改的：换上新令牌，状态恢复正常、马上查一次。
  * 暂停是用户自己选的，重新授权只换令牌，不替他恢复收信。旧订阅由 core.ts 用新令牌删掉并重建
  */
-const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCipher">) => ({
+const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCipher" | "nextCheckAt">) => ({
   clientId: input.clientId,
   tokenCipher: input.tokenCipher,
   statusReason: null,
   status: sql<ExternalStatus>`CASE WHEN ${externalAccounts.status} = 'paused' THEN 'paused' ELSE 'ok' END`,
-  nextCheckAt: sql<Date | null>`CASE WHEN ${externalAccounts.status} = 'paused' THEN NULL ELSE ${Date.now()} END`,
+  nextCheckAt: sql<Date | null>`CASE WHEN ${externalAccounts.status} = 'paused' THEN NULL ELSE ${input.nextCheckAt?.getTime() ?? Date.now()} END`,
 });
 
 export type SaveExternalAccountResult =
@@ -145,7 +147,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
       accountId: identity,
       clientId: input.clientId,
       tokenCipher: input.tokenCipher,
-      nextCheckAt: new Date(),
+      nextCheckAt: input.nextCheckAt ?? new Date(),
     })
     .returning({ id: externalAccounts.id })
     .get();
@@ -290,4 +292,87 @@ export async function setExternalMemo(db: Db, accountId: number, memo: string): 
     .set({ memo })
     .where(and(eq(addresses.id, row.addressId), eq(addresses.kind, "external")));
   return true;
+}
+
+/*
+ * 批量操作：每个动作一两条语句改完一批号，不管选了多少个。
+ * 免费版一次调用最多查 50 次 D1，所以不能一个号一个号地查；微软那边的善后另外分批做（见 service.ts）。
+ */
+
+/** 这批账号对应的地址（给 addresses 表的批量改、删用） */
+const addressesOf = (ids: readonly number[]) =>
+  sql`${addresses.id} IN (SELECT address_id FROM external_accounts WHERE ${idIn(externalAccounts.id, ids)})`;
+
+/** 批量暂停：状态马上改成已暂停，不再检查。订阅记录先留着，由后台去微软那边删。返回真的改了的号和它们有没有订阅 */
+export function pauseExternalAccounts(db: Db, ids: readonly number[]) {
+  return db
+    .update(externalAccounts)
+    .set({ status: "paused", statusReason: null, nextCheckAt: null, backoffUntil: null })
+    .where(and(idIn(externalAccounts.id, ids), ne(externalAccounts.status, "paused")))
+    .returning({ id: externalAccounts.id, subscriptionId: externalAccounts.subscriptionId });
+}
+
+/**
+ * 批量恢复：从恢复那一刻起收，暂停期间的信不补（增量位置清掉）。
+ * 第一次检查（也是重建订阅的时候）在 spreadMs 内随机错开，一批号不会同时去建订阅。返回恢复了几个
+ */
+export async function resumeExternalAccounts(db: Db, ids: readonly number[], spreadMs: number, now = Date.now()) {
+  const rows = await db
+    .update(externalAccounts)
+    .set({
+      status: "ok",
+      statusReason: null,
+      inboxDelta: null,
+      junkDelta: null,
+      sinceAt: new Date(now),
+      syncedAt: null,
+      nextCheckAt: sql`cast(${now} as integer) + (abs(random()) % ${sql.raw(String(Math.max(1, Math.floor(spreadMs))))})`,
+    })
+    .where(and(idIn(externalAccounts.id, ids), eq(externalAccounts.status, "paused")))
+    .returning({ id: externalAccounts.id });
+  return rows.length;
+}
+
+/** 批量改分类：已经收进来的信按地址归类，跟着走。返回改了几个 */
+export async function setExternalCategoryMany(db: Db, ids: readonly number[], categoryId: number): Promise<number> {
+  const rows = await db
+    .update(addresses)
+    .set({ categoryId })
+    .where(and(eq(addresses.kind, "external"), addressesOf(ids)))
+    .returning({ id: addresses.id });
+  return rows.length;
+}
+
+/** 这批号一共收进来几封信（回收站里的也算）：删除前告诉用户 */
+export async function externalMessageCountMany(db: Db, ids: readonly number[]): Promise<number> {
+  const row = await db
+    .select({ n: count() })
+    .from(messages)
+    .where(
+      sql`${messages.addressId} IN (SELECT address_id FROM external_accounts WHERE ${idIn(externalAccounts.id, ids)})`,
+    )
+    .get();
+  return row?.n ?? 0;
+}
+
+/** 删掉前先记下这批号手里的订阅和令牌（号一删就没了）：微软那边的订阅要用它们去删 */
+export function externalSubscriptionsOf(db: Db, ids: readonly number[]) {
+  return db
+    .select({
+      provider: externalAccounts.provider,
+      clientId: externalAccounts.clientId,
+      tokenCipher: externalAccounts.tokenCipher,
+      subscriptionId: externalAccounts.subscriptionId,
+    })
+    .from(externalAccounts)
+    .where(and(idIn(externalAccounts.id, ids), isNotNull(externalAccounts.subscriptionId)));
+}
+
+/** 批量删除：删 addresses 里那些行，账号表和邮件靠级联一起删（原信的清理走 raw_orphans）。不记进"已用过"名单。返回删了几个号 */
+export async function deleteExternalAddresses(db: Db, ids: readonly number[]): Promise<number> {
+  const rows = await db
+    .delete(addresses)
+    .where(and(eq(addresses.kind, "external"), addressesOf(ids)))
+    .returning({ id: addresses.id });
+  return rows.length;
 }

@@ -734,6 +734,36 @@ export function useExternalAction() {
   };
 }
 
+/** 批量导入的一行：后端向微软换一次令牌来验证，换得动就建号（已经接过的更新令牌）。页面一行一行按顺序来 */
+export const importExternalLine = (input: { address: string; clientId: string; token: string; categoryId: number }) =>
+  call(api.external.import.$post({ json: input }));
+
+type ExternalBatchInput =
+  | { action: "pause" | "resume" | "remove"; ids: number[] }
+  | { action: "move"; ids: number[]; categoryId: number };
+
+/**
+ * 勾选多个号一起暂停、恢复、改分类、删除：后端一次改完状态，微软那边的善后在后台慢慢做，
+ * 所以回来就是已经生效的。删除会动到邮件，和别的删除一样把邮件详情缓存也清掉
+ */
+export function useExternalBatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ExternalBatchInput) =>
+      inBatches(input.ids, (chunk) => call(api.external.batch.$post({ json: { ...input, ids: chunk } }))),
+    onSettled: (_data, _error, input) => (input.action === "remove" ? afterAddressDelete(qc) : refreshMailData(qc)),
+  });
+}
+
+/** 批量删除前要告诉用户一共会删几封信（回收站里的也算） */
+export async function fetchExternalStatsMany(ids: number[]) {
+  let messages = 0;
+  for (let i = 0; i < ids.length; i += ADDRESS_BATCH_MAX) {
+    messages += (await call(api.external.stats.$post({ json: { ids: ids.slice(i, i + ADDRESS_BATCH_MAX) } }))).messages;
+  }
+  return { messages };
+}
+
 /** 新建邮箱设置里能改的项 */
 export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 

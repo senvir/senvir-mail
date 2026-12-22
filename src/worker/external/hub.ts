@@ -7,6 +7,8 @@ import {
   type ExternalCheckResult,
   type ExternalStore,
   ensureTokenKey,
+  type ImportInput,
+  type ImportResult,
   type StartError,
   type UrlStartPublic,
 } from "./core";
@@ -17,6 +19,8 @@ export type {
   DevicePollPublic,
   DeviceStartPublic,
   ExternalCheckResult,
+  ImportInput,
+  ImportResult,
   LastRun,
   PushEvent,
   StartError,
@@ -81,6 +85,24 @@ export class ExternalHub extends DurableObject<Env> {
 
   remove(accountId: number): Promise<{ deleted: number } | null> {
     return this.guarded(() => this.service.remove(accountId));
+  }
+
+  /** 批量暂停 / 恢复 / 删除：状态一次改完，微软那边的订阅在后台一轮几个慢慢删 */
+  pauseMany(ids: number[]): Promise<number> {
+    return this.guarded(() => this.service.pauseMany(ids));
+  }
+
+  resumeMany(ids: number[]): Promise<number> {
+    return this.guarded(() => this.service.resumeMany(ids));
+  }
+
+  removeMany(ids: number[]): Promise<{ accounts: number; deleted: number }> {
+    return this.guarded(() => this.service.removeMany(ids));
+  }
+
+  /** 批量导入的一行：向微软验证令牌、建号 */
+  importToken(provider: ExternalProvider, input: ImportInput, origin?: string): Promise<ImportResult> {
+    return this.guarded(() => this.service.importToken(provider, input, origin));
   }
 
   devicePoll(sessionId: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {

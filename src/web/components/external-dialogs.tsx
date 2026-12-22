@@ -21,6 +21,7 @@ import {
   type Category,
   type ExternalAccount,
   fetchExternalStats,
+  fetchExternalStatsMany,
   finishExternalUrl,
   keys,
   pollExternalDevice,
@@ -28,6 +29,7 @@ import {
   startExternalUrl,
   useCategories,
   useExternalAction,
+  useExternalBatch,
 } from "@/lib/queries";
 import { INBOX_CATEGORY_ID } from "../../shared/rules";
 
@@ -644,6 +646,133 @@ export function MoveExternalDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 勾选多个号一起改分类：已经收进来的信跟着一起移过去 */
+export function MoveExternalManyDialog({
+  accounts,
+  categories,
+  onClose,
+}: {
+  accounts: readonly ExternalAccount[];
+  categories: readonly Category[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const batch = useExternalBatch();
+  const id = useId();
+  const [categoryId, setCategoryId] = useState(INBOX_CATEGORY_ID);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setError(null);
+            batch.mutate(
+              { action: "move", ids: accounts.map((account) => account.id), categoryId },
+              { onSuccess: onClose, onError: (cause) => setError(t(fallbackErrorKey(cause))) },
+            );
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("external.moveManyTitle", { count: accounts.length })}</DialogTitle>
+            <DialogDescription>{t("external.moveHint")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <label htmlFor={id} className="font-medium text-sm">
+              {t("mailbox.category")}
+            </label>
+            <CategorySelect
+              id={id}
+              value={categoryId}
+              onChange={setCategoryId}
+              categories={categories}
+              ariaLabel={t("mailbox.category")}
+            />
+          </div>
+          <ErrorText>{error}</ErrorText>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("external.cancel")}
+            </Button>
+            <Button type="submit" disabled={batch.isPending}>
+              {t("external.moveAction")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 勾选多个号一起删除：先说清楚一共会删几封信，并提示去微软账号里移除授权 */
+export function DeleteExternalManyDialog({
+  accounts,
+  onClose,
+}: {
+  accounts: readonly ExternalAccount[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const batch = useExternalBatch();
+  const [error, setError] = useState<string | null>(null);
+  const ids = accounts.map((account) => account.id);
+  const stats = useQuery({
+    queryKey: [...keys.externalAccounts, "stats", ids.join(",")],
+    queryFn: () => fetchExternalStatsMany(ids),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const count = stats.data?.messages;
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("external.deleteManyTitle", { count: accounts.length })}</DialogTitle>
+          <DialogDescription>
+            {count === undefined
+              ? stats.isError
+                ? t("common.failed")
+                : t("external.deleteCounting")
+              : count > 0
+                ? t("external.deleteManyBody", { count })
+                : t("external.deleteManyBodyEmpty")}
+          </DialogDescription>
+        </DialogHeader>
+        <p className="text-muted-foreground text-sm">
+          {t(accounts.some((account) => account.ownApp) ? "external.deleteManyHintOwn" : "external.deleteManyHint")}{" "}
+          <a href={MICROSOFT_APPS_URL} target="_blank" rel="noreferrer" className={linkClass}>
+            {t("external.deleteHow")}
+          </a>
+        </p>
+        <ErrorText>{error}</ErrorText>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("external.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={count === undefined || batch.isPending}
+            onClick={() => {
+              setError(null);
+              batch.mutate(
+                { action: "remove", ids },
+                { onSuccess: onClose, onError: (cause) => setError(t(fallbackErrorKey(cause))) },
+              );
+            }}
+          >
+            {count
+              ? t("external.deleteManyAction", { count: accounts.length, mails: count })
+              : t("external.deleteManyActionEmpty", { count: accounts.length })}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

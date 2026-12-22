@@ -78,7 +78,8 @@ export interface ExternalSubscription {
  *   rate_limited 是 429 和 503，带着对方要求等多久）；
  * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了；
  * - budget：这一轮的对外请求额度用完了，剩下的留给下一轮（不是对方的错）；
- * - client：对方不认我们用的应用编号（detail 是 CLIENT_PROBLEMS 里的一种），要去「高级」里看
+ * - client：对方不认我们用的应用编号（detail 是 CLIENT_PROBLEMS 里的一种），要去「高级」里看；
+ * - no_mail_scope：导入的令牌授权范围里没有读邮件（刷新得动，但收不了信）
  */
 export type ExternalErrorCode =
   | "invalid_grant"
@@ -90,7 +91,8 @@ export type ExternalErrorCode =
   | "not_found"
   | "http"
   | "budget"
-  | "client";
+  | "client"
+  | "no_mail_scope";
 
 /** 应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
 export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
@@ -131,6 +133,14 @@ export interface ExternalAdapter {
   pollDeviceLogin(clientId: string, deviceCode: string, interval: number): Promise<DevicePollResult>;
   /** 拿凭证：用刷新令牌换新的访问令牌（顺带换到新的刷新令牌） */
   refreshTokens(clientId: string, refreshToken: string): Promise<ExternalTokens>;
+  /**
+   * 拿凭证（批量导入）：用别处拿到的刷新令牌换一次新令牌来验证。换得动才算有效；授权里带 openid 才拿得到地址和账号 ID，
+   * 没有就是 null（以导入行里写的地址为准）。令牌失效、不能读邮件、应用编号有问题都用 ExternalError 抛出
+   */
+  importToken(
+    clientId: string,
+    refreshToken: string,
+  ): Promise<{ tokens: ExternalTokens; address: string | null; accountId: string | null }>;
   /** 拿凭证（输码用不了时的后备）：生成授权网址，用户登录后把跳回的整段网址粘回来。verifier、state 只在服务端存 */
   startUrlLogin(clientId: string): Promise<UrlLoginStart>;
   /** 拿凭证：从粘回来的网址里取出授权码换令牌。没有授权码、不是这次授权的、授权码用过了，都回 error */

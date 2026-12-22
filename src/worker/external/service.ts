@@ -4,7 +4,17 @@ import { EXTERNAL_INTERVAL } from "../../shared/rules";
 import { type Db, getDb, getSetting } from "../db";
 import type { ExternalProvider } from "../db/schema";
 import { externalAccounts } from "../db/schema";
-import { deleteExternalAddress, externalMessageCount, getExternalAccount, patchExternalAccount } from "./accounts";
+import {
+  deleteExternalAddress,
+  deleteExternalAddresses,
+  externalMessageCount,
+  externalMessageCountMany,
+  externalSubscriptionsOf,
+  getExternalAccount,
+  patchExternalAccount,
+  pauseExternalAccounts,
+  resumeExternalAccounts,
+} from "./accounts";
 import {
   accountQueueKey,
   announceExternal,
@@ -16,9 +26,14 @@ import {
   deviceStart,
   type ExternalCheckResult,
   type ExternalStore,
+  type ImportInput,
+  type ImportResult,
+  importAccount,
   MAX_OUTBOUND,
   MAX_QUERIES,
+  type OrphanSubscription,
   pendingKey,
+  releaseOrphan,
   releaseSubscription,
   SerialQueues,
   type StartError,
@@ -55,6 +70,14 @@ const EVENT_GAP_MS = 500;
 const ORIGIN_SPREAD_MS = 30_000;
 /** 下次检查在设定间隔的 80%–100% 之间随机：只往短里错，"最晚等这么久"始终成立，各个号的检查时间也慢慢散开 */
 const JITTER = 0.2;
+/** 批量恢复的号，第一次检查（也是重建订阅的时候）在这么久之内随机错开 */
+const RESUME_SPREAD_MS = 120_000;
+/** 批量暂停、删除之后，去微软那边删订阅的善后活：每一轮最多做几个号，一轮一轮慢慢来，不一下子刷一大批号 */
+const RELEASE_PREFIX = "external.release.";
+const RELEASES_PER_RUN = 5;
+
+/** 留给后台去微软那边善后的订阅：暂停的号（号还在，令牌和订阅以号当前的为准）、删掉的号（令牌是删之前记下的） */
+type ReleaseJob = { kind: "account"; accountId: number } | ({ kind: "orphan" } & OrphanSubscription);
 
 /** 设置里存着的兜底检查间隔（分钟）；没存或存坏了用默认值 */
 export async function readInterval(db: Db): Promise<number> {
@@ -247,6 +270,109 @@ export class ExternalService {
     });
   }
 
+  /** 批量导入的一行：验证令牌、建号（已经接过的更新令牌）。页面一行一行慢慢交过来，这里不攒着 */
+  async importToken(provider: ExternalProvider, input: ImportInput, origin?: string): Promise<ImportResult> {
+    if (origin) await this.noteOrigin(origin);
+    const result = await importAccount(this.store, this.env, provider, input, (key, run) => this.queues.run(key, run));
+    if (result.status !== "failed") await this.rearm(EVENT_GAP_MS);
+    return result;
+  }
+
+  /** 等这些号正在做的检查和保存做完（排在它们后面，什么也不做） */
+  private settle(ids: readonly number[]): Promise<unknown> {
+    return Promise.all(ids.map((id) => this.queues.run(accountQueueKey(id), async () => undefined)));
+  }
+
+  /**
+   * 批量暂停：一条语句把状态改成已暂停（页面马上看到），再等这些号正在做的检查做完、压一遍（它们的结果盖不回去）；
+   * 微软那边的订阅记成善后的活，后台一轮几个慢慢删。每次调用只查几次 D1、不碰微软。返回暂停了几个
+   */
+  async pauseMany(ids: readonly number[]): Promise<number> {
+    const db = getDb(this.env);
+    const paused = await pauseExternalAccounts(db, ids);
+    await this.settle(ids);
+    const again = await pauseExternalAccounts(db, ids);
+    const subscribed = new Set([...paused, ...again].filter((row) => row.subscriptionId).map((row) => row.id));
+    for (const accountId of subscribed) {
+      await this.store.put<ReleaseJob>(`${RELEASE_PREFIX}account.${accountId}`, { kind: "account", accountId });
+    }
+    if (paused.length > 0) await announceExternal(this.env);
+    await this.rearm(RUN_GAP_MS);
+    return paused.length;
+  }
+
+  /** 批量恢复：从恢复那一刻起收；第一次检查（顺便重建订阅）在两分钟里随机错开，一批号不会同时去建订阅 */
+  async resumeMany(ids: readonly number[]): Promise<number> {
+    const resumed = await resumeExternalAccounts(getDb(this.env), ids, RESUME_SPREAD_MS);
+    if (resumed > 0) {
+      await announceExternal(this.env);
+      await this.rearm(EVENT_GAP_MS);
+    }
+    return resumed;
+  }
+
+  /**
+   * 批量删除：先把这些号停下、等正在做的检查做完，记下它们在微软那边的订阅（号一删令牌就没了），再删号和信。
+   * 号和信这一刻就没了；微软那边的订阅交给后台一轮几个慢慢删。返回删了几个号、几封信
+   */
+  async removeMany(ids: readonly number[]): Promise<{ accounts: number; deleted: number }> {
+    const db = getDb(this.env);
+    await pauseExternalAccounts(db, ids);
+    await this.settle(ids);
+    const deleted = await externalMessageCountMany(db, ids);
+    for (const row of await externalSubscriptionsOf(db, ids)) {
+      if (!row.subscriptionId) continue;
+      await this.store.put<ReleaseJob>(`${RELEASE_PREFIX}orphan.${crypto.randomUUID()}`, {
+        kind: "orphan",
+        provider: row.provider,
+        clientId: row.clientId,
+        tokenCipher: row.tokenCipher,
+        subscriptionId: row.subscriptionId,
+      });
+    }
+    const accounts = await deleteExternalAddresses(db, ids);
+    // 一次最多删 128 个键
+    for (let i = 0; i < ids.length; i += 100) {
+      await this.store.delete(ids.slice(i, i + 100).map(pendingKey));
+    }
+    for (const id of ids) this.waiting.delete(id);
+    if (accounts > 0) await announceExternal(this.env);
+    await this.rearm(RUN_GAP_MS);
+    return { accounts, deleted };
+  }
+
+  /**
+   * 做批量暂停、删除留下的善后：替几个号去微软那边删订阅，一轮最多 RELEASES_PER_RUN 个，额度不够就留给下一轮。
+   * 尽力而为：删不掉的订阅自己会到期，通知打过来也核对不上
+   */
+  private async runReleases(quota: Quota): Promise<void> {
+    const jobs = await this.store.list<ReleaseJob>({ prefix: RELEASE_PREFIX, limit: RELEASES_PER_RUN });
+    for (const [key, job] of jobs) {
+      // 一个号的善后最多 2 个对外请求、3 次 D1 查询
+      if (quota.budget.left < 2 || quota.queries.left < CHECK_QUERIES) break;
+      if (job.kind === "orphan") await releaseOrphan(this.store, job, quota.budget);
+      else await this.releasePaused(job.accountId, quota);
+      await this.store.delete(key);
+    }
+  }
+
+  /** 暂停的号：删微软那边的订阅，再清掉订阅记录。已经恢复、已经删掉、记录已经清掉的就不用做了 */
+  private releasePaused(accountId: number, quota: Quota): Promise<void> {
+    return this.queues.run(accountQueueKey(accountId), async () => {
+      const db = getDb(quota.env);
+      const account = await getExternalAccount(db, accountId);
+      if (account?.status !== "paused" || !account.subscriptionId) return;
+      await releaseSubscription(this.store, quota.env, account, quota.budget);
+      await patchExternalAccount(db, accountId, {
+        subscriptionId: null,
+        subscriptionSecret: null,
+        subscriptionExpiresAt: null,
+        pushReason: null,
+        pushTriedAt: null,
+      });
+    });
+  }
+
   /**
    * 管理员这一次用的站点地址（取自他的请求），建订阅的接收地址就用它。先到先得、粘住：
    * 只有还没记过、记着的地址本身用不了（本机、不是 HTTPS），或者记着的地址下所有号都建不成订阅时才换。
@@ -347,7 +473,10 @@ export class ExternalService {
   /** 闹钟醒来：处理到点的几个号，然后把闹钟定到下一个要查的时间。任何出错都不让闹钟断掉 */
   async alarm(): Promise<void> {
     try {
-      await this.runDue();
+      // 一次闹钟醒来是一次调用：善后和检查共用同一份额度
+      const quota = new Quota(this.env);
+      await this.runReleases(quota);
+      await this.runDue(Date.now(), quota);
     } catch {
       console.error("external: scheduled run failed");
     }
@@ -355,8 +484,10 @@ export class ExternalService {
   }
 
   /** 找出下次检查时间已到的号，一个一个查（有个数上限，对外请求和 D1 查询各有额度）；查完各自往后排 */
-  async runDue(now = Date.now()): Promise<{ accounts: number; added: number; failed: number }> {
-    const quota = new Quota(this.env);
+  async runDue(
+    now = Date.now(),
+    quota = new Quota(this.env),
+  ): Promise<{ accounts: number; added: number; failed: number }> {
     const db = getDb(quota.env);
     const at = new Date(now);
     const due = await db
@@ -400,6 +531,8 @@ export class ExternalService {
    * 在等微软限流的号，要查的时间是限流结束的时候。
    */
   async rearm(gapMs: number, env: Env = this.env): Promise<void> {
+    // 还有善后的活没做完，就一轮一轮接着做
+    const releasing = (await this.store.list({ prefix: RELEASE_PREFIX, limit: 1 })).size > 0;
     const row = await getDb(env)
       .select({
         at: sql<
@@ -409,8 +542,9 @@ export class ExternalService {
       .from(externalAccounts)
       .where(inArray(externalAccounts.status, ["ok", "error"]))
       .get();
-    if (row?.at == null) return;
-    await this.setAlarm(Math.max(row.at, Date.now() + gapMs));
+    const times = [row?.at, releasing ? 0 : null].filter((at): at is number => at != null);
+    if (times.length === 0) return;
+    await this.setAlarm(Math.max(Math.min(...times), Date.now() + gapMs));
   }
 
   /** 查一个号（同一个号排队），查完排好它的下次检查时间 */
