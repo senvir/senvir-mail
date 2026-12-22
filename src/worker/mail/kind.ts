@@ -10,14 +10,14 @@ import { addresses, messages } from "../db/schema";
 export const unclaimedMail = (db: Db) =>
   inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, "unclaimed")));
 
-/** 条件："属于某个分类里邮箱的邮件"（按邮箱所属的分类算，不看单封信） */
+/** 条件："属于某个分类里邮箱的邮件"（按邮箱所属的分类算，不看单封信）。正式邮箱和接进来的外部邮箱都算 */
 export const mailInCategory = (db: Db, categoryId: number) =>
   inArray(
     messages.addressId,
     db
       .select({ id: addresses.id })
       .from(addresses)
-      .where(and(eq(addresses.kind, "mailbox"), eq(addresses.categoryId, categoryId))),
+      .where(and(inArray(addresses.kind, ["mailbox", "external"]), eq(addresses.categoryId, categoryId))),
   );
 
 /** 条件："在归档页里"。又归档又在稍后提醒的，只算提醒中 */

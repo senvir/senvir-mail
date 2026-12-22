@@ -1,10 +1,11 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { createAddress, listAddresses, listZones } from "../cloudflare";
 import type { Db } from "../db";
 import { domains, forwardTargets } from "../db/schema";
+import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { type AppEnv, activeKey, cloudflareFailed, idParam, jsonBody, requireAuth } from "./common";
 
 const targetColumns = {
@@ -29,7 +30,10 @@ const view = (row: TargetRow) => ({
  * 对不上（比如域名是手动添加的、这把密钥看不到它）就用这把密钥看得到的全部账号，通常也就一个。
  */
 async function mailAccounts(token: string, db: Db): Promise<string[]> {
-  const [zones, local] = await Promise.all([listZones(token), db.select({ name: domains.name }).from(domains)]);
+  const [zones, local] = await Promise.all([
+    listZones(token),
+    db.select({ name: domains.name }).from(domains).where(ne(domains.name, EXTERNAL_DOMAIN)),
+  ]);
   const ours = zones.filter((zone) => local.some(({ name }) => name === zone.name || name.endsWith(`.${zone.name}`)));
   return [...new Set((ours.length > 0 ? ours : zones).map((zone) => zone.account.id))];
 }
@@ -68,7 +72,7 @@ export const forwardTargetRoutes = new Hono<AppEnv>()
     const own = await db
       .select({ id: domains.id })
       .from(domains)
-      .where(eq(domains.name, email.slice(email.lastIndexOf("@") + 1)))
+      .where(and(ne(domains.name, EXTERNAL_DOMAIN), eq(domains.name, email.slice(email.lastIndexOf("@") + 1))))
       .get();
     if (own) return c.json({ error: "own_domain" as const }, 400);
     if (await db.select({ id: forwardTargets.id }).from(forwardTargets).where(eq(forwardTargets.email, email)).get()) {

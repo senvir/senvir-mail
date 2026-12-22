@@ -1,4 +1,4 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -14,6 +14,7 @@ import {
 import { categoryExists } from "../categories";
 import { type Db, idIn } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
+import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { dbUsage } from "../storage";
@@ -158,7 +159,11 @@ export const mailboxRoutes = new Hono<AppEnv>()
       const input = c.req.valid("json");
       const [category, list, config] = await Promise.all([
         categoryExists(db, input.categoryId),
-        db.select({ id: domains.id, name: domains.name }).from(domains).orderBy(asc(domains.name)),
+        db
+          .select({ id: domains.id, name: domains.name })
+          .from(domains)
+          .where(ne(domains.name, EXTERNAL_DOMAIN))
+          .orderBy(asc(domains.name)),
         getAddressConfig(db),
       ]);
       if (!category) return c.json({ error: "category_not_found" as const }, 404);

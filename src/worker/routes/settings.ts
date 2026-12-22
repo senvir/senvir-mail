@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -18,6 +18,7 @@ import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addr
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
+import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
@@ -146,7 +147,11 @@ export const settingsRoutes = new Hono<AppEnv>()
       let configPatch = newMailbox;
       if (newMailbox) {
         const domainExists = async (id: number) =>
-          (await db.select({ id: domains.id }).from(domains).where(eq(domains.id, id)).get()) !== undefined;
+          (await db
+            .select({ id: domains.id })
+            .from(domains)
+            .where(and(eq(domains.id, id), ne(domains.name, EXTERNAL_DOMAIN)))
+            .get()) !== undefined;
         // 明确指定的默认域名必须还在；没指定时，旧的如果指向已经删掉的域名，顺手清掉，别挡住别的保存
         if (newMailbox.defaultDomainId != null) {
           if (!(await domainExists(newMailbox.defaultDomainId)))

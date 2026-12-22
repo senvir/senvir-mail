@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNotNull, isNull, min, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, isNull, min, ne, or, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
@@ -19,6 +19,7 @@ import { findCategory } from "../categories";
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, domains, messages } from "../db/schema";
+import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { idParam, queryParams } from "./common";
 import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
@@ -312,7 +313,11 @@ export const openRoutes = new Hono<OpenEnv>()
     const [config, limit, list, found] = await Promise.all([
       getAddressConfig(db),
       getSetting(db, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
-      db.select({ id: domains.id, name: domains.name }).from(domains).orderBy(domains.name),
+      db
+        .select({ id: domains.id, name: domains.name })
+        .from(domains)
+        .where(ne(domains.name, EXTERNAL_DOMAIN))
+        .orderBy(domains.name),
       input.category === undefined ? undefined : findCategory(db, input.category),
     ]);
     if (input.category !== undefined && !found) return c.json({ error: "category_not_found" as const }, 404);

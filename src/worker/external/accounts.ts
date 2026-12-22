@@ -1,0 +1,158 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+
+import type { Db } from "../db";
+import { addresses, domains, type ExternalStatus, externalAccounts } from "../db/schema";
+import { unreadActiveMail } from "../mail/kind";
+
+/**
+ * 外部邮箱的账号表读写（公共部分，各适配器共用）。
+ * 外部地址在 addresses 里也占一行（kind = external），挂在占位域 external.invalid 下：
+ * 这样分类、未读、开放 API 取验证码、保留天数、删信级联都能直接用。
+ * 占位域是保留域名，永远收不到真信，界面上不显示。
+ */
+export const EXTERNAL_DOMAIN = "external.invalid";
+
+/** 占位域名的编号；还没有就建一行（迁移里建过了，测试清库后需要重建） */
+export async function externalDomainId(db: Db): Promise<number> {
+  const inserted = await db
+    .insert(domains)
+    .values({ name: EXTERNAL_DOMAIN, unknownPolicy: "reject" })
+    .onConflictDoNothing()
+    .returning({ id: domains.id })
+    .get();
+  if (inserted) return inserted.id;
+  const row = await db.select({ id: domains.id }).from(domains).where(eq(domains.name, EXTERNAL_DOMAIN)).get();
+  if (!row) throw new Error("external domain missing");
+  return row.id;
+}
+
+export interface SaveExternalAccountInput {
+  /** 微软账号的邮箱地址（小写） */
+  address: string;
+  clientId: string;
+  /** 加密后的令牌密文（钥匙只在 ExternalHub 里） */
+  tokenCipher: string;
+  /** 新接入时放进哪个分类 */
+  categoryId: number;
+}
+
+export type SaveExternalAccountResult =
+  | { addressId: number; accountId: number; address: string; reauthorized: boolean }
+  | { error: "address_conflict" };
+
+/**
+ * 接入或重新授权：同一个地址再接一次只是更新它的令牌和状态，不会多出一个号。
+ * 已经接过的号保留原来的分类。
+ */
+export async function saveExternalAccount(db: Db, input: SaveExternalAccountInput): Promise<SaveExternalAccountResult> {
+  const address = input.address.trim().toLowerCase();
+  const existing = await db
+    .select({ id: addresses.id, kind: addresses.kind })
+    .from(addresses)
+    .where(eq(addresses.address, address))
+    .get();
+  if (existing) {
+    if (existing.kind !== "external") return { error: "address_conflict" };
+    const account = await db
+      .update(externalAccounts)
+      .set({ clientId: input.clientId, tokenCipher: input.tokenCipher, status: "ok", statusReason: null })
+      .where(eq(externalAccounts.addressId, existing.id))
+      .returning({ id: externalAccounts.id })
+      .get();
+    if (!account) return { error: "address_conflict" };
+    return { addressId: existing.id, accountId: account.id, address, reauthorized: true };
+  }
+  const domainId = await externalDomainId(db);
+  const created = await db
+    .insert(addresses)
+    .values({ address, domainId, kind: "external", categoryId: input.categoryId })
+    .onConflictDoNothing()
+    .returning({ id: addresses.id })
+    .get();
+  // 同一时刻接入了同一个号：按已经接过再处理一次
+  if (!created) return saveExternalAccount(db, input);
+  const account = await db
+    .insert(externalAccounts)
+    .values({ addressId: created.id, provider: "outlook", clientId: input.clientId, tokenCipher: input.tokenCipher })
+    .returning({ id: externalAccounts.id })
+    .get();
+  return { addressId: created.id, accountId: account.id, address, reauthorized: false };
+}
+
+/** 一个外部地址的未读数。和 routes/mailboxes.ts 的 unreadCount 是同一套算法，走只含未读邮件的小索引 */
+const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;
+/** 一个外部地址的邮件数（不算回收站里的） */
+const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
+
+/** 设置页的外部邮箱列表。unread 给侧栏按分类算未读用；lastMailAt 给毫秒时间戳，没收到过是 null */
+export async function listExternalAccounts(db: Db) {
+  const rows = await db
+    .select({
+      id: externalAccounts.id,
+      addressId: addresses.id,
+      address: addresses.address,
+      provider: externalAccounts.provider,
+      categoryId: addresses.categoryId,
+      memo: addresses.memo,
+      status: externalAccounts.status,
+      statusReason: externalAccounts.statusReason,
+      lastMailAt: externalAccounts.lastMailAt,
+      unread: unreadCount,
+      messages: mailCount,
+    })
+    .from(externalAccounts)
+    .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
+    .orderBy(asc(addresses.address));
+  return rows.map((row) => ({ ...row, lastMailAt: row.lastMailAt?.getTime() ?? null }));
+}
+
+/** 检查、刷新令牌时要用的整行（只给服务端，不直接回给页面） */
+export function getExternalAccount(db: Db, accountId: number) {
+  return db
+    .select({
+      id: externalAccounts.id,
+      addressId: addresses.id,
+      address: addresses.address,
+      provider: externalAccounts.provider,
+      clientId: externalAccounts.clientId,
+      tokenCipher: externalAccounts.tokenCipher,
+      inboxDelta: externalAccounts.inboxDelta,
+      junkDelta: externalAccounts.junkDelta,
+      status: externalAccounts.status,
+      createdAt: externalAccounts.createdAt,
+      lastMailAt: externalAccounts.lastMailAt,
+    })
+    .from(externalAccounts)
+    .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
+    .where(eq(externalAccounts.id, accountId))
+    .get();
+}
+
+export interface ExternalAccountPatch {
+  clientId?: string;
+  tokenCipher?: string;
+  inboxDelta?: string | null;
+  junkDelta?: string | null;
+  status?: ExternalStatus;
+  statusReason?: string | null;
+  lastMailAt?: Date | null;
+}
+
+export async function patchExternalAccount(db: Db, accountId: number, patch: ExternalAccountPatch): Promise<void> {
+  await db.update(externalAccounts).set(patch).where(eq(externalAccounts.id, accountId));
+}
+
+/** 行内改备注：改的是 addresses 里那一行的备注 */
+export async function setExternalMemo(db: Db, accountId: number, memo: string): Promise<boolean> {
+  const row = await db
+    .select({ addressId: externalAccounts.addressId })
+    .from(externalAccounts)
+    .where(eq(externalAccounts.id, accountId))
+    .get();
+  if (!row) return false;
+  await db
+    .update(addresses)
+    .set({ memo })
+    .where(and(eq(addresses.id, row.addressId), eq(addresses.kind, "external")));
+  return true;
+}

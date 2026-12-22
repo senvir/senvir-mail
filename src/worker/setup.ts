@@ -8,11 +8,12 @@
  * - 走完了但没有密码：刚按文档重置过密码，只要重新设一个密码，不再走引导。
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { SETUP_CHECK_LOCAL, SETUP_STEPS } from "../shared/rules";
 import { type Db, deleteSettings, getSetting, setSetting, setSettingIfUnset } from "./db";
 import { domains } from "./db/schema";
+import { EXTERNAL_DOMAIN } from "./external/accounts";
 
 export const SETUP_KEY = "setup";
 const TEST_MAIL_KEY = "setup.testMail";
@@ -66,7 +67,7 @@ export async function takeTestMail(db: Db, to: string, from: string, now = Date.
     db
       .select({ id: domains.id })
       .from(domains)
-      .where(eq(domains.name, address.slice(at + 1)))
+      .where(and(ne(domains.name, EXTERNAL_DOMAIN), eq(domains.name, address.slice(at + 1))))
       .get(),
   ]);
   if (!setup || setup.done || !domain) return false;

@@ -60,9 +60,9 @@ export const BATCH_ACTIONS = [
   "delete",
 ] as const;
 
-/** 某个地址编号所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+/** 某个地址编号所属地址的类型：正式邮箱、未认领还是外部邮箱（列表里点收件地址时决定去哪个页面、要不要带 Outlook 标记） */
 const addressKindOf = (addressId: AnySQLiteColumn | SQL) =>
-  sql<"mailbox" | "unclaimed">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
+  sql<"mailbox" | "unclaimed" | "external">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
 
 /** 这封信所属地址的类型 */
 export const addressKind = addressKindOf(messages.addressId);
@@ -86,6 +86,7 @@ export const listColumns = {
   archivedAt: messages.archivedAt,
   snoozedUntil: messages.snoozedUntil,
   originalReceivedAt: messages.originalReceivedAt,
+  fromJunk: messages.fromJunk,
 };
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number];
@@ -127,11 +128,13 @@ export function toListItem(row: ListRow) {
     snoozedUntil: row.snoozedUntil?.getTime() ?? null,
     /** 提醒到点放回来的邮件：它真正的收信时间（receivedAt 那时被改成了到点的时间）；没被提醒过是 null */
     originalReceivedAt: row.originalReceivedAt?.getTime() ?? null,
+    /** 外部邮箱的这封信在 Outlook 里是在垃圾箱收到的 */
+    fromJunk: row.fromJunk === true,
   };
 }
 
 /** 库里的一整封邮件，加上所属地址的类型（列表行和详情共用） */
-type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" };
+type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" | "external" };
 
 /** 一封邮件的全部内容（读信时用） */
 function toDetail(env: Env, row: MessageRow) {

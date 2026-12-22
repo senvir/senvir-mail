@@ -20,7 +20,7 @@ const categoryColumns = {
 
 /** 一个分类里有几个邮箱 */
 const categoryExtra = {
-  mailboxes: sql<number>`(SELECT count(*) FROM addresses a WHERE a.category_id = categories.id AND a.kind = 'mailbox')`,
+  mailboxes: sql<number>`(SELECT count(*) FROM addresses a WHERE a.category_id = categories.id AND a.kind IN ('mailbox', 'external'))`,
 };
 
 /** 给页面看的分类：收件箱的名字由界面按语言显示；带上这个分类里有多少个邮箱 */

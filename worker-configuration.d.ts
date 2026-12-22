@@ -4,11 +4,12 @@
 interface __BaseEnv_Env {
 	DB: D1Database;
 	REALTIME: DurableObjectNamespace<import("./src/worker/index").RealtimeHub>;
+	EXTERNAL: DurableObjectNamespace<import("./src/worker/index").ExternalHub>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/worker/index");
-		durableNamespaces: "RealtimeHub";
+		durableNamespaces: "RealtimeHub" | "ExternalHub";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

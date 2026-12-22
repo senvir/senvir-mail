@@ -1,9 +1,10 @@
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, eq, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { DOMAIN_NAME } from "../../shared/rules";
 import { addresses, domains, UNKNOWN_POLICIES } from "../db/schema";
+import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
 const domainName = z.string().trim().toLowerCase().regex(DOMAIN_NAME);
@@ -19,7 +20,12 @@ export const domainRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   .get("/", async (c) => {
-    const rows = await c.var.db.select(domainColumns).from(domains).orderBy(asc(domains.name));
+    // 外部邮箱挂的占位域不显示
+    const rows = await c.var.db
+      .select(domainColumns)
+      .from(domains)
+      .where(ne(domains.name, EXTERNAL_DOMAIN))
+      .orderBy(asc(domains.name));
     return c.json({ domains: rows });
   })
 

@@ -8,6 +8,7 @@ import { categoryRoutes } from "./routes/categories";
 import { cloudflareRoutes } from "./routes/cloudflare";
 import { type AppEnv, withDb } from "./routes/common";
 import { domainRoutes } from "./routes/domains";
+import { externalRoutes } from "./routes/external";
 import { forwardTargetRoutes } from "./routes/forward-targets";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
@@ -45,6 +46,7 @@ const routes = app
   .route("/domains", domainRoutes)
   .route("/categories", categoryRoutes)
   .route("/mailboxes", mailboxRoutes)
+  .route("/external", externalRoutes)
   .route("/messages", messageRoutes)
   .route("/search", searchRoutes)
   .route("/settings", settingsRoutes)
