@@ -80,7 +80,7 @@ export const hookRoutes = new Hono<AppEnv>().post(
       if (kind) events.set(`${account.id}:${kind}`, { accountId: account.id, kind });
     }
 
-    // 3 秒内先回 202，取信交给 ExternalHub 慢慢做
+    // 3 秒内先回 202；ExternalHub 只标记"这些号马上该查"，取信由它的闹钟来做
     if (events.size > 0) {
       c.executionCtx.waitUntil(
         externalHub(c.env)

@@ -13,6 +13,7 @@ import { categoryExists } from "../categories";
 import {
   externalMessageCount,
   externalMessageCountMany,
+  externalTotals,
   getExternalAccount,
   listExternalAccounts,
   readClientId,
@@ -83,6 +84,9 @@ export const externalRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   .get("/", async (c) => c.json({ accounts: await listExternalAccounts(c.var.db) }))
+
+  /** 设置页每个号收进来几封信：要把信都数一遍，不放进上面那个到处在拉的列表，只在设置页按需取 */
+  .get("/totals", async (c) => c.json({ totals: await externalTotals(c.var.db) }))
 
   /** "收信方式"：推送是否正常、兜底检查间隔、上一轮检查的结果。顺便把这次的站点地址告诉 ExternalHub（订阅用它） */
   .get("/receiving", async (c) => {

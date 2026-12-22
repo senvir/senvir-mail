@@ -43,6 +43,12 @@ const RESYNC_MARGIN_MS = 5 * 60_000;
  * 增量位置还有效的普通检查不受它限制：那是接着上次的位置往后给，隔多久都一封不漏（见 fetchNewMessages）
  */
 export const CATCH_UP_MAX_MS = 24 * 3_600_000;
+/**
+ * 增量位置还有效时，收信时间早于"上次同步往前这么久"的信，当作旧信的变动，不收：
+ * 旧信在 Outlook 里被标已读、被挪动，也会重新出现在增量里。如果它早就在 SenvirMail 里彻底删掉了（清空回收站、保留天数清掉），
+ * 去重查不到它，就会被当成新信收回来。留 1 小时的余量：上次同步之后到的信、同步时正在路上的信，收信时间都比这晚
+ */
+const OLD_CHANGE_MARGIN_MS = 3_600_000;
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
 const EXPIRY_SKEW_MS = 60_000;
 /**
@@ -711,11 +717,13 @@ export async function checkAccount(
   // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
   let softRefresh = options.refresh === true && options.reauthorize !== true;
   // 从什么时候起收：接入时间；恢复收信后是恢复那一刻
-  const since = account.sinceAt ?? account.createdAt;
+  const joined = account.sinceAt ?? account.createdAt;
+  // 增量位置还有效时只收这个时间之后的信：接入时间，和上次同步往前 1 小时，取晚的（断开多久都一样，这段时间的新信都比它晚）
+  const since = new Date(Math.max(joined.getTime(), (account.syncedAt?.getTime() ?? 0) - OLD_CHANGE_MARGIN_MS));
   // 从头查（还没有增量位置、或者增量位置失效了）的起点不早于现在往前 24 小时
-  const start = new Date(Math.max(since.getTime(), Date.now() - CATCH_UP_MAX_MS));
+  const start = new Date(Math.max(joined.getTime(), Date.now() - CATCH_UP_MAX_MS));
   // 某个文件夹的增量位置失效时，那个文件夹从上一次同步往前一点重新收（同样不早于上面的起点）
-  const resync = new Date(Math.max(start.getTime(), (account.syncedAt ?? since).getTime() - RESYNC_MARGIN_MS));
+  const resync = new Date(Math.max(start.getTime(), (account.syncedAt ?? joined).getTime() - RESYNC_MARGIN_MS));
   const checkStartedAt = new Date();
   const keepRaw = bucketOf(env) !== null;
 

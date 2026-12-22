@@ -120,15 +120,11 @@ export class ExternalHub extends DurableObject<Env> {
   }
 
   /**
-   * 微软推送来的通知（接收地址的路由已经核对过 clientState）：只把这些号标成"马上该查"就返回，
-   * 真正的检查在后台做（waitUntil 让这个服务做完再休息），接收地址 3 秒内回得了话，也不受请求时限的约束。
+   * 微软推送来的通知（接收地址的路由已经核对过 clientState）：只把这些号标成"马上该查"、定好闹钟就返回，
+   * 检查由闹钟来做（至少隔几秒，和定时检查共用额度），不靠请求返回之后的后台任务。
    */
   notify(events: PushEvent[]): Promise<void> {
-    return this.guarded(() =>
-      this.service.notify(events, async (work) => {
-        this.ctx.waitUntil(work.catch(() => console.error("external: push handling failed")));
-      }),
-    );
+    return this.guarded(() => this.service.notify(events));
   }
 
   /** 每小时的定时任务顺手叫一声：闹钟万一断了，这里接上 */

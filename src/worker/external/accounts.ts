@@ -166,10 +166,23 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
 
 /** 一个外部地址的未读数。和 routes/mailboxes.ts 的 unreadCount 是同一套算法，走只含未读邮件的小索引 */
 const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;
-/** 一个外部地址的邮件数（不算回收站里的） */
-const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
+/**
+ * 每个号收进来的邮件数（不算回收站里的），按号的编号。要把每封信都数一遍，所以不放进下面那个每个页面都在拉的列表里
+ * （常驻的侧栏、头部下拉每次来信都会重拉它），只给设置页按需取。手写表名：子查询里不能省掉表名前缀
+ */
+export function externalTotals(db: Db) {
+  return db
+    .select({
+      id: externalAccounts.id,
+      messages: sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = external_accounts.address_id AND m.deleted_at IS NULL)`,
+    })
+    .from(externalAccounts);
+}
 
-/** 设置页的外部邮箱列表。unread 给侧栏按分类算未读用；lastMailAt 给毫秒时间戳，没收到过是 null */
+/**
+ * 外部邮箱列表，侧栏、头部下拉、搜索结果的"在哪"都在用，每次来信都会重拉，所以只放便宜的字段：
+ * unread 走只含未读邮件的小索引，lastMailAt 是账号表自己的列；邮件数见 externalTotals
+ */
 export async function listExternalAccounts(db: Db) {
   const rows = await db
     .select({
@@ -184,7 +197,6 @@ export async function listExternalAccounts(db: Db) {
       lastMailAt: externalAccounts.lastMailAt,
       clientId: externalAccounts.clientId,
       unread: unreadCount,
-      messages: mailCount,
     })
     .from(externalAccounts)
     .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))

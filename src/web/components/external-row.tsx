@@ -22,6 +22,7 @@ import {
   type ExternalAccount,
   useCheckExternalAccount,
   useExternalAction,
+  useExternalTotals,
   useUpdateExternalMemo,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,8 @@ export function ExternalRow({
   const check = useCheckExternalAccount();
   const saveMemo = useUpdateExternalMemo();
   const action = useExternalAction();
+  // 封数单独取（要把信都数一遍），还没数出来时这一项先不显示
+  const messages = useExternalTotals().data?.get(account.id);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [dialog, setDialog] = useState<"move" | "remove" | null>(null);
   const [local, domain] = splitAddress(account.address);
@@ -167,7 +170,7 @@ export function ExternalRow({
                 : t("external.noMailYet")}
             </span>
           )}
-          <span>{t("external.mails", { count: account.messages })}</span>
+          {messages === undefined ? null : <span>{t("external.mails", { count: messages })}</span>}
           {check.isPending ? <span role="status">{t("external.checking")}</span> : null}
           {notice ? (
             <span role="status" className={notice.error ? "text-destructive" : undefined}>

@@ -55,6 +55,9 @@ import { countQueries, QueryCounter, RequestBudget } from "./types";
 /** 设置里"兜底检查间隔（分钟）"存在这个键下 */
 export const EXTERNAL_INTERVAL_KEY = "external.interval";
 const RUNS_KEY = "external.runs";
+/** 微软说"要重新授权订阅"的号：下一次检查时强制换新令牌并重新授权订阅，用过就删（一个号一个键） */
+const REAUTH_PREFIX = "external.reauth.";
+const reauthKey = (accountId: number) => `${REAUTH_PREFIX}${accountId}`;
 
 /** 闹钟一次醒来最多处理几个号（再叠上对外请求和 D1 查询两份额度的限制） */
 const MAX_ACCOUNTS_PER_RUN = 5;
@@ -155,8 +158,6 @@ export interface LastRun {
 
 export class ExternalService {
   private queues = new SerialQueues();
-  /** 已经排上队、还没开始的"推送触发的检查"：一连串通知只排一次 */
-  private waiting = new Set<number>();
 
   constructor(
     private store: ExternalStore,
@@ -263,8 +264,7 @@ export class ExternalService {
       const deleted = await externalMessageCount(db, account.addressId);
       await releaseSubscription(this.store, quota.env, account, quota.budget);
       await deleteExternalAddress(db, account.addressId);
-      await this.store.delete(pendingKey(accountId));
-      this.waiting.delete(accountId);
+      await this.store.delete([pendingKey(accountId), reauthKey(accountId)]);
       await announceExternal(this.env);
       return { deleted };
     });
@@ -331,11 +331,10 @@ export class ExternalService {
       });
     }
     const accounts = await deleteExternalAddresses(db, ids);
-    // 一次最多删 128 个键
-    for (let i = 0; i < ids.length; i += 100) {
-      await this.store.delete(ids.slice(i, i + 100).map(pendingKey));
+    // 一次最多删 128 个键，每个号两个
+    for (let i = 0; i < ids.length; i += 50) {
+      await this.store.delete(ids.slice(i, i + 50).flatMap((id) => [pendingKey(id), reauthKey(id)]));
     }
-    for (const id of ids) this.waiting.delete(id);
     if (accounts > 0) await announceExternal(this.env);
     await this.rearm(RUN_GAP_MS);
     return { accounts, deleted };
@@ -421,53 +420,33 @@ export class ExternalService {
   }
 
   /**
-   * 微软推送来的通知（路由已经核对过 clientState）：
-   * - 新信到了、漏了通知：马上查这个号；一连串通知只排一次；
+   * 微软推送来的通知（路由已经核对过 clientState）：只把这些号标成"马上该查"、定好闹钟就返回，检查由闹钟来做
+   * （和定时检查走同一条路：一轮最多几个号、守额度、守最小间隔）。不靠请求返回之后的后台任务：那在 Durable Object 里不保证跑得完。
+   * - 新信到了、漏了通知：标成马上该查，一连串通知只是重复标记，一轮闹钟只查它一次；
    * - 订阅被撤：丢掉旧订阅记录，查的时候会重新建；
-   * - 要重新授权：换新令牌并重新授权订阅（这一条没赶上额度的话，微软隔一阵会再发一次）。
-   * 先把这些号一条语句标成"马上该查"（闹钟兜底），然后把真正的检查交给 defer 去做：
-   * ExternalHub 传进来的 defer 只登记后台任务就返回，所以通知接口很快回话，不用等整轮检查跑完。
+   * - 要重新授权：记一笔，下一次查它时换新令牌并重新授权订阅。
    */
-  async notify(
-    events: readonly PushEvent[],
-    defer: (work: Promise<void>) => Promise<void> = (work) => work,
-  ): Promise<void> {
-    const quota = new Quota(this.env);
-    await this.markDue(quota.env, events);
-    await this.rearm(RUN_GAP_MS, quota.env);
-    await defer(this.processPush(quota, events));
+  async notify(events: readonly PushEvent[]): Promise<void> {
+    await this.markDue(events);
+    await this.rearm(RUN_GAP_MS);
   }
 
-  /** 这些号马上该查；订阅被撤的顺便清掉订阅记录（查的时候会重新建） */
-  private async markDue(env: Env, events: readonly PushEvent[]): Promise<void> {
+  /** 这些号马上该查（会检查的号才标）；订阅被撤的顺便清掉订阅记录（查的时候会重新建） */
+  private async markDue(events: readonly PushEvent[]): Promise<void> {
     if (events.length === 0) return;
+    for (const event of events) {
+      if (event.kind === "reauthorizationRequired") await this.store.put(reauthKey(event.accountId), true);
+    }
     const removed = JSON.stringify(
       events.filter((event) => event.kind === "subscriptionRemoved").map((event) => event.accountId),
     );
     const all = JSON.stringify(events.map((event) => event.accountId));
-    await getDb(env).run(sql`UPDATE external_accounts SET
+    await getDb(this.env).run(sql`UPDATE external_accounts SET
       next_check_at = ${Date.now()},
       subscription_id = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_id END,
       subscription_secret = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_secret END,
       subscription_expires_at = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_expires_at END
-      WHERE id IN (SELECT value FROM json_each(${all}))`);
-  }
-
-  /** 一个一个查；额度用完了，剩下的号已经标成"马上该查"，留给闹钟 */
-  private async processPush(quota: Quota, events: readonly PushEvent[]): Promise<void> {
-    for (const event of events) {
-      const id = event.accountId;
-      if (!quota.enough) break;
-      if (event.kind === "created" || event.kind === "missed") {
-        if (this.waiting.has(id)) continue;
-        this.waiting.add(id);
-      }
-      await this.run(id, quota, {
-        reauthorize: event.kind === "reauthorizationRequired",
-        started: () => this.waiting.delete(id),
-      }).catch(() => undefined);
-    }
-    await this.rearm(RUN_GAP_MS, quota.env);
+      WHERE status IN ('ok', 'error') AND id IN (SELECT value FROM json_each(${all}))`);
   }
 
   /** 闹钟醒来：处理到点的几个号，然后把闹钟定到下一个要查的时间。任何出错都不让闹钟断掉 */
@@ -505,11 +484,15 @@ export class ExternalService {
       .limit(MAX_ACCOUNTS_PER_RUN);
 
     const record: RunRecord = { at: Date.now(), ids: [], failedIds: [], added: 0 };
+    const reauth = due.length > 0 ? await this.store.list<true>({ prefix: REAUTH_PREFIX }) : new Map<string, true>();
     for (const { id } of due) {
       if (!quota.enough) break;
       record.ids.push(id);
       try {
-        const result = await this.run(id, quota);
+        // 微软说过要重新授权订阅的号：这一次换新令牌并重新授权，记的这一笔用掉就删
+        const reauthorize = reauth.has(reauthKey(id));
+        if (reauthorize) await this.store.delete(reauthKey(id));
+        const result = await this.run(id, quota, { reauthorize });
         record.added += result.added;
         // 微软说请求太多、推迟再查的不算失败
         if (result.status !== "ok" && result.reason !== "rate_limited") record.failedIds.push(id);
@@ -551,10 +534,9 @@ export class ExternalService {
   private async run(
     accountId: number,
     quota: Quota,
-    options: { reauthorize?: boolean; refresh?: boolean; started?: () => void } = {},
+    options: { reauthorize?: boolean; refresh?: boolean } = {},
   ): Promise<ExternalCheckResult> {
     return this.queues.run(accountQueueKey(accountId), async () => {
-      options.started?.();
       let result: ExternalCheckResult;
       try {
         result = await checkAccount(this.store, quota.env, accountId, {

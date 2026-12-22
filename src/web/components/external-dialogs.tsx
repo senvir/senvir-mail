@@ -211,7 +211,7 @@ function ConnectForm({
         paused: result.paused,
         categoryId: categoryRef.current,
       });
-      for (const queryKey of [keys.externalAccounts, keys.categories, keys.counts]) {
+      for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
         void qc.invalidateQueries({ queryKey });
       }
     },

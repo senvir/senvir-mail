@@ -423,7 +423,7 @@ export const outlookAdapter: ExternalAdapter = {
     const messages: ExternalMailRef[] = [];
     for (const folder of FOLDERS) {
       const known = folder.key === "inbox" ? state.inboxDelta : state.junkDelta;
-      // 增量位置还有效：按接入时间过滤（旧信被改、被挪也会出现在增量里，不能当新信收）；从头查的才有往前翻多远的限制
+      // 增量位置还有效：按 since 过滤（旧信被改、被挪也会出现在增量里，不能当新信收）；从头查的才有往前翻多远的限制
       let folderSince = known ? since : fresh.start;
       let url: string | undefined = known ?? initialDeltaUrl(folder.path, folderSince);
       let resynced = false;

@@ -5,7 +5,7 @@ import { INBOX_CATEGORY_ID } from "../shared/rules";
 import { sha256Hex } from "./crypto";
 import { getDb } from "./db";
 import { handleEmail } from "./email";
-import { saveExternalAccount } from "./external/accounts";
+import { listExternalAccounts, saveExternalAccount } from "./external/accounts";
 import { checkAccount, type ExternalStore, ensureTokenKey } from "./external/core";
 import type { ExternalHub } from "./external/hub";
 import { ORIGIN_KEY, originProblem, pushSummary } from "./external/push";
@@ -15,7 +15,17 @@ import { REJECT_UNKNOWN } from "./mail/recipient";
 import { hub } from "./realtime";
 import { originOf } from "./routes/external";
 import { sweepRawOrphans } from "./storage";
-import { type Client, clearData, client, envWith, fakeEmail, PASSWORD, rawMail, spyDb } from "./test/helpers";
+import {
+  type Client,
+  clearData,
+  client,
+  envWith,
+  fakeEmail,
+  PASSWORD,
+  rawMail,
+  readPlans,
+  spyDb,
+} from "./test/helpers";
 
 // 微软的接口全部用假 fetch 答（只在测试里）。令牌和账号地址不打印。
 const AUTHORITY = "login.microsoftonline.com";
@@ -286,7 +296,6 @@ interface AccountRow {
   status: string;
   statusReason: string | null;
   categoryId: number | null;
-  messages: number;
   unread: number;
   lastMailAt: number | null;
   memo: string;
@@ -359,10 +368,11 @@ describe("输码登录", () => {
       address: "person@outlook.com",
       categoryId,
       status: "ok",
-      messages: 0,
       unread: 0,
       lastMailAt: null,
     });
+    // 共用列表里不带封数（每次来信都会重拉它）；封数在单独的接口里
+    expect(accounts[0]).not.toHaveProperty("messages");
 
     // 地址挂在占位域下（kind = external），domain 列表里看不到占位域
     const row = await env.DB.prepare(
@@ -555,8 +565,18 @@ describe("立即检查", () => {
     }>();
     expect(detail.message).toMatchObject({ addressKind: "external", fromJunk: false, code: "123456" });
 
-    // 账号列表：封数、未读、最近新信时间（用 Outlook 的时间）
-    expect((await accountsOf(admin))[0]).toMatchObject({ messages: 2, unread: 2, lastMailAt: junkAt });
+    // 账号列表：未读、最近新信时间（用 Outlook 的时间）；封数单独取，回收站里的不算
+    const [listed] = await accountsOf(admin);
+    expect(listed).toMatchObject({ unread: 2, lastMailAt: junkAt });
+    expect(listed).not.toHaveProperty("messages");
+    const totals = async () =>
+      (await (await admin.get("/external/totals")).json<{ totals: { id: number; messages: number }[] }>()).totals;
+    expect(await totals()).toEqual([{ id: listed?.id, messages: 2 }]);
+    await env.DB.prepare("UPDATE messages SET deleted_at = ? WHERE id = (SELECT min(id) FROM messages)")
+      .bind(Date.now())
+      .run();
+    expect(await totals()).toEqual([{ id: listed?.id, messages: 1 }]);
+    await env.DB.prepare("UPDATE messages SET deleted_at = NULL").run();
 
     // 再点一次：增量位置已经存下来了，没有新信
     ms.onDelta = (url) =>
@@ -1298,13 +1318,14 @@ const hookBody = (value: Record<string, unknown>[]) => ({
   body: JSON.stringify({ value }),
 });
 
-/** 通知路由交给 ExternalHub 的活是后台做的：等它做完 */
+/** 通知路由只把号标成马上该查，检查由闹钟来做：等标记做完，再替闹钟响一次 */
 const watchNotify = () => {
   const spy = vi.spyOn(service, "notify");
   return {
     spy,
     done: async () => {
       await Promise.all(spy.mock.results.map((result) => result.value));
+      await service.alarm();
     },
   };
 };
@@ -1938,6 +1959,23 @@ describe("D1 查询额度", () => {
     expect(spy.calls.length - before).toBeLessThanOrEqual(45);
   });
 
+  it("共用的外部邮箱列表（每次来信都会重拉）里只有走索引的未读数，不数全部邮件；封数在单独的接口里按需取", async () => {
+    await sixBusyAccounts();
+    const spy = spyDb();
+    const rows = await listExternalAccounts(getDb(envWith({ DB: spy.DB })));
+    expect(rows).toHaveLength(6);
+    const plans = (await readPlans(spy.calls)).join("\n");
+    expect(plans).toContain("messages_unread_active_idx");
+    // 数全部邮件要走 messages_address_idx 把每个号的信都扫一遍：不能出现在这个列表里
+    expect(plans).not.toContain("messages_address_idx");
+    expect(spy.calls).toHaveLength(1);
+
+    // 单独的接口才数封数（设置页打开时拉一次）
+    const totals = (await (await admin.get("/external/totals")).json<{ totals: { messages: number }[] }>()).totals;
+    expect(totals).toHaveLength(6);
+    expect(totals.every((row) => Number.isInteger(row.messages))).toBe(true);
+  });
+
   it("D1 查询额度不够检查一个号时不开始：不碰微软，状态不动，标记没做完", async () => {
     await connect(admin);
     const id = (await accountIds())[0] as number;
@@ -1947,7 +1985,7 @@ describe("D1 查询额度", () => {
     expect(ms.total).toBe(before);
   });
 
-  it("通知一次来一堆号：额度用完后剩下的号已经标成马上该查，留给闹钟", async () => {
+  it("通知一次来一堆号：只标成马上该查、不碰微软；闹钟一轮只查几个，额度用完后剩下的留给下一轮", async () => {
     await sixBusyAccounts();
     // 先把它们都排到很久以后
     await env.DB.prepare("UPDATE external_accounts SET next_check_at = ?")
@@ -1955,15 +1993,22 @@ describe("D1 查询额度", () => {
       .run();
     const ids = await accountIds();
     const outbound = ms.total;
+    const dueNow = async () =>
+      (
+        await env.DB.prepare("SELECT next_check_at FROM external_accounts ORDER BY id").all<{ next_check_at: number }>()
+      ).results.filter((row) => row.next_check_at <= Date.now() + 1000).length;
     await service.notify(ids.map((accountId) => ({ accountId, kind: "created" as const })));
-    const rows = (
-      await env.DB.prepare("SELECT next_check_at FROM external_accounts ORDER BY id").all<{ next_check_at: number }>()
-    ).results;
-    // 没轮到的（对外请求额度先用完）还停在"现在"，已经查过的排到了以后
-    const stillDue = rows.filter((row) => row.next_check_at <= Date.now() + 1000);
-    expect(stillDue.length).toBeGreaterThan(0);
-    expect(stillDue.length).toBeLessThan(ids.length);
+    expect(ms.total).toBe(outbound);
+    expect(await dueNow()).toBe(ids.length);
+
+    // 闹钟响一次：对外请求额度先用完，没轮到的还停在"现在"，已经查过的排到了以后
+    await service.alarm();
+    expect(await dueNow()).toBeGreaterThan(0);
+    expect(await dueNow()).toBeLessThan(ids.length);
     expect(ms.total - outbound).toBeLessThanOrEqual(45);
+    // 再响几次就都查完了
+    for (let i = 0; i < 5 && (await dueNow()) > 0; i++) await service.alarm();
+    expect(await dueNow()).toBe(0);
   });
 });
 
@@ -2021,7 +2066,7 @@ describe("微软限流时的退避、接收地址的请求体、间隔改动", (
     expect((alarms.at(-1) ?? 0) - Date.now()).toBeGreaterThan(4000);
   });
 
-  it("通知只登记就返回：号先标成马上该查，真正的检查交给后台去做", async () => {
+  it("通知只登记就返回：号先标成马上该查、闹钟定在几秒后，真正的检查由闹钟来做", async () => {
     await connectSubscribed();
     const id = (await accountIds())[0] as number;
     await env.DB.prepare("UPDATE external_accounts SET next_check_at = ?")
@@ -2039,14 +2084,16 @@ describe("微软限流时的退避、接收地址的请求体、间隔改动", (
       .bind(Date.now() - 60_000)
       .run();
 
-    let work: Promise<void> | undefined;
-    await service.notify([{ accountId: id, kind: "created" }], async (task) => {
-      work = task;
-    });
-    // 登记完就返回了：这时信还没收，号已经标成马上该查（后台一旦出岔子，闹钟也会接着收）
+    alarms.length = 0;
+    const calls = ms.total;
+    await service.notify([{ accountId: id, kind: "created" }]);
+    // 登记完就返回了：没碰微软，信还没收，号已经标成马上该查，闹钟定在最小间隔之后
+    expect(ms.total).toBe(calls);
     expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(0);
     expect((await accountRow())?.next_check_at).toBeLessThanOrEqual(Date.now());
-    await work;
+    expect((alarms.at(-1) ?? 0) - Date.now()).toBeGreaterThan(4000);
+    // 闹钟响了：这个号被查，信收进来
+    await service.alarm();
     expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(1);
   });
 
@@ -2112,7 +2159,7 @@ describe("微软限流时的退避、接收地址的请求体、间隔改动", (
 });
 
 describe("ExternalHub 外壳", () => {
-  it("wake 定闹钟、闹钟醒来处理到点的号、notify 登记后在后台检查（用解不开的令牌，不碰网络）", async () => {
+  it("wake 定闹钟、闹钟醒来处理到点的号、notify 只登记并定闹钟、检查由闹钟来做（用解不开的令牌，不碰网络）", async () => {
     const saved = await saveExternalAccount(getDb(env), {
       address: "shell@outlook.com",
       accountId: null,
@@ -2133,12 +2180,15 @@ describe("ExternalHub 外壳", () => {
     const view = await stub.receiving("https://mail.test");
     expect(view).toMatchObject({ origin: "https://mail.test", lastRun: { accounts: 1, failed: 1 } });
 
-    // notify：只登记就返回；后台的检查在 DO 里接着做完（让号回到"到点"状态，看它被检查）
+    // notify：只登记就返回，号还没被查；闹钟定好了，响了才查（让号回到"到点"状态，看它被检查）
     await env.DB.prepare("UPDATE external_accounts SET status = 'ok', next_check_at = ?")
       .bind(Date.now() + 86_400_000)
       .run();
     await stub.notify([{ accountId: saved.accountId, kind: "created" }]);
-    await vi.waitFor(async () => expect((await accountRow())?.status).toBe("reauth"));
+    expect((await accountRow())?.status).toBe("ok");
+    expect(await alarmOf()).not.toBeNull();
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect((await accountRow())?.status).toBe("reauth");
   });
 });
 
@@ -2153,6 +2203,9 @@ const emptyDeltaAt = (n: number) => (url: string) =>
 
 const checkRoute = (id: number) => admin.send("POST", `/external/${id}/check`);
 const listRow = async () => (await accountsOf(admin))[0] as AccountRow;
+/** 第一个号收进来几封信（单独的接口，不在共用列表里） */
+const totalOf = async () =>
+  (await (await admin.get("/external/totals")).json<{ totals: { messages: number }[] }>()).totals[0]?.messages;
 const countsOf = async () =>
   (await (await admin.get("/mailboxes/counts")).json<{ externalReauth: number }>()).externalReauth;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -2272,7 +2325,7 @@ describe("重新授权", () => {
     ms.onRaw = () => new Response(rawMail({ subject: "断开期间", text: "验证码 123456", from: "Site <no@site.test>" }));
     expect((await service.runDue()).added).toBe(1);
     expect(seen).toContain(deltaLink("inbox", 1));
-    expect((await listRow()).messages).toBe(1);
+    expect(await totalOf()).toBe(1);
   });
 
   it("重新授权后增量位置已经失效（410）：断开期间的信从上一次同步往前一点补回来，接入之前的信不收", async () => {
@@ -3377,7 +3430,7 @@ describe("批量导入：逐行结果", () => {
     // 用的是导入时换来的令牌（access 是刷新后的），不是行里的原文
     expect(ms.graphCalls.at(-1)?.auth).toBe("Bearer at-seller-rt-1");
     expect((await accountRow())?.subscription_id).not.toBeNull();
-    expect((await listRow()).messages).toBe(1);
+    expect(await totalOf()).toBe(1);
   });
 });
 
@@ -3825,6 +3878,44 @@ describe("补收最多往前 24 小时", () => {
     expect([...ms.rawCalls].sort()).toEqual(["ten-hours", "thirty-hours"]);
     // 位置照常往前走：下一次接着这一页之后查
     expect((await accountRow())?.inbox_delta).toBe(deltaLink("inbox", 2));
+  });
+
+  it("彻底删掉的信，之后在 Outlook 里被改动又出现在增量里，不会被收回来；上次同步之后的新信照收", async () => {
+    await connect(admin);
+    const account = await listRow();
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
+      .bind(Date.now() - 5 * DAY)
+      .run();
+    ms.onRaw = mailBody;
+    ms.onDelta = inboxHas([["gone", 3 * 3_600_000]]);
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", added: 1 });
+    // 在 SenvirMail 里彻底删掉（清空回收站、保留天数清掉都是这样）：去重查不到它了
+    await env.DB.prepare("DELETE FROM messages WHERE external_id = 'gone'").run();
+    ms.rawCalls.length = 0;
+
+    // 它在 Outlook 里被标了已读，连同上次同步之后的新信一起出现在增量里；半小时前的信在余量以内，照收
+    ms.onDelta = inboxHas([
+      ["gone", 3 * 3_600_000],
+      ["recent", 30 * 60_000],
+      ["fresh", 60_000],
+    ]);
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", added: 2 });
+    expect([...ms.rawCalls].sort()).toEqual(["fresh", "recent"]);
+    expect(
+      (await env.DB.prepare("SELECT count(*) AS n FROM messages WHERE external_id = 'gone'").first<{ n: number }>())?.n,
+    ).toBe(0);
+  });
+
+  it("断开了 40 小时、增量位置有效：期间的新信一封不漏，更早的旧信被改动不收", async () => {
+    const account = await stale(5 * DAY, 40 * 3_600_000);
+    ms.onDelta = inboxHas([
+      ["old-change", 60 * 3_600_000],
+      ["thirty-eight-hours", 38 * 3_600_000],
+      ["ten-hours", 10 * 3_600_000],
+    ]);
+    ms.onRaw = mailBody;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", added: 2 });
+    expect([...ms.rawCalls].sort()).toEqual(["ten-hours", "thirty-eight-hours"]);
   });
 
   it("还没有增量位置的第一次查：接入是几天前的事也只从现在往前 24 小时查起", async () => {

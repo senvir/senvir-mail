@@ -105,6 +105,8 @@ export const keys = {
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
   /** 设置页的外部邮箱列表；侧栏按分类算未读、搜索结果显示所在分类也用它 */
   externalAccounts: ["external"] as const,
+  /** 设置页外部邮箱每个号收进来几封信。键不挂在 external 下面：来新邮件时 external 列表会跟着重拉，这个要把信都数一遍，不跟着刷新 */
+  externalTotals: ["external-totals"] as const,
   /** 设置页外部邮箱的"收信方式"：推送状态、检查间隔、上一轮检查 */
   externalReceiving: ["external", "receiving"] as const,
 };
@@ -143,6 +145,8 @@ const fetchApiKeys = async () => (await call(api["api-keys"].$get())).items;
 const fetchApiKeyOptions = async (q: string) =>
   (await call(api["api-keys"]["address-options"].$get({ query: q ? { q } : {} }))).items;
 const fetchExternalAccounts = async () => (await call(api.external.$get())).accounts;
+const fetchExternalTotals = async () =>
+  new Map((await call(api.external.totals.$get())).totals.map((row) => [row.id, row.messages]));
 const fetchExternalReceiving = () => call(api.external.receiving.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
@@ -660,6 +664,19 @@ export function useExternalAccounts() {
   });
 }
 
+/**
+ * 每个外部邮箱收进来几封信（按号的编号），只有设置页的列表行用。要把信都数一遍，所以不定时刷新、不跟着新邮件刷新：
+ * 打开设置页时拉一次，点"立即检查"之后再拉
+ */
+export function useExternalTotals() {
+  return useQuery({
+    queryKey: keys.externalTotals,
+    queryFn: fetchExternalTotals,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /** "收信方式"：推送刚建、还没结果时 3 秒问一次，平时半分钟一次（上一轮检查的结果会跟着变） */
 export function useExternalReceiving() {
   return useQuery({
@@ -684,7 +701,10 @@ export function useCheckExternalAccount() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => checkExternalAccount(id),
-    onSettled: () => refreshMailData(qc),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.externalTotals });
+      return refreshMailData(qc);
+    },
   });
 }
 

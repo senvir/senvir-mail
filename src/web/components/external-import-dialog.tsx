@@ -213,7 +213,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
       }
       results.push(...badResults(bad));
       show({ finished: true, stopped, rateStopped });
-      for (const queryKey of [keys.externalAccounts, keys.categories, keys.counts]) {
+      for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
         void qc.invalidateQueries({ queryKey });
       }
     }

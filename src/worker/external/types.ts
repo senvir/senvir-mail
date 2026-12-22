@@ -150,8 +150,9 @@ export interface ExternalAdapter {
     session: { verifier: string; state: string },
   ): Promise<Exclude<DevicePollResult, { status: "pending" | "expired" }>>;
   /**
-   * 查新信：从 state 接着往后查，只返回 since（接入或恢复收信的时间）之后收到的信——增量位置还有效时，
-   * 它一页一页接着给，期间收到的信一封不漏，不管隔了多久。
+   * 查新信：从 state 接着往后查，增量位置还有效时只返回 since 之后收到的信：它一页一页接着给，期间收到的新信一封不漏，
+   * 不管隔了多久；早于 since 的是旧信的变动（在对方那里被标已读、被挪动也会重新给出来），不收。
+   * since 由调用方定：接入或恢复收信的时间，和"上次同步往前留一点余量"取晚的。
    * 只有"从头查"的时候才限制往前翻多远（fresh）：start 是这个文件夹还没有增量位置时的起点，
    * resync 是增量位置对方不认了（resync）、只重置这个文件夹时的起点，另一个文件夹照常接着查。不给就都是 since。
    * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）。重复收到的信靠邮件编号去重
