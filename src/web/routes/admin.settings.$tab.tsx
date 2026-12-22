@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { OpenApiSettings } from "@/components/api-keys";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
+import { ExternalSettings } from "@/components/external-settings";
 import { ErrorText, FieldLabel, linkClass, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
 import { NewMailboxSettings } from "@/components/new-mailbox-settings";
@@ -61,6 +62,7 @@ function SettingsPage() {
         <CloudflareKeySettings />
       </>
     ),
+    external: <ExternalSettings />,
     storage: <StorageSettings />,
     account: <SecuritySettings />,
     api: <OpenApiSettings />,

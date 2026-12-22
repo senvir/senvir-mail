@@ -103,6 +103,8 @@ export const keys = {
   update: ["update"] as const,
   apiKeys: ["api-keys"] as const,
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
+  /** 设置页的外部邮箱列表；侧栏按分类算未读、搜索结果显示所在分类也用它 */
+  externalAccounts: ["external"] as const,
 };
 
 /** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:条件" */
@@ -138,6 +140,7 @@ const fetchUpdate = () => call(api.update.$get());
 const fetchApiKeys = async () => (await call(api["api-keys"].$get())).items;
 const fetchApiKeyOptions = async (q: string) =>
   (await call(api["api-keys"]["address-options"].$get({ query: q ? { q } : {} }))).items;
+const fetchExternalAccounts = async () => (await call(api.external.$get())).accounts;
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
 export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
@@ -157,6 +160,9 @@ export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
 export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
+export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
+export type ExternalDeviceStart = Awaited<ReturnType<typeof startExternalDevice>>;
+export type ExternalCheckResult = Awaited<ReturnType<typeof checkExternalAccount>>;
 
 export function useAuthState() {
   return useQuery({ queryKey: keys.auth, queryFn: fetchAuth, staleTime: 60_000 });
@@ -259,7 +265,7 @@ export function useUnclaimedAddress(id: number) {
  * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
+  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed, keys.externalAccounts]) {
     void qc.invalidateQueries({ queryKey });
   }
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
@@ -631,6 +637,44 @@ export function useDeleteApiKey() {
   return useMutation({
     mutationFn: (id: number) => call(api["api-keys"][":id"].$delete({ param: { id: String(id) } })),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.apiKeys }),
+  });
+}
+
+export function useExternalAccounts() {
+  return useQuery({
+    queryKey: keys.externalAccounts,
+    queryFn: fetchExternalAccounts,
+    refetchInterval: usePollInterval(),
+  });
+}
+
+/** 输码登录第一步：向微软要一个码（会话和令牌都在后端，这里只拿页面要显示的东西） */
+export const startExternalDevice = () => call(api.external.device.$post());
+
+/** 输码登录第二步：问一次登录好没有；每次都把当前选的分类带上，登录好时就按它归类 */
+export const pollExternalDevice = (sessionId: string, categoryId: number) =>
+  call(api.external.device[":id"].poll.$post({ param: { id: sessionId }, json: { categoryId } }));
+
+export const checkExternalAccount = (id: number) =>
+  call(api.external[":id"].check.$post({ param: { id: String(id) } }));
+
+/** 立即检查一个号；查完新信可能已经收进来了，邮件列表和各处未读都重拉 */
+export function useCheckExternalAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => checkExternalAccount(id),
+    onSettled: () => refreshMailData(qc),
+  });
+}
+
+/** 行内改外部邮箱的备注 */
+export function useUpdateExternalMemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, memo }: { id: number; memo: string }) =>
+      call(api.external[":id"].$patch({ param: { id: String(id) }, json: { memo } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.externalAccounts }),
+    scope: { id: "external-memo" },
   });
 }
 

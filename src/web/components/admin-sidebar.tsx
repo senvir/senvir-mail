@@ -34,7 +34,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHasNewVersion } from "@/components/update";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
-import { type Category, useCategories, useLogout, useMailboxes, useMoveCategory } from "@/lib/queries";
+import {
+  type Category,
+  useCategories,
+  useExternalAccounts,
+  useLogout,
+  useMailboxes,
+  useMoveCategory,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const navItemClass =
@@ -136,6 +143,9 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const openSearch = useGlobalSearch();
   const categories = useCategories().data ?? [];
   const mailboxes = useMailboxes().data ?? [];
+  const externalAccounts = useExternalAccounts().data ?? [];
+  // 外部邮箱的未读也算进它所在分类的数字里
+  const counted = [...mailboxes, ...externalAccounts];
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const currentMailboxId = /^\/admin\/mailbox\/(\d+)/.exec(pathname)?.[1];
   const currentMailbox = mailboxes.find((mailbox) => String(mailbox.id) === currentMailboxId);
@@ -203,7 +213,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 params={target.params}
                 icon={category.inbox ? Inbox : Folder}
                 label={label}
-                count={categoryUnread(mailboxes, category.id)}
+                count={categoryUnread(counted, category.id)}
                 active={pathname === target.path}
                 onNavigate={onNavigate}
                 menu={<CategoryMenu label={label} items={items} />}

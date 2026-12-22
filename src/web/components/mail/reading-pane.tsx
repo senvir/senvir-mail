@@ -24,6 +24,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
+import { MailTags } from "@/components/mail/mail-row";
 import { RawActions } from "@/components/mail/raw-actions";
 import { SnoozeDialog } from "@/components/mail/snooze-dialog";
 import { Loading } from "@/components/page-pending";
@@ -433,9 +434,10 @@ export function MailArticle({
         <header>
           <h1 className="mb-3 break-words font-medium text-[22px] leading-7">{subject}</h1>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] text-foreground-2">
-            <div className="min-w-0 truncate">
-              <span className="mr-2 font-medium text-foreground text-sm">{from}</span>
-              {mail.fromName ? <span className="meta-text text-xs">{mail.fromAddr}</span> : null}
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate font-medium text-foreground text-sm">{from}</span>
+              <MailTags outlook={mail.addressKind === "external"} junk={mail.fromJunk} />
+              {mail.fromName ? <span className="meta-text min-w-0 truncate text-xs">{mail.fromAddr}</span> : null}
             </div>
             {/* 提醒到点回来的信，显示它原本收到的时间，不是提醒的时间 */}
             <time dateTime={new Date(received).toISOString()} className="meta-text text-muted-foreground text-xs">
