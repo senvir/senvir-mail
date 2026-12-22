@@ -113,16 +113,17 @@ function MailboxPage() {
       <div className="flex flex-1 items-center justify-center p-6">
         {externalAccounts.isPending ? (
           <Loading />
+        ) : mailboxes.isError || categories.isError || externalAccounts.isError ? (
+          // 先看有没有查询出错：出错时 data 常常也在（旧的），不能把接口失败说成"找不到这个邮箱"
+          <p className="text-muted-foreground text-sm">
+            {t(fallbackErrorKey(mailboxes.error ?? categories.error ?? externalAccounts.error))}
+          </p>
         ) : mailboxes.data && categories.data ? (
           <EmptyState icon={MailX} title={t("mailbox.notFoundTitle")} body={t("mailbox.notFoundBody")}>
             <Button asChild variant="outline">
               <Link to="/admin">{t("inbox.title")}</Link>
             </Button>
           </EmptyState>
-        ) : mailboxes.isError || categories.isError || externalAccounts.isError ? (
-          <p className="text-muted-foreground text-sm">
-            {t(fallbackErrorKey(mailboxes.error ?? categories.error ?? externalAccounts.error))}
-          </p>
         ) : (
           <Loading />
         )}

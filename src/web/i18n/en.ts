@@ -1133,6 +1133,7 @@ export const en: Messages = {
     errorLoginFailed: "Couldn't get the account address from Microsoft. Try again.",
     errorConflict: "This address is already a mailbox here, so it can't be connected as an external mailbox.",
     errorGeneric: "Couldn't connect the account. Try again.",
+    errorCategoryGone: "The category you picked no longer exists. Try again.",
     reauthTitle: "Re-authorize {{address}}",
     reauthIntro: "Sign in with {{address}}. If you sign in with a different account, it's added as a new one.",
     doneOtherNew:

@@ -1068,6 +1068,7 @@ export const zh = {
     errorLoginFailed: "没能从微软拿到这个号的地址，请再试一次。",
     errorConflict: "这个地址已经是站内的邮箱了，不能作为外部邮箱接入。",
     errorGeneric: "接入没成功，请再试一次。",
+    errorCategoryGone: "选的分类已经不在了，请重试。",
     reauthTitle: "重新授权 {{address}}",
     reauthIntro: "请用 {{address}} 登录。登录了别的号，会当作新加一个号。",
     doneOtherNew: "你登录的是另一个号，已经当作新号接入了。{{target}} 还没有重新授权。",

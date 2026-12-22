@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { errorCode, fallbackErrorKey, isPermanentError } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import {
   type Category,
@@ -55,6 +55,7 @@ const CONNECT_ERROR_KEYS = {
   authorization_declined: "external.errorDenied",
   login_failed: "external.errorLoginFailed",
   address_conflict: "external.errorConflict",
+  category_not_found: "external.errorCategoryGone",
   no_code: "external.errorNoCode",
   state_mismatch: "external.errorStateMismatch",
   code_expired: "external.errorCodeExpired",
@@ -236,9 +237,16 @@ function ConnectForm({
         } else {
           finished(result);
         }
-      } catch {
-        // 偶尔网络抖一下不算失败：过一会儿再问
-        if (!cancelled) timer = window.setTimeout(() => void tick(), session.interval * 1000);
+      } catch (cause) {
+        if (cancelled) return;
+        if (isPermanentError(cause)) {
+          // 等的时候选的分类被删了之类：再问多少次都一样，直接说出来。分类回到收件箱，重试才不会又撞上
+          if (errorCode(cause) === "category_not_found") setCategoryId(INBOX_CATEGORY_ID);
+          setPhase({ name: "error", error: connectError(errorCode(cause)) });
+          return;
+        }
+        // 偶尔网络抖一下、对方出点小毛病不算失败：过一会儿再问
+        timer = window.setTimeout(() => void tick(), session.interval * 1000);
       }
     };
     timer = window.setTimeout(() => void tick(), session.interval * 1000);
@@ -251,15 +259,18 @@ function ConnectForm({
   const submitUrl = async () => {
     if (phase.name !== "url" || phase.busy) return;
     const { session: current, text } = phase;
+    // 等回复时文本框还能改：回来后只改这几个字段，不能用请求发出时的旧 phase 盖掉用户新输入的网址
+    const settle = (patch: Partial<Extract<Phase, { name: "url" }>>) =>
+      setPhase((now) => (now.name === "url" ? { ...now, busy: false, ...patch } : now));
     setPhase({ ...phase, busy: true, error: null });
     try {
       const result = await finishExternalUrl(current.sessionId, text, categoryRef.current);
       if (result.status === "done") return finished(result);
-      if (result.status === "expired") return setPhase({ ...phase, busy: false, expired: true });
-      if (result.status === "error") return setPhase({ ...phase, busy: false, error: connectError(result.code) });
-      setPhase({ ...phase, busy: false, error: connectError("login_failed") });
+      if (result.status === "expired") return settle({ expired: true });
+      if (result.status === "error") return settle({ error: connectError(result.code) });
+      settle({ error: connectError("login_failed") });
     } catch (cause) {
-      setPhase({ ...phase, busy: false, error: { key: fallbackErrorKey(cause), advanced: false } });
+      settle({ error: { key: fallbackErrorKey(cause), advanced: false } });
     }
   };
 

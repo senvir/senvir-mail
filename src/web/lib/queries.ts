@@ -271,9 +271,11 @@ export function useUnclaimedAddress(id: number) {
  * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed, keys.externalAccounts]) {
+  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
     void qc.invalidateQueries({ queryKey });
   }
+  // 外部邮箱列表的键是"收信方式"的前缀：不加 exact 会连带它一起重拉，每封新信都多叫一次 ExternalHub
+  void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true });
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
 }
 
