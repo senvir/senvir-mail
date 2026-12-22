@@ -20,7 +20,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
 import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
-import { messages } from "../db/schema";
+import { type AddressKind, messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail, unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
@@ -62,7 +62,7 @@ export const BATCH_ACTIONS = [
 
 /** 某个地址编号所属地址的类型：正式邮箱、未认领还是外部邮箱（列表里点收件地址时决定去哪个页面、要不要带 Outlook 标记） */
 const addressKindOf = (addressId: AnySQLiteColumn | SQL) =>
-  sql<"mailbox" | "unclaimed" | "external">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
+  sql<AddressKind>`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
 
 /** 这封信所属地址的类型 */
 export const addressKind = addressKindOf(messages.addressId);
@@ -134,7 +134,7 @@ export function toListItem(row: ListRow) {
 }
 
 /** 库里的一整封邮件，加上所属地址的类型（列表行和详情共用） */
-type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" | "external" };
+type MessageRow = typeof messages.$inferSelect & { addressKind: AddressKind };
 
 /** 一封邮件的全部内容（读信时用） */
 function toDetail(env: Env, row: MessageRow) {

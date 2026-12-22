@@ -1,10 +1,10 @@
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { randomToken } from "../../shared/random";
 import { sha256Hex } from "../crypto";
 import { type Db, getDb } from "../db";
 import { type ExternalProvider, externalAccounts } from "../db/schema";
-import { type ExternalAccountRow, patchExternalAccount } from "./accounts";
+import { checkedAccount, type ExternalAccountRow, NO_SUBSCRIPTION, patchExternalAccount } from "./accounts";
 import type { ExternalStore } from "./core";
 import { type ExternalAdapter, ExternalError, type ExternalTokens, type RequestBudget } from "./types";
 
@@ -16,10 +16,10 @@ import { type ExternalAdapter, ExternalError, type ExternalTokens, type RequestB
 /** 管理员最近一次打开站点用的地址（取自他的请求），建订阅的接收地址就是它。存在 ExternalHub 自己的存储里 */
 export const ORIGIN_KEY = "external.origin";
 
-export type PushReason = "local" | "not_https" | "access" | "unreachable" | "failed";
+type PushReason = "local" | "not_https" | "access" | "unreachable" | "failed";
 
 /** 对方的通知打到哪里（在 /api/open/ 下，挂了 Access 的站点沿用开放 API 的放行规则） */
-export const hookPath = (provider: ExternalProvider) => `/api/open/hooks/${provider}`;
+const hookPath = (provider: ExternalProvider) => `/api/open/hooks/${provider}`;
 
 /** 订阅到期前这么久开始续：兜底检查最长隔一天，这样总能赶在到期前续上 */
 const RENEW_LEAD_MS = 3 * 86_400_000;
@@ -97,14 +97,13 @@ export async function syncPush(
   const db = getDb(env);
   const patch = (changes: Parameters<typeof patchExternalAccount>[2]) => patchExternalAccount(db, account.id, changes);
   const token = tokens.accessToken;
-  const gone = { subscriptionId: null, subscriptionSecret: null, subscriptionExpiresAt: null };
   let subscriptionId = account.subscriptionId;
 
   /** 删掉对方那边的旧订阅：尽力而为，删不掉也不挡路（它自己会到期，通知打过来也核对不上，直接丢） */
   const drop = async () => {
     if (!subscriptionId) return;
     if (budget.take()) await adapter.deleteSubscription(token, subscriptionId).catch(() => undefined);
-    await patch(gone);
+    await patch(NO_SUBSCRIPTION);
     subscriptionId = null;
   };
 
@@ -130,7 +129,7 @@ export async function syncPush(
       if (!(cause instanceof ExternalError)) throw cause;
       if (isTransient(cause)) return;
       // 对方那边已经没有这条订阅（或者不认了）：丢掉，往下重建
-      await patch(gone);
+      await patch(NO_SUBSCRIPTION);
       subscriptionId = null;
     }
   }
@@ -168,7 +167,7 @@ export async function syncPush(
   }
 }
 
-export interface PushSummary {
+interface PushSummary {
   /** none：还没有号；pending：还没试过；ok：推送正常；fallback：收不到推送，已改用定时检查 */
   state: "none" | "pending" | "ok" | "fallback";
   reason: PushReason | null;
@@ -186,7 +185,7 @@ export async function pushSummary(db: Db, origin: string | undefined): Promise<P
       origin: externalAccounts.pushOrigin,
     })
     .from(externalAccounts)
-    .where(inArray(externalAccounts.status, ["ok", "error"]));
+    .where(checkedAccount);
   if (rows.length === 0) return { state: "none", reason: null, ok: 0, failed: 0 };
   const problem = origin ? originProblem(origin) : null;
   if (problem) return { state: "fallback", reason: problem, ok: 0, failed: rows.length };

@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -18,9 +18,9 @@ import {
 } from "../../shared/rules";
 import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addresses";
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
-import { type Db, getSettings, setSettings } from "../db";
+import { type Db, getSettings, realDomain, setSettings } from "../db";
 import { domains } from "../db/schema";
-import { EXTERNAL_CLIENT_ID_KEY, EXTERNAL_DOMAIN } from "../external/accounts";
+import { EXTERNAL_CLIENT_ID_KEY, parseClientId } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { capNextChecks, EXTERNAL_INTERVAL_KEY } from "../external/service";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
@@ -74,8 +74,7 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
 };
 
 /** 存着的应用编号；没填、存坏了都当没填（空字符串） */
-const storedClientId = (value: unknown) =>
-  typeof value === "string" && EXTERNAL_CLIENT_ID_PATTERN.test(value) ? value.toLowerCase() : "";
+const storedClientId = (value: unknown) => parseClientId(value) ?? "";
 
 /**
  * 给页面看的全部设置。
@@ -176,7 +175,7 @@ export const settingsRoutes = new Hono<AppEnv>()
           (await db
             .select({ id: domains.id })
             .from(domains)
-            .where(and(eq(domains.id, id), ne(domains.name, EXTERNAL_DOMAIN)))
+            .where(and(eq(domains.id, id), realDomain))
             .get()) !== undefined;
         // 明确指定的默认域名必须还在；没指定时，旧的如果指向已经删掉的域名，顺手清掉，别挡住别的保存
         if (newMailbox.defaultDomainId != null) {

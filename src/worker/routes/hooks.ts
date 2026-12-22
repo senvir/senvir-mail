@@ -1,7 +1,7 @@
-import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { sha256Hex } from "../crypto";
+import { idIn } from "../db";
 import { externalAccounts } from "../db/schema";
 import { externalHub } from "../external/hub";
 import type { PushEvent } from "../external/service";
@@ -45,7 +45,7 @@ export const hookRoutes = new Hono<AppEnv>().post(
     try {
       const body = JSON.parse(await c.req.text()) as { value?: unknown };
       if (!Array.isArray(body.value)) return c.body(null, 400);
-      items = (body.value as unknown[])
+      items = body.value
         .slice(0, ITEMS_MAX)
         .filter((item): item is RawNotification => !!item && typeof item === "object");
     } catch {
@@ -65,7 +65,7 @@ export const hookRoutes = new Hono<AppEnv>().post(
               secret: externalAccounts.subscriptionSecret,
             })
             .from(externalAccounts)
-            .where(sql`${externalAccounts.subscriptionId} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`);
+            .where(idIn(externalAccounts.subscriptionId, ids));
     const bySubscription = new Map(known.map((row) => [row.subscriptionId, row]));
 
     const events = new Map<string, PushEvent>();
@@ -74,10 +74,12 @@ export const hookRoutes = new Hono<AppEnv>().post(
       // 编号认不得、clientState 对不上的：不是我们建的订阅，直接丢掉（还是回 202，不告诉对方为什么）
       if (!account?.secret || typeof item.clientState !== "string" || item.clientState.length > CLIENT_STATE_MAX)
         continue;
-      if ((await sha256Hex(item.clientState)) !== account.secret) continue;
       const kind =
         LIFECYCLE.find((name) => name === item.lifecycleEvent) ?? (item.changeType === "created" ? "created" : null);
-      if (kind) events.set(`${account.id}:${kind}`, { accountId: account.id, kind });
+      // 同一个号同一种事只要核对过一次就够了：一次通知里的几百条不重复算哈希
+      if (!kind || events.has(`${account.id}:${kind}`)) continue;
+      if ((await sha256Hex(item.clientState)) !== account.secret) continue;
+      events.set(`${account.id}:${kind}`, { accountId: account.id, kind });
     }
 
     // 3 秒内先回 202；ExternalHub 只标记"这些号马上该查"，取信由它的闹钟来做

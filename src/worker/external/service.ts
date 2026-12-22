@@ -1,16 +1,17 @@
-import { and, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { EXTERNAL_INTERVAL } from "../../shared/rules";
 import { type Db, getDb, getSetting } from "../db";
 import type { ExternalProvider } from "../db/schema";
 import { externalAccounts } from "../db/schema";
 import {
+  checkedAccount,
   deleteExternalAddress,
   deleteExternalAddresses,
-  externalMessageCount,
   externalMessageCountMany,
   externalSubscriptionsOf,
   getExternalAccount,
+  NO_PUSH,
   patchExternalAccount,
   pauseExternalAccounts,
   resumeExternalAccounts,
@@ -25,6 +26,7 @@ import {
   devicePoll,
   deviceStart,
   type ExternalCheckResult,
+  type ExternalQueue,
   type ExternalStore,
   type ImportInput,
   type ImportResult,
@@ -83,7 +85,7 @@ const RELEASES_PER_RUN = 5;
 type ReleaseJob = { kind: "account"; accountId: number } | ({ kind: "orphan" } & OrphanSubscription);
 
 /** 设置里存着的兜底检查间隔（分钟）；没存或存坏了用默认值 */
-export async function readInterval(db: Db): Promise<number> {
+async function readInterval(db: Db): Promise<number> {
   const value = await getSetting<unknown>(db, EXTERNAL_INTERVAL_KEY, EXTERNAL_INTERVAL.fallback);
   return typeof value === "number" && value >= EXTERNAL_INTERVAL.min && value <= EXTERNAL_INTERVAL.max
     ? value
@@ -158,6 +160,7 @@ export interface LastRun {
 
 export class ExternalService {
   private queues = new SerialQueues();
+  private queue: ExternalQueue = (key, run) => this.queues.run(key, run);
 
   constructor(
     private store: ExternalStore,
@@ -176,18 +179,14 @@ export class ExternalService {
 
   async urlFinish(sessionId: string, pasted: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
     if (origin) await this.noteOrigin(origin);
-    const result = await urlFinish(this.store, this.env, sessionId, pasted, categoryId, (key, run) =>
-      this.queues.run(key, run),
-    );
+    const result = await urlFinish(this.store, this.env, sessionId, pasted, categoryId, this.queue);
     if (result.status === "done") await this.rearm(EVENT_GAP_MS);
     return result;
   }
 
   async devicePoll(sessionId: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
     if (origin) await this.noteOrigin(origin);
-    const result = await devicePoll(this.store, this.env, sessionId, categoryId, (key, run) =>
-      this.queues.run(key, run),
-    );
+    const result = await devicePoll(this.store, this.env, sessionId, categoryId, this.queue);
     // 刚接入（或重新授权）的号"马上就该查"，闹钟赶紧排上
     if (result.status === "done") await this.rearm(EVENT_GAP_MS);
     return result;
@@ -218,11 +217,7 @@ export class ExternalService {
         statusReason: null,
         nextCheckAt: null,
         backoffUntil: null,
-        subscriptionId: null,
-        subscriptionSecret: null,
-        subscriptionExpiresAt: null,
-        pushReason: null,
-        pushTriedAt: null,
+        ...NO_PUSH,
       });
       await announceExternal(this.env);
       return true;
@@ -261,7 +256,7 @@ export class ExternalService {
       const db = getDb(quota.env);
       const account = await getExternalAccount(db, accountId);
       if (!account) return null;
-      const deleted = await externalMessageCount(db, account.addressId);
+      const deleted = await externalMessageCountMany(db, [accountId]);
       await releaseSubscription(this.store, quota.env, account, quota.budget);
       await deleteExternalAddress(db, account.addressId);
       await this.store.delete([pendingKey(accountId), reauthKey(accountId)]);
@@ -273,7 +268,7 @@ export class ExternalService {
   /** 批量导入的一行：验证令牌、建号（已经接过的更新令牌）。页面一行一行慢慢交过来，这里不攒着 */
   async importToken(provider: ExternalProvider, input: ImportInput, origin?: string): Promise<ImportResult> {
     if (origin) await this.noteOrigin(origin);
-    const result = await importAccount(this.store, this.env, provider, input, (key, run) => this.queues.run(key, run));
+    const result = await importAccount(this.store, this.env, provider, input, this.queue);
     if (result.status !== "failed") await this.rearm(EVENT_GAP_MS);
     return result;
   }
@@ -362,13 +357,7 @@ export class ExternalService {
       const account = await getExternalAccount(db, accountId);
       if (account?.status !== "paused" || !account.subscriptionId) return;
       await releaseSubscription(this.store, quota.env, account, quota.budget);
-      await patchExternalAccount(db, accountId, {
-        subscriptionId: null,
-        subscriptionSecret: null,
-        subscriptionExpiresAt: null,
-        pushReason: null,
-        pushTriedAt: null,
-      });
+      await patchExternalAccount(db, accountId, NO_PUSH);
     });
   }
 
@@ -388,12 +377,7 @@ export class ExternalService {
       .set({
         nextCheckAt: sql`cast(${Date.now()} as integer) + (abs(random()) % ${sql.raw(String(ORIGIN_SPREAD_MS))})`,
       })
-      .where(
-        and(
-          inArray(externalAccounts.status, ["ok", "error"]),
-          or(isNull(externalAccounts.pushOrigin), ne(externalAccounts.pushOrigin, origin)),
-        ),
-      );
+      .where(and(checkedAccount, or(isNull(externalAccounts.pushOrigin), ne(externalAccounts.pushOrigin, origin))));
     await this.rearm(EVENT_GAP_MS);
   }
 
@@ -405,7 +389,7 @@ export class ExternalService {
         failed: sql<number>`sum(case when ${externalAccounts.pushOrigin} = ${origin} and ${externalAccounts.pushReason} is not null then 1 else 0 end)`,
       })
       .from(externalAccounts)
-      .where(inArray(externalAccounts.status, ["ok", "error"]))
+      .where(checkedAccount)
       .get();
     return !row || row.total === 0 || row.failed === row.total;
   }
@@ -474,7 +458,7 @@ export class ExternalService {
       .from(externalAccounts)
       .where(
         and(
-          inArray(externalAccounts.status, ["ok", "error"]),
+          checkedAccount,
           or(isNull(externalAccounts.nextCheckAt), lte(externalAccounts.nextCheckAt, at)),
           // 微软说过要等的号，没到时间不查
           or(isNull(externalAccounts.backoffUntil), lte(externalAccounts.backoffUntil, at)),
@@ -523,11 +507,12 @@ export class ExternalService {
         >`min(max(coalesce(${externalAccounts.nextCheckAt}, 0), coalesce(${externalAccounts.backoffUntil}, 0)))`,
       })
       .from(externalAccounts)
-      .where(inArray(externalAccounts.status, ["ok", "error"]))
+      .where(checkedAccount)
       .get();
-    const times = [row?.at, releasing ? 0 : null].filter((at): at is number => at != null);
-    if (times.length === 0) return;
-    await this.setAlarm(Math.max(Math.min(...times), Date.now() + gapMs));
+    // 有善后的活就马上；否则是最早要查的号的时间（行里的时间不会小于 0）
+    const at = releasing ? 0 : row?.at;
+    if (at == null) return;
+    await this.setAlarm(Math.max(at, Date.now() + gapMs));
   }
 
   /** 查一个号（同一个号排队），查完排好它的下次检查时间 */
@@ -537,7 +522,8 @@ export class ExternalService {
     options: { reauthorize?: boolean; refresh?: boolean } = {},
   ): Promise<ExternalCheckResult> {
     return this.queues.run(accountQueueKey(accountId), async () => {
-      let result: ExternalCheckResult;
+      // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
+      let result: ExternalCheckResult = { added: 0, failed: 0, status: "error", reason: "unknown", more: false };
       try {
         result = await checkAccount(this.store, quota.env, accountId, {
           budget: quota.budget,
@@ -545,19 +531,10 @@ export class ExternalService {
           reauthorize: options.reauthorize,
           refresh: options.refresh,
         });
-      } catch (cause) {
-        // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
-        await this.scheduleNext(accountId, quota, {
-          added: 0,
-          failed: 0,
-          status: "error",
-          reason: "unknown",
-          more: false,
-        });
-        throw cause;
+        return result;
+      } finally {
+        await this.scheduleNext(accountId, quota, result);
       }
-      await this.scheduleNext(accountId, quota, result);
-      return result;
     });
   }
 

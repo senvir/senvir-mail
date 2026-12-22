@@ -1,7 +1,6 @@
-import { sql } from "drizzle-orm";
-
+import type { ClientProblem } from "../../shared/rules";
 import { fromBase64, toBase64 } from "../crypto";
-import { getDb } from "../db";
+import { getDb, idIn } from "../db";
 import { type ExternalProvider, type ExternalStatus, messages } from "../db/schema";
 import { hub } from "../realtime";
 import { bucketOf } from "../storage";
@@ -9,13 +8,13 @@ import {
   type ExternalAccountRow,
   findExternalAccountId,
   getExternalAccount,
+  NO_PUSH,
   patchExternalAccount,
   saveExternalAccount,
 } from "./accounts";
 import { adapterFor } from "./adapters";
 import { syncPush } from "./push";
 import {
-  type ClientProblem,
   type DevicePollResult,
   type ExternalAdapter,
   ExternalError,
@@ -42,7 +41,7 @@ const RESYNC_MARGIN_MS = 5 * 60_000;
  * 不把一大堆旧信灌进来，验证码这类信隔一天就没用了。
  * 增量位置还有效的普通检查不受它限制：那是接着上次的位置往后给，隔多久都一封不漏（见 fetchNewMessages）
  */
-export const CATCH_UP_MAX_MS = 24 * 3_600_000;
+const CATCH_UP_MAX_MS = 24 * 3_600_000;
 /**
  * 增量位置还有效时，收信时间早于"上次同步往前这么久"的信，当作旧信的变动，不收：
  * 旧信在 Outlook 里被标已读、被挪动，也会重新出现在增量里。如果它早就在 SenvirMail 里彻底删掉了（清空回收站、保留天数清掉），
@@ -128,7 +127,7 @@ export interface ExternalCheckResult {
   retryAfterMs?: number;
 }
 
-export interface CheckOptions {
+interface CheckOptions {
   /** 这一轮的对外请求额度；不给就新开一份 */
   budget?: RequestBudget;
   /** 先强制换一次令牌：手动"立即检查"用，授权被撤销了马上能看出来（不然要等访问令牌过期，约一小时） */
@@ -239,6 +238,17 @@ function startFailure(cause: unknown): StartError {
   return { error: cause.code === "client" ? (cause.message as ClientProblem) : "microsoft_unavailable" };
 }
 
+/** 取一个登录会话（输码和复制网址都一样）；没有或已经过期（顺手删掉）都是 null */
+async function liveSession<T extends { expiresAt: number }>(store: ExternalStore, key: string): Promise<T | null> {
+  const session = await store.get<T>(key);
+  if (!session) return null;
+  if (Date.now() > session.expiresAt) {
+    await store.delete(key);
+    return null;
+  }
+  return session;
+}
+
 /** 输码登录第一步：向微软要一个码，存下设备码（只在服务端）和过期时间，只把页面要用的部分回出去 */
 export async function deviceStart(
   store: ExternalStore,
@@ -280,15 +290,11 @@ export async function devicePoll(
   env: Env,
   sessionId: string,
   categoryId: number,
-  queue?: ExternalQueue,
+  queue: ExternalQueue,
 ): Promise<DevicePollPublic> {
   const key = SESSION_PREFIX + sessionId;
-  const session = await store.get<DeviceSession>(key);
+  const session = await liveSession<DeviceSession>(store, key);
   if (!session) return { status: "expired" };
-  if (Date.now() > session.expiresAt) {
-    await store.delete(key);
-    return { status: "expired" };
-  }
   const adapter = adapterFor(session.provider);
   const result = await adapter.pollDeviceLogin(session.clientId, session.deviceCode, session.interval);
   if (result.status === "pending") {
@@ -312,7 +318,7 @@ async function completeLogin(
   clientId: string,
   login: Extract<DevicePollResult, { status: "done" }>,
   categoryId: number,
-  queue?: ExternalQueue,
+  queue: ExternalQueue,
   /** 批量导入：这个号第一次（重新授权时是下一次）检查排在几秒之后、再随机错开一段，不一下子去建一大批订阅；也不逐个叫页面刷新 */
   bulk?: { firstCheckMs: number; spreadMs: number },
 ): Promise<DevicePollPublic> {
@@ -338,13 +344,7 @@ async function completeLogin(
           .deleteSubscription(login.tokens.accessToken, account.subscriptionId)
           .catch(() => undefined);
       }
-      await patchExternalAccount(db, saved.accountId, {
-        subscriptionId: null,
-        subscriptionSecret: null,
-        subscriptionExpiresAt: null,
-        pushReason: null,
-        pushTriedAt: null,
-      });
+      await patchExternalAccount(db, saved.accountId, NO_PUSH);
     }
     if (!bulk) await announceExternal(env);
     return {
@@ -355,7 +355,6 @@ async function completeLogin(
       paused,
     };
   };
-  if (!queue) return save();
   // 同一个号的保存和检查排同一个队：检查做到一半时重新授权，不会让旧检查最后把新令牌/状态盖掉
   const existingId = await findExternalAccountId(db, { address: login.address, accountId: login.accountId, clientId });
   return queue(existingId === null ? `new:${login.address.toLowerCase()}` : accountQueueKey(existingId), save);
@@ -404,15 +403,11 @@ export async function urlFinish(
   sessionId: string,
   pasted: string,
   categoryId: number,
-  queue?: ExternalQueue,
+  queue: ExternalQueue,
 ): Promise<DevicePollPublic> {
   const key = URL_SESSION_PREFIX + sessionId;
-  const session = await store.get<UrlSession>(key);
+  const session = await liveSession<UrlSession>(store, key);
   if (!session) return { status: "expired" };
-  if (Date.now() > session.expiresAt) {
-    await store.delete(key);
-    return { status: "expired" };
-  }
   const result = await adapterFor(session.provider).finishUrlLogin(session.clientId, pasted, session);
   if (result.status !== "done") return result;
   await store.delete(key);
@@ -428,7 +423,7 @@ export interface ImportInput {
 }
 
 /** 一行没导成的原因（界面按语言翻成白话；应用编号的几种和别处一样指向「高级」） */
-export type ImportFailure =
+type ImportFailure =
   | "invalid_token"
   | "interaction_required"
   | "no_mail_scope"
@@ -484,7 +479,7 @@ export async function importAccount(
   env: Env,
   provider: ExternalProvider,
   input: ImportInput,
-  queue?: ExternalQueue,
+  queue: ExternalQueue,
 ): Promise<ImportResult> {
   let login: Awaited<ReturnType<ExternalAdapter["importToken"]>>;
   try {
@@ -640,9 +635,7 @@ async function seenIds(db: ReturnType<typeof getDb>, ids: readonly string[]): Pr
     const rows = await db
       .select({ id: messages.externalId })
       .from(messages)
-      .where(
-        sql`${messages.externalId} IN (SELECT value FROM json_each(${JSON.stringify(ids.slice(i, i + SEEN_CHUNK))}))`,
-      );
+      .where(idIn(messages.externalId, ids.slice(i, i + SEEN_CHUNK)));
     for (const row of rows) if (row.id) seen.add(row.id);
   }
   return seen;
@@ -697,9 +690,12 @@ export async function checkAccount(
     return { added, failed, status, reason, more: false };
   };
 
+  const saveLastMail = async () => {
+    if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
+  };
   /** 已经收进来的信的进度先存下（最近新信时间），号的状态不动，马上再排一轮 */
   const outOfBudget = async (): Promise<ExternalCheckResult> => {
-    if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
+    await saveLastMail();
     return { added, failed, status: account.status, reason: null, more: true };
   };
 
@@ -712,6 +708,10 @@ export async function checkAccount(
   }
   const state: ExternalSyncState = { inboxDelta: account.inboxDelta, junkDelta: account.junkDelta };
   let pendingList = await loadPending(store, accountId);
+  const setPending = async (list: PendingMail[]) => {
+    pendingList = list;
+    await savePending(store, accountId, list);
+  };
   let retriedAuth = false;
   let forceRefresh = options.reauthorize === true || options.refresh === true;
   // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
@@ -733,13 +733,10 @@ export async function checkAccount(
       db,
       pendingList.map((item) => item.id),
     );
-    if (seen.size > 0) {
-      pendingList = pendingList.filter((item) => !seen.has(item.id));
-      await savePending(store, accountId, pendingList);
-    }
+    if (seen.size > 0) await setPending(pendingList.filter((item) => !seen.has(item.id)));
   }
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (;;) {
     try {
       try {
         tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh, budget);
@@ -782,8 +779,7 @@ export async function checkAccount(
             from: item.from,
             junk: item.junk,
           });
-          pendingList = pendingList.filter((entry) => entry.id !== item.id);
-          await savePending(store, accountId, pendingList);
+          await setPending(pendingList.filter((entry) => entry.id !== item.id));
         } catch (cause) {
           if (cause instanceof ExternalError && cause.code === "budget") {
             // 额度用完了：剩下的原样留着，下一轮接着取
@@ -792,19 +788,18 @@ export async function checkAccount(
           }
           if (cause instanceof ExternalError && cause.code === "not_found") {
             // 信已经被删或移走：直接放弃，不进失败数
-            pendingList = pendingList.filter((entry) => entry.id !== item.id);
-            await savePending(store, accountId, pendingList);
+            await setPending(pendingList.filter((entry) => entry.id !== item.id));
             continue;
           }
           if (isTransient(cause)) throw cause;
           const failures = item.failures + 1;
-          if (failures > MAX_RETRIES) {
-            failed += 1;
-            pendingList = pendingList.filter((entry) => entry.id !== item.id);
-          } else {
-            pendingList = pendingList.map((entry) => (entry.id === item.id ? { ...entry, failures } : entry));
-          }
-          await savePending(store, accountId, pendingList);
+          const gaveUp = failures > MAX_RETRIES;
+          if (gaveUp) failed += 1;
+          await setPending(
+            gaveUp
+              ? pendingList.filter((entry) => entry.id !== item.id)
+              : pendingList.map((entry) => (entry.id === item.id ? { ...entry, failures } : entry)),
+          );
         }
       }
 
@@ -827,11 +822,11 @@ export async function checkAccount(
             // 信已经被删或移走：直接放弃
             continue;
           }
-          if (!noBudget && isTransient(cause)) throw cause;
+          if (isTransient(cause)) throw cause;
           if (noBudget) more = true;
           // 先记进待重试列表，不丢也不卡住后面的信；额度用完的不算失败，下一轮直接取
           if (!pendingList.some((entry) => entry.id === mail.id)) {
-            pendingList = [
+            await setPending([
               ...pendingList,
               {
                 id: mail.id,
@@ -840,8 +835,7 @@ export async function checkAccount(
                 junk: mail.junk,
                 failures: noBudget ? 0 : 1,
               },
-            ];
-            await savePending(store, accountId, pendingList);
+            ]);
           }
         }
       }
@@ -879,7 +873,7 @@ export async function checkAccount(
         if (cause.code === "network") return fail("error", "network");
         if (cause.code === "rate_limited") {
           // 微软说请求太多：不改号的状态、不算出错，按它说的时间推迟下一次
-          if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
+          await saveLastMail();
           const wait = Math.min(
             Math.max(cause.retryAfterMs ?? RATE_LIMIT_DEFAULT_MS, RATE_LIMIT_MIN_MS),
             RATE_LIMIT_MAX_MS,
@@ -895,5 +889,4 @@ export async function checkAccount(
       return fail("error", "unknown");
     }
   }
-  return fail("error", "unknown");
 }

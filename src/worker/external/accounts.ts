@@ -1,30 +1,32 @@
-import { and, asc, count, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { EXTERNAL_CLIENT_ID_PATTERN } from "../../shared/rules";
-import { type Db, getSetting, idIn } from "../db";
+import { type Db, EXTERNAL_DOMAIN, getSetting, idIn } from "../db";
 import { addresses, domains, type ExternalStatus, externalAccounts, messages } from "../db/schema";
-import { unreadActiveMail } from "../mail/kind";
+import { unreadCount } from "../mail/kind";
 import { OUTLOOK_CLIENT_ID } from "./outlook/adapter";
 
 /**
  * 外部邮箱的账号表读写（公共部分，各适配器共用）。
- * 外部地址在 addresses 里也占一行（kind = external），挂在占位域 external.invalid 下：
+ * 外部地址在 addresses 里也占一行（kind = external），挂在占位域 external.invalid（EXTERNAL_DOMAIN）下：
  * 这样分类、未读、开放 API 取验证码、保留天数、删信级联都能直接用。
  * 占位域是保留域名，永远收不到真信，界面上不显示。
  */
-export const EXTERNAL_DOMAIN = "external.invalid";
 
 /** 设置里"用自己的微软应用编号"存在这个键下；没存（或存坏了）就用 Thunderbird 的 */
 export const EXTERNAL_CLIENT_ID_KEY = "external.clientId";
 
+/** 设置里存着的应用编号；没填、存坏了都是 null */
+export const parseClientId = (value: unknown): string | null =>
+  typeof value === "string" && EXTERNAL_CLIENT_ID_PATTERN.test(value) ? value.toLowerCase() : null;
+
 /** 现在接入、重新授权用哪个应用编号。已经接入的号各自记着接入时用的编号，不受它影响 */
 export async function readClientId(db: Db): Promise<string> {
-  const value = await getSetting<unknown>(db, EXTERNAL_CLIENT_ID_KEY, "");
-  return typeof value === "string" && EXTERNAL_CLIENT_ID_PATTERN.test(value) ? value.toLowerCase() : OUTLOOK_CLIENT_ID;
+  return parseClientId(await getSetting<unknown>(db, EXTERNAL_CLIENT_ID_KEY, "")) ?? OUTLOOK_CLIENT_ID;
 }
 
 /** 占位域名的编号；还没有就建一行（迁移里建过了，测试清库后需要重建） */
-export async function externalDomainId(db: Db): Promise<number> {
+async function externalDomainId(db: Db): Promise<number> {
   const inserted = await db
     .insert(domains)
     .values({ name: EXTERNAL_DOMAIN, unknownPolicy: "reject" })
@@ -37,7 +39,7 @@ export async function externalDomainId(db: Db): Promise<number> {
   return row.id;
 }
 
-export interface SaveExternalAccountInput {
+interface SaveExternalAccountInput {
   /** 微软账号的邮箱地址（小写） */
   address: string;
   /** 微软账号 ID（id_token 的 oid）；拿不到时是 null */
@@ -68,7 +70,7 @@ const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCiph
   nextCheckAt: sql<Date | null>`CASE WHEN ${externalAccounts.status} = 'paused' THEN NULL ELSE ${input.nextCheckAt?.getTime() ?? Date.now()} END`,
 });
 
-export type SaveExternalAccountResult =
+type SaveExternalAccountResult =
   | { addressId: number; accountId: number; address: string; reauthorized: boolean }
   | { error: "address_conflict" | "login_account" };
 
@@ -164,8 +166,6 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
   return { addressId: created.id, accountId: account.id, address, reauthorized: false };
 }
 
-/** 一个外部地址的未读数。和 routes/mailboxes.ts 的 unreadCount 是同一套算法，走只含未读邮件的小索引 */
-const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;
 /**
  * 每个号收进来的邮件数（不算回收站里的），按号的编号。要把每封信都数一遍，所以不放进下面那个每个页面都在拉的列表里
  * （常驻的侧栏、头部下拉每次来信都会重拉它），只给设置页按需取。手写表名：子查询里不能省掉表名前缀
@@ -215,12 +215,6 @@ export async function countReauthAccounts(db: Db): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** 一个号收进来的邮件有几封（回收站里的也算）：删除前告诉用户会一起删几封 */
-export async function externalMessageCount(db: Db, addressId: number): Promise<number> {
-  const row = await db.select({ n: count() }).from(messages).where(eq(messages.addressId, addressId)).get();
-  return row?.n ?? 0;
-}
-
 /**
  * 删掉一个号：删 addresses 里那一行，账号表和邮件靠级联一起删（原信的清理走 raw_orphans）。
  * 不走 retireAddresses：不往"已用过"名单里记，以后还能重新接这个号
@@ -262,7 +256,14 @@ export function getExternalAccount(db: Db, accountId: number) {
     .get();
 }
 
-export interface ExternalAccountPatch {
+/** 条件："会定时检查的号"：正常的和出过错的；暂停的、要重新授权的不查 */
+export const checkedAccount = inArray(externalAccounts.status, ["ok", "error"]);
+
+/** 订阅没了（暂停、被撤、重新授权）：清掉订阅记录，下一次检查会建新的；pushReason、pushTriedAt 是上一次建订阅的结果，一并清掉 */
+export const NO_SUBSCRIPTION = { subscriptionId: null, subscriptionSecret: null, subscriptionExpiresAt: null } as const;
+export const NO_PUSH = { ...NO_SUBSCRIPTION, pushReason: null, pushTriedAt: null } as const;
+
+interface ExternalAccountPatch {
   clientId?: string;
   tokenCipher?: string;
   inboxDelta?: string | null;
@@ -286,34 +287,16 @@ export async function patchExternalAccount(db: Db, accountId: number, patch: Ext
   await db.update(externalAccounts).set(patch).where(eq(externalAccounts.id, accountId));
 }
 
-/** 改分类：改 addresses 里那一行，已经收进来的信按地址归类，自然跟着走 */
-export async function setExternalCategory(db: Db, accountId: number, categoryId: number): Promise<boolean> {
-  const row = await db
-    .select({ addressId: externalAccounts.addressId })
-    .from(externalAccounts)
-    .where(eq(externalAccounts.id, accountId))
-    .get();
-  if (!row) return false;
+/** 行内改备注、改分类：改的是 addresses 里那一行，已经收进来的信按地址归类，自然跟着走。至少要给一项 */
+export async function updateExternalAddress(
+  db: Db,
+  addressId: number,
+  patch: { memo?: string; categoryId?: number },
+): Promise<void> {
   await db
     .update(addresses)
-    .set({ categoryId })
-    .where(and(eq(addresses.id, row.addressId), eq(addresses.kind, "external")));
-  return true;
-}
-
-/** 行内改备注：改的是 addresses 里那一行的备注 */
-export async function setExternalMemo(db: Db, accountId: number, memo: string): Promise<boolean> {
-  const row = await db
-    .select({ addressId: externalAccounts.addressId })
-    .from(externalAccounts)
-    .where(eq(externalAccounts.id, accountId))
-    .get();
-  if (!row) return false;
-  await db
-    .update(addresses)
-    .set({ memo })
-    .where(and(eq(addresses.id, row.addressId), eq(addresses.kind, "external")));
-  return true;
+    .set(patch)
+    .where(and(eq(addresses.id, addressId), eq(addresses.kind, "external")));
 }
 
 /*
@@ -321,9 +304,9 @@ export async function setExternalMemo(db: Db, accountId: number, memo: string): 
  * 免费版一次调用最多查 50 次 D1，所以不能一个号一个号地查；微软那边的善后另外分批做（见 service.ts）。
  */
 
-/** 这批账号对应的地址（给 addresses 表的批量改、删用） */
-const addressesOf = (ids: readonly number[]) =>
-  sql`${addresses.id} IN (SELECT address_id FROM external_accounts WHERE ${idIn(externalAccounts.id, ids)})`;
+/** 这批账号对应的地址编号（给 addresses、messages 表的批量改、删、数用） */
+const addressIdsOf = (ids: readonly number[]) =>
+  sql`(SELECT address_id FROM external_accounts WHERE ${idIn(externalAccounts.id, ids)})`;
 
 /** 批量暂停：状态马上改成已暂停，不再检查。订阅记录先留着，由后台去微软那边删。返回真的改了的号和它们有没有订阅 */
 export function pauseExternalAccounts(db: Db, ids: readonly number[]) {
@@ -360,7 +343,7 @@ export async function setExternalCategoryMany(db: Db, ids: readonly number[], ca
   const rows = await db
     .update(addresses)
     .set({ categoryId })
-    .where(and(eq(addresses.kind, "external"), addressesOf(ids)))
+    .where(and(eq(addresses.kind, "external"), sql`${addresses.id} IN ${addressIdsOf(ids)}`))
     .returning({ id: addresses.id });
   return rows.length;
 }
@@ -370,9 +353,7 @@ export async function externalMessageCountMany(db: Db, ids: readonly number[]): 
   const row = await db
     .select({ n: count() })
     .from(messages)
-    .where(
-      sql`${messages.addressId} IN (SELECT address_id FROM external_accounts WHERE ${idIn(externalAccounts.id, ids)})`,
-    )
+    .where(sql`${messages.addressId} IN ${addressIdsOf(ids)}`)
     .get();
   return row?.n ?? 0;
 }
@@ -394,7 +375,7 @@ export function externalSubscriptionsOf(db: Db, ids: readonly number[]) {
 export async function deleteExternalAddresses(db: Db, ids: readonly number[]): Promise<number> {
   const rows = await db
     .delete(addresses)
-    .where(and(eq(addresses.kind, "external"), addressesOf(ids)))
+    .where(and(eq(addresses.kind, "external"), sql`${addresses.id} IN ${addressIdsOf(ids)}`))
     .returning({ id: addresses.id });
   return rows.length;
 }

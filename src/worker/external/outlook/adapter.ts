@@ -1,5 +1,7 @@
+import { randomToken } from "../../../shared/random";
+import type { ClientProblem } from "../../../shared/rules";
+import { fromBase64, toBase64 } from "../../crypto";
 import type {
-  ClientProblem,
   DeviceLoginCode,
   DevicePollResult,
   ExternalAdapter,
@@ -31,8 +33,8 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const SUBSCRIPTION_LIFETIME_MS = 9000 * 60_000;
 /** 收件箱和垃圾箱都收：网站发的验证码经常进垃圾箱 */
 const FOLDERS = [
-  { key: "inbox", path: "inbox" },
-  { key: "junk", path: "junkemail" },
+  { key: "inbox", path: "inbox", delta: "inboxDelta" },
+  { key: "junk", path: "junkemail", delta: "junkDelta" },
 ] as const;
 
 interface TokenBody {
@@ -110,8 +112,7 @@ function idTokenClaims(idToken: unknown): Record<string, unknown> {
     const payload = idToken.split(".")[1] ?? "";
     const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
     const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-    const bytes = Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    return JSON.parse(new TextDecoder().decode(fromBase64(padded))) as Record<string, unknown>;
   } catch {
     return {};
   }
@@ -129,7 +130,7 @@ function accountIdOf(claims: Record<string, unknown>): string | null {
 }
 
 /** 登录成功时从令牌接口的回答里取出令牌、这个号的地址和账号 ID；缺了哪样都算登录没成 */
-function loginDone(body: TokenBody): DevicePollResult {
+function loginDone(body: TokenBody): Exclude<DevicePollResult, { status: "pending" | "expired" }> {
   const tokens = tokensOf(body);
   const claims = idTokenClaims(body.id_token);
   const address = addressOf(claims);
@@ -142,7 +143,7 @@ function loginDone(body: TokenBody): DevicePollResult {
  * 微软说我们用的应用编号有问题时，翻成哪一种（界面再翻成白话，并指向「高级」）。认不出是编号的问题就是 null。
  * 先看说明里的 AADSTS 编号（最准），再看错误码。
  */
-export function clientProblem(body: { error?: unknown; error_description?: unknown }): ClientProblem | null {
+function clientProblem(body: { error?: unknown; error_description?: unknown }): ClientProblem | null {
   const text = typeof body.error_description === "string" ? body.error_description : "";
   const code = typeof body.error === "string" ? body.error : "";
   // 编号不存在（或只登记在某个组织目录里，个人账号这边找不到）
@@ -179,12 +180,6 @@ export function parsePastedRedirect(text: string): {
   const get = (name: string) => params.get(name)?.trim() || null;
   return { code: get("code"), state: get("state"), error: get("error"), description: get("error_description") };
 }
-
-const base64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 
 /** 发一个 Graph 请求；401、429/503、410、404 都翻成对应的错误码交给外面处理 */
 async function graphSend(method: string, url: string, accessToken: string, body?: unknown): Promise<Response> {
@@ -352,11 +347,10 @@ export const outlookAdapter: ExternalAdapter = {
 
   async startUrlLogin(clientId: string): Promise<UrlLoginStart> {
     // PKCE：verifier 只在我们这里留着，微软只拿到它的 SHA-256；换令牌时拿 verifier 证明是同一个人
-    const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
-    const challenge = base64url(
-      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))),
-    );
-    const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
+    const verifier = randomToken(48);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const challenge = toBase64(digest).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const state = randomToken(16);
     const query = new URLSearchParams({
       client_id: clientId,
       response_type: "code",
@@ -398,11 +392,7 @@ export const outlookAdapter: ExternalAdapter = {
       if (cause instanceof ExternalError) return { status: "error", code: "microsoft_unavailable" };
       throw cause;
     }
-    if (result.status === 200) {
-      const done = loginDone(result.body);
-      if (done.status === "pending" || done.status === "expired") return { status: "error", code: "login_failed" };
-      return done;
-    }
+    if (result.status === 200) return loginDone(result.body);
     const problem = clientProblem(result.body);
     if (problem) return { status: "error", code: problem };
     // 授权码只能用一次、很快过期：用过了、过期了、被换掉了，都要回到授权页重新来
@@ -414,15 +404,14 @@ export const outlookAdapter: ExternalAdapter = {
     accessToken: string,
     state: ExternalSyncState,
     since: Date,
-    take: () => boolean = () => true,
-    fresh: { start: Date; resync: Date } = { start: since, resync: since },
+    take: () => boolean,
+    fresh: { start: Date; resync: Date },
   ): Promise<ExternalChanges> {
-    let inboxDelta = state.inboxDelta;
-    let junkDelta = state.junkDelta;
+    const next: ExternalSyncState = { ...state };
     let incomplete = false;
     const messages: ExternalMailRef[] = [];
     for (const folder of FOLDERS) {
-      const known = folder.key === "inbox" ? state.inboxDelta : state.junkDelta;
+      const known = state[folder.delta];
       // 增量位置还有效：按 since 过滤（旧信被改、被挪也会出现在增量里，不能当新信收）；从头查的才有往前翻多远的限制
       let folderSince = known ? since : fresh.start;
       let url: string | undefined = known ?? initialDeltaUrl(folder.path, folderSince);
@@ -456,10 +445,9 @@ export const outlookAdapter: ExternalAdapter = {
       }
       if (!nextDelta) throw new ExternalError("http", "delta link missing");
       messages.push(...found);
-      if (folder.key === "inbox") inboxDelta = nextDelta;
-      else junkDelta = nextDelta;
+      next[folder.delta] = nextDelta;
     }
-    return { messages, state: { inboxDelta, junkDelta }, incomplete };
+    return { messages, state: next, incomplete };
   },
 
   async fetchRawMessage(accessToken: string, id: string): Promise<Response> {

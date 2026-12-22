@@ -11,15 +11,13 @@ import {
 } from "../../shared/rules";
 import { categoryExists } from "../categories";
 import {
-  externalMessageCount,
   externalMessageCountMany,
   externalTotals,
   getExternalAccount,
   listExternalAccounts,
   readClientId,
-  setExternalCategory,
   setExternalCategoryMany,
-  setExternalMemo,
+  updateExternalAddress,
 } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
@@ -200,9 +198,8 @@ export const externalRoutes = new Hono<AppEnv>()
   /** 删除前告诉用户会一起删几封信（回收站里的也算） */
   .get("/:id/stats", async (c) => {
     const id = idParam(c.req.param("id"));
-    const account = id === null ? undefined : await getExternalAccount(c.var.db, id);
-    if (!account) return c.json({ error: "not_found" as const }, 404);
-    return c.json({ messages: await externalMessageCount(c.var.db, account.addressId) });
+    if (id === null || !(await getExternalAccount(c.var.db, id))) return c.json({ error: "not_found" as const }, 404);
+    return c.json({ messages: await externalMessageCountMany(c.var.db, [id]) });
   })
 
   /** 行内改备注、改分类（已经收进来的信跟着一起移过去） */
@@ -217,12 +214,14 @@ export const externalRoutes = new Hono<AppEnv>()
     async (c) => {
       const id = idParam(c.req.param("id"));
       const { memo, categoryId } = c.req.valid("json");
-      if (id === null || !(await getExternalAccount(c.var.db, id))) return c.json({ error: "not_found" as const }, 404);
+      const account = id === null ? undefined : await getExternalAccount(c.var.db, id);
+      if (!account) return c.json({ error: "not_found" as const }, 404);
       if (categoryId !== undefined && !(await categoryExists(c.var.db, categoryId))) {
         return c.json({ error: "category_not_found" as const }, 404);
       }
-      if (memo !== undefined) await setExternalMemo(c.var.db, id, memo);
-      if (categoryId !== undefined) await setExternalCategory(c.var.db, id, categoryId);
+      if (memo !== undefined || categoryId !== undefined) {
+        await updateExternalAddress(c.var.db, account.addressId, { memo, categoryId });
+      }
       return c.json({ ok: true });
     },
   )

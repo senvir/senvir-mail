@@ -37,3 +37,12 @@ export const activeMail = and(isNull(messages.archivedAt), isNull(messages.snooz
  */
 export const unreadActiveMail = (t: string) =>
   sql.raw(`${t}.is_read = 0 AND ${t}.deleted_at IS NULL AND ${t}.archived_at IS NULL AND ${t}.snoozed_until IS NULL`);
+
+/**
+ * 一个地址的未读数（放在查 addresses 表的语句里用）。
+ * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
+ * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
+ * （D1 按读了多少行计费）。未读的条件要和索引的定义一模一样，见 unreadActiveMail。
+ * 归档的、稍后提醒中的邮件不算未读：这两个条件也写在索引的定义里，所以它们不会被读到。
+ */
+export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;

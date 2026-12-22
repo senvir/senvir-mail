@@ -205,5 +205,9 @@ export const EXTERNAL_IMPORT_MAX = 300;
 /** 导入的刷新令牌最长多少字符：微软给的一般一两千个字符 */
 export const EXTERNAL_TOKEN_MAX = 8192;
 
+/** 微软应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
+export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
+export type ClientProblem = (typeof CLIENT_PROBLEMS)[number];
+
 /** 导入时一行的邮箱地址：只做最基本的形状检查，真正认不认由微软说了算 */
 export const EXTERNAL_IMPORT_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

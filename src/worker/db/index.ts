@@ -1,4 +1,4 @@
-import { type Column, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { type Column, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import * as schema from "./schema";
@@ -9,6 +9,13 @@ export function getDb(env: Env) {
 
 export type Db = ReturnType<typeof getDb>;
 
+/**
+ * 外部邮箱的地址挂在这个占位域下（见 external/accounts.ts）。占位域永远收不到真信，
+ * 凡是列出、校验用户的域名，都要加上 realDomain 把它排除掉
+ */
+export const EXTERNAL_DOMAIN = "external.invalid";
+export const realDomain = ne(schema.domains.name, EXTERNAL_DOMAIN);
+
 /** D1 一条语句最多 100 个参数：按编号批量操作时，一条语句最多带这么多个编号，多了分批 */
 export const IDS_PER_STATEMENT = 90;
 
@@ -16,7 +23,7 @@ export const IDS_PER_STATEMENT = 90;
  * 「编号在这一串里」：整串编号当成一个 JSON 参数传进去，由 json_each 展开，不受一条语句最多 100 个参数的限制。
  * 一批编号用一条语句处理完，要么全改成、要么全没改，不会改了一半
  */
-export const idIn = (column: Column, ids: readonly number[]): SQL =>
+export const idIn = (column: Column, ids: readonly (number | string)[]): SQL =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
 /** 读 settings 表里的一项（值存成 JSON）；没存过时用 fallback */

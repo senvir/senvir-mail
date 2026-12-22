@@ -16,9 +16,8 @@ import {
   listZones,
   setCatchAllToWorker,
 } from "../cloudflare";
-import type { Db } from "../db";
+import { type Db, EXTERNAL_DOMAIN } from "../db";
 import { domains } from "../db/schema";
-import { EXTERNAL_DOMAIN } from "../external/accounts";
 import { hub } from "../realtime";
 import { getSetup } from "../setup";
 import {

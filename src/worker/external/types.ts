@@ -81,7 +81,7 @@ export interface ExternalSubscription {
  * - client：对方不认我们用的应用编号（detail 是 CLIENT_PROBLEMS 里的一种），要去「高级」里看；
  * - no_mail_scope：导入的令牌授权范围里没有读邮件（刷新得动，但收不了信）
  */
-export type ExternalErrorCode =
+type ExternalErrorCode =
   | "invalid_grant"
   | "unauthorized"
   | "resync"
@@ -93,10 +93,6 @@ export type ExternalErrorCode =
   | "budget"
   | "client"
   | "no_mail_scope";
-
-/** 应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
-export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
-export type ClientProblem = (typeof CLIENT_PROBLEMS)[number];
 
 export class ExternalError extends Error {
   constructor(
@@ -154,15 +150,15 @@ export interface ExternalAdapter {
    * 不管隔了多久；早于 since 的是旧信的变动（在对方那里被标已读、被挪动也会重新给出来），不收。
    * since 由调用方定：接入或恢复收信的时间，和"上次同步往前留一点余量"取晚的。
    * 只有"从头查"的时候才限制往前翻多远（fresh）：start 是这个文件夹还没有增量位置时的起点，
-   * resync 是增量位置对方不认了（resync）、只重置这个文件夹时的起点，另一个文件夹照常接着查。不给就都是 since。
+   * resync 是增量位置对方不认了（resync）、只重置这个文件夹时的起点，另一个文件夹照常接着查。
    * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）。重复收到的信靠邮件编号去重
    */
   fetchNewMessages(
     accessToken: string,
     state: ExternalSyncState,
     since: Date,
-    take?: () => boolean,
-    fresh?: { start: Date; resync: Date },
+    take: () => boolean,
+    fresh: { start: Date; resync: Date },
   ): Promise<ExternalChanges>;
   /** 取原信：返回原始的 .eml 内容 */
   fetchRawMessage(accessToken: string, id: string): Promise<Response>;
