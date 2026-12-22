@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 
 import {
@@ -29,6 +30,15 @@ const SESSION_ID = /^[0-9a-f-]{36}$/;
 /** 粘回来的网址最长这么长：微软跳回的网址只有一两千个字符 */
 const PASTED_MAX = 4096;
 const categoryBody = z.object({ categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID) });
+/**
+ * 按实际读到的字节数限请求体（分块传输没有 content-length 也挡得住）：
+ * 导入一行最多一个 8192 字符的令牌，批量操作最多 200 个编号，都远用不到这么多
+ */
+const limitBody = (maxSize: number) =>
+  bodyLimit({ maxSize, onError: (c) => c.json({ error: "too_large" as const }, 413) });
+const IMPORT_BODY_MAX = 16 * 1024;
+const BATCH_BODY_MAX = 8 * 1024;
+
 /** 批量操作的一批号：去重 */
 const batchIds = addressIds.transform((ids) => [...new Set(ids)]);
 /**
@@ -126,7 +136,7 @@ export const externalRoutes = new Hono<AppEnv>()
    * 批量导入的一行：向微软换一次新令牌来验证，换得动就建号（已经接过的更新令牌）。
    * 页面按顺序一行一行来、每秒一行左右，所以每次只处理一个号；结果是 created / updated / failed（带原因）
    */
-  .post("/import", jsonBody(importLine), async (c) => {
+  .post("/import", limitBody(IMPORT_BODY_MAX), jsonBody(importLine), async (c) => {
     const { address, clientId, token, categoryId } = c.req.valid("json");
     if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
     return c.json(
@@ -144,6 +154,7 @@ export const externalRoutes = new Hono<AppEnv>()
    */
   .post(
     "/batch",
+    limitBody(BATCH_BODY_MAX),
     jsonBody(
       z.discriminatedUnion("action", [
         z.object({ action: z.literal("pause"), ids: batchIds }),
@@ -170,7 +181,7 @@ export const externalRoutes = new Hono<AppEnv>()
   )
 
   /** 批量删除前告诉用户一共会删几封信（回收站里的也算） */
-  .post("/stats", jsonBody(z.object({ ids: batchIds })), async (c) =>
+  .post("/stats", limitBody(BATCH_BODY_MAX), jsonBody(z.object({ ids: batchIds })), async (c) =>
     c.json({ messages: await externalMessageCountMany(c.var.db, c.req.valid("json").ids) }),
   )
 

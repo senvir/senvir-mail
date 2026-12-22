@@ -250,6 +250,18 @@ async function refreshCall(
   throw new ExternalError("http", `token ${status} ${code}`);
 }
 
+/**
+ * 授权范围里有没有能读 Graph 邮件的：Mail.Read 或 Mail.ReadWrite，写成裸名或者带 Graph 的前缀都行。
+ * 带别的前缀的（比如 outlook.office.com 的旧接口）、只有 Mail.ReadBasic（读不了正文）、Mail.Read.Shared 的都不行
+ */
+function canReadMail(scope: string): boolean {
+  const graph = "https://graph.microsoft.com/";
+  return scope.split(/\s+/).some((item) => {
+    const name = item.toLowerCase().startsWith(graph) ? item.slice(graph.length) : item;
+    return /^Mail\.Read(?:Write)?$/i.test(name);
+  });
+}
+
 /** 第一次查（还没有增量位置）：只查接入时间之后收到的信 */
 function initialDeltaUrl(path: string, since: Date): string {
   const filter = encodeURIComponent(`receivedDateTime ge ${since.toISOString()}`);
@@ -331,13 +343,11 @@ export const outlookAdapter: ExternalAdapter = {
 
   async importToken(clientId: string, refreshToken: string) {
     const { tokens, body } = await refreshCall(clientId, refreshToken, true);
-    // 刷新得动但授权里没有读邮件（比如只给了收信协议的权限）：以后一定收不了信，导入时就说清楚。
-    // 取原信要 Mail.Read（或 Mail.ReadWrite），只有 Mail.ReadBasic、Mail.Read.Shared 的不行
-    if (typeof body.scope === "string" && !/(^|[\s/])Mail\.Read(?:Write)?(?![\w.])/i.test(body.scope)) {
-      throw new ExternalError("no_mail_scope");
-    }
+    // 刷新得动但授权里没有读邮件（比如只给了收信协议的权限）：以后一定收不了信，导入时就说清楚
+    if (typeof body.scope === "string" && !canReadMail(body.scope)) throw new ExternalError("no_mail_scope");
     const claims = idTokenClaims(body.id_token);
-    return { tokens, address: addressOf(claims)?.toLowerCase() ?? null, accountId: accountIdOf(claims) };
+    const address = addressOf(claims)?.toLowerCase();
+    return { tokens, address: address?.includes("@") ? address : null, accountId: accountIdOf(claims) };
   },
 
   async startUrlLogin(clientId: string): Promise<UrlLoginStart> {
@@ -405,7 +415,7 @@ export const outlookAdapter: ExternalAdapter = {
     state: ExternalSyncState,
     since: Date,
     take: () => boolean = () => true,
-    resyncSince: Date = since,
+    fresh: { start: Date; resync: Date } = { start: since, resync: since },
   ): Promise<ExternalChanges> {
     let inboxDelta = state.inboxDelta;
     let junkDelta = state.junkDelta;
@@ -413,8 +423,9 @@ export const outlookAdapter: ExternalAdapter = {
     const messages: ExternalMailRef[] = [];
     for (const folder of FOLDERS) {
       const known = folder.key === "inbox" ? state.inboxDelta : state.junkDelta;
-      let folderSince = since;
-      let url: string | undefined = known ?? initialDeltaUrl(folder.path, since);
+      // 增量位置还有效：按接入时间过滤（旧信被改、被挪也会出现在增量里，不能当新信收）；从头查的才有往前翻多远的限制
+      let folderSince = known ? since : fresh.start;
+      let url: string | undefined = known ?? initialDeltaUrl(folder.path, folderSince);
       let resynced = false;
       let nextDelta: string | null = null;
       const found: ExternalMailRef[] = [];
@@ -432,7 +443,7 @@ export const outlookAdapter: ExternalAdapter = {
           // 对方不认这个文件夹的增量位置了：只重置它，从指定的时间重新查，另一个文件夹不受影响
           if (cause instanceof ExternalError && cause.code === "resync" && !resynced) {
             resynced = true;
-            folderSince = resyncSince;
+            folderSince = fresh.resync;
             url = initialDeltaUrl(folder.path, folderSince);
             found.length = 0;
             continue;

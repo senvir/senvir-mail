@@ -38,8 +38,9 @@ const URL_SESSION_MS = 10 * 60_000;
 /** 某个文件夹的增量位置失效后重新收：从上一次同步的时间再往前留这么久的余量（重复的信有 external_id 唯一索引兜着） */
 const RESYNC_MARGIN_MS = 5 * 60_000;
 /**
- * 补收最多往前补这么久：隔了很久才重新授权、或者增量位置早就失效时，不把一大堆旧信灌进来。
- * 验证码这类信隔一天就没用了；每个检查间隔最长一天，正常收信碰不到这个下限
+ * "从头查"最多往前翻这么久：一是还没有增量位置的第一次查，二是增量位置失效（410）后重新查，
+ * 不把一大堆旧信灌进来，验证码这类信隔一天就没用了。
+ * 增量位置还有效的普通检查不受它限制：那是接着上次的位置往后给，隔多久都一封不漏（见 fetchNewMessages）
  */
 export const CATCH_UP_MAX_MS = 24 * 3_600_000;
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
@@ -319,6 +320,7 @@ async function completeLogin(
       tokenCipher,
       categoryId,
       nextCheckAt: bulk ? new Date(Date.now() + bulk.firstCheckMs + Math.random() * bulk.spreadMs) : undefined,
+      guardLogin: bulk !== undefined,
     });
     if ("error" in saved) return { status: "error", code: saved.error };
     let paused = false;
@@ -425,16 +427,21 @@ export type ImportFailure =
   | "interaction_required"
   | "no_mail_scope"
   | "address_conflict"
+  | "login_account"
   | "rate_limited"
   | "unavailable"
   | "rejected"
   | "unknown"
   | ClientProblem;
 
-/** 一行的结果：created 新接入，updated 这个号之前接过、只更新了令牌；address 是实际存下的地址 */
+/**
+ * 一行的结果：created 新接入，updated 这个号之前接过、只更新了令牌（分类不变；paused 是它现在还是暂停的）；
+ * address 是实际存下的地址。failed 的 retryAfterSec：微软说请求太多时要等几秒
+ */
 export type ImportResult =
-  | { status: "created" | "updated"; address: string }
-  | { status: "failed"; reason: ImportFailure };
+  | { status: "created"; address: string }
+  | { status: "updated"; address: string; paused: boolean }
+  | { status: "failed"; reason: ImportFailure; retryAfterSec?: number };
 
 /** 导入的号第一次检查（和建订阅）排在 5 秒之后，再在两分钟里随机错开：一批号不会同时去建订阅 */
 const IMPORT_FIRST_CHECK_MS = 5_000;
@@ -477,7 +484,13 @@ export async function importAccount(
   try {
     login = await adapterFor(provider).importToken(input.clientId, input.refreshToken);
   } catch (cause) {
-    return { status: "failed", reason: importFailure(cause) };
+    const reason = importFailure(cause);
+    const wait = cause instanceof ExternalError ? cause.retryAfterMs : undefined;
+    return {
+      status: "failed",
+      reason,
+      ...(reason === "rate_limited" && wait !== undefined ? { retryAfterSec: Math.ceil(wait / 1000) } : {}),
+    };
   }
   const done = await completeLogin(
     store,
@@ -489,11 +502,13 @@ export async function importAccount(
     queue,
     { firstCheckMs: IMPORT_FIRST_CHECK_MS, spreadMs: IMPORT_SPREAD_MS },
   );
-  if (done.status === "done") return { status: done.reauthorized ? "updated" : "created", address: done.address };
-  return {
-    status: "failed",
-    reason: done.status === "error" && done.code === "address_conflict" ? "address_conflict" : "unknown",
-  };
+  if (done.status === "done") {
+    return done.reauthorized
+      ? { status: "updated", address: done.address, paused: done.paused }
+      : { status: "created", address: done.address };
+  }
+  const known = done.status === "error" && (done.code === "address_conflict" || done.code === "login_account");
+  return { status: "failed", reason: known ? (done.code as ImportFailure) : "unknown" };
 }
 
 /** 号已经删掉了：删号前记下的订阅，要用当时的令牌去微软那边删 */
@@ -695,10 +710,12 @@ export async function checkAccount(
   let forceRefresh = options.reauthorize === true || options.refresh === true;
   // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
   let softRefresh = options.refresh === true && options.reauthorize !== true;
-  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻。再晚也不会往前补过 24 小时
-  const since = new Date(Math.max((account.sinceAt ?? account.createdAt).getTime(), Date.now() - CATCH_UP_MAX_MS));
+  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻
+  const since = account.sinceAt ?? account.createdAt;
+  // 从头查（还没有增量位置、或者增量位置失效了）的起点不早于现在往前 24 小时
+  const start = new Date(Math.max(since.getTime(), Date.now() - CATCH_UP_MAX_MS));
   // 某个文件夹的增量位置失效时，那个文件夹从上一次同步往前一点重新收（同样不早于上面的起点）
-  const resyncSince = new Date(Math.max(since.getTime(), (account.syncedAt ?? since).getTime() - RESYNC_MARGIN_MS));
+  const resync = new Date(Math.max(start.getTime(), (account.syncedAt ?? since).getTime() - RESYNC_MARGIN_MS));
   const checkStartedAt = new Date();
   const keepRaw = bucketOf(env) !== null;
 
@@ -785,7 +802,7 @@ export async function checkAccount(
 
       // 查新信至少要两个请求（收件箱、垃圾箱各一个）；额度不够就留给下一轮，号的状态和增量位置都不动
       if (budget.left < 2) return await outOfBudget();
-      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, since, budget.take, resyncSince);
+      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, since, budget.take, { start, resync });
       if (changes.incomplete) more = true;
       // 这一批新信里已经收过的（比如在 Outlook 里改了已读又出现在增量里）：一条语句查完，不去取原信
       const seenNew = await seenIds(

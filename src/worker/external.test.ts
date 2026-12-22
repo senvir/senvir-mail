@@ -3217,6 +3217,7 @@ describe("批量导入：逐行结果", () => {
     expect(await imported({ token: "seller-rt-2", categoryId: INBOX_CATEGORY_ID })).toEqual({
       status: "updated",
       address: "a@outlook.com",
+      paused: false,
     });
     const accounts = await accountsOf(admin);
     expect(accounts).toHaveLength(1);
@@ -3244,6 +3245,15 @@ describe("批量导入：逐行结果", () => {
       })),
     ).toBe("app_not_found");
     expect(await reason(() => ({ status: 429, body: {} }))).toBe("rate_limited");
+    // 微软说了要等多久，就带给页面（页面按它说的等、重试一次）；没说就不带
+    ms.onRefresh = () => ({ status: 429, body: {}, headers: { "retry-after": "42" } });
+    expect(await imported({ address: "x@outlook.com" })).toEqual({
+      status: "failed",
+      reason: "rate_limited",
+      retryAfterSec: 42,
+    });
+    ms.onRefresh = () => ({ status: 429, body: {} });
+    expect(await imported({ address: "x@outlook.com" })).toEqual({ status: "failed", reason: "rate_limited" });
     expect(await reason(() => ({ status: 500, body: {} }))).toBe("unavailable");
     expect(
       await reason(() => {
@@ -3263,6 +3273,15 @@ describe("批量导入：逐行结果", () => {
         },
       })),
     ).toBe("no_mail_scope");
+    // 带别的前缀的（outlook.office.com 的旧接口，Graph 调不了）、Mail.Read.Shared 也不行
+    for (const scope of ["https://outlook.office.com/Mail.Read", "Mail.Read.Shared openid"]) {
+      expect(
+        await reason(() => ({
+          status: 200,
+          body: { access_token: "a", refresh_token: "r", expires_in: 3600, scope },
+        })),
+      ).toBe("no_mail_scope");
+    }
     // 只有 Mail.ReadBasic（读不了正文）也不行
     expect(
       await reason(() => ({
@@ -3306,8 +3325,45 @@ describe("批量导入：逐行结果", () => {
     expect(await imported({ address: "alias@outlook.com" })).toEqual({
       status: "updated",
       address: "person@outlook.com",
+      paused: false,
     });
     expect(await accountsOf(admin)).toHaveLength(1);
+  });
+
+  it("令牌授权里的地址不像邮箱（没有 @）：不当真，还是用行里的；暂停的号导入后只换令牌、结果里说它仍是暂停", async () => {
+    sellerTokens({ id_token: idToken("not-an-address", "oid-x") });
+    expect(await imported({ address: "keep@outlook.com" })).toEqual({ status: "created", address: "keep@outlook.com" });
+    const account = await listRow();
+    expect(await admin.send("POST", `/external/${account.id}/pause`)).toBeTruthy();
+    expect(await imported({ address: "keep@outlook.com", token: "new-token" })).toEqual({
+      status: "updated",
+      address: "keep@outlook.com",
+      paused: true,
+    });
+    expect(await listRow()).toMatchObject({ status: "paused" });
+  });
+
+  it("没有 id_token 的令牌顶不掉登录接入的号（记了账号 ID 的）：没导入、令牌和状态都不动；导入进来的号照常更新", async () => {
+    // 输码登录接入的号：记着微软账号 ID
+    await connect(admin, { email: "login@outlook.com", oid: "oid-login" });
+    const before = await env.DB.prepare("SELECT token_cipher, client_id, status FROM external_accounts").first();
+    expect(await imported({ address: "login@outlook.com", token: "someone-elses" })).toEqual({
+      status: "failed",
+      reason: "login_account",
+    });
+    expect(await env.DB.prepare("SELECT token_cipher, client_id, status FROM external_accounts").first()).toEqual(
+      before,
+    );
+
+    // 有 id_token、账号 ID 对得上：认得出就是它，照常更新
+    sellerTokens({ id_token: idToken("login@outlook.com", "oid-login") });
+    await env.DB.prepare("UPDATE external_accounts SET client_id = ?").bind(SELLER_APP).run();
+    expect(await imported({ address: "login@outlook.com" })).toMatchObject({ status: "updated" });
+
+    // 原本就是导入进来的号（没有账号 ID）：再导一次照常更新
+    sellerTokens();
+    expect(await imported({ address: "bought@outlook.com", token: "first" })).toMatchObject({ status: "created" });
+    expect(await imported({ address: "bought@outlook.com", token: "second" })).toMatchObject({ status: "updated" });
   });
 
   it("导入的号和别的号一样能收信、建订阅", async () => {
@@ -3634,6 +3690,44 @@ describe("批量操作", () => {
     expect(rounds).toBe(6);
   });
 
+  it("导入、批量操作、批量统计按实际读到的字节数限请求体：分块传输（没有 content-length）的超大请求回 413，正常的照收", async () => {
+    const streamOf = (bytes: number) => {
+      let sent = 0;
+      const chunk = new Uint8Array(4 * 1024).fill(32);
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= bytes) controller.close();
+          else {
+            controller.enqueue(chunk);
+            sent += chunk.length;
+          }
+        },
+      });
+    };
+    const post = (path: string, body: ReadableStream<Uint8Array>) =>
+      admin.call(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit);
+    for (const path of ["/external/import", "/external/batch", "/external/stats"]) {
+      const res = await post(path, streamOf(256 * 1024));
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: "too_large" });
+    }
+    // 不超限的（缺字段）走到校验那一步：回 400，不是 413
+    const small = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"address":"a@outlook.com"}'));
+        controller.close();
+      },
+    });
+    expect((await post("/external/import", small)).status).toBe(400);
+    // 带着最长的令牌也在限额里
+    expect((await importLine({ token: "x".repeat(8192) })).status).toBe(200);
+  });
+
   it("接口校验：空的、太多的、不认识的动作回 400；重复的号只算一次；没登录回 401", async () => {
     const ids = await subscribedAccounts(2);
     expect((await batch({ action: "pause", ids: [] })).status).toBe(400);
@@ -3690,7 +3784,17 @@ describe("补收最多往前 24 小时", () => {
     expect(Math.abs(filterOf(again[0] as string) - (Date.now() - 3_600_000 - 5 * 60_000))).toBeLessThan(15_000);
   });
 
-  it("增量位置还有效、但隔了很久才重新授权：二十几个小时前的信照收，更早的不灌进来", async () => {
+  /** 收件箱每次给这几封（id 是名字），垃圾箱什么都没有 */
+  const inboxHas = (items: [string, number][]) => (url: string) =>
+    url.includes("/junkemail/")
+      ? deltaResponse([], deltaLink("junkemail", 2))
+      : deltaResponse(
+          items.map(([id, ago]) => deltaItem(id, new Date(Date.now() - ago))),
+          deltaLink("inbox", 2),
+        );
+  const mailBody = () => new Response(rawMail({ subject: "补信", text: "验证码 246810", from: "Site <no@site.test>" }));
+
+  it("增量位置还有效、隔了几天才重新授权：断开期间收到的信一封不漏（不受 24 小时限制），接入之前的旧信不收", async () => {
     const account = await stale(5 * DAY, 3 * DAY);
     revoke();
     await checkRoute(account.id);
@@ -3698,21 +3802,46 @@ describe("补收最多往前 24 小时", () => {
     ms.onRefresh = null;
     await connect(admin);
 
-    ms.onDelta = (url) =>
-      url.includes("/junkemail/")
-        ? deltaResponse([], deltaLink("junkemail", 2))
-        : deltaResponse(
-            [
-              deltaItem("two-days", new Date(Date.now() - 2 * DAY)),
-              deltaItem("thirty-hours", new Date(Date.now() - 30 * 3_600_000)),
-              deltaItem("twenty-hours", new Date(Date.now() - 20 * 3_600_000)),
-              deltaItem("fresh", new Date(Date.now() - 60_000)),
-            ],
-            deltaLink("inbox", 2),
-          );
-    ms.onRaw = () => new Response(rawMail({ subject: "补信", text: "验证码 246810", from: "Site <no@site.test>" }));
-    expect((await service.runDue()).added).toBe(2);
-    expect([...ms.rawCalls].sort()).toEqual(["fresh", "twenty-hours"]);
+    ms.onDelta = inboxHas([
+      ["before-connect", 6 * DAY],
+      ["two-days", 2 * DAY],
+      ["thirty-hours", 30 * 3_600_000],
+      ["twenty-hours", 20 * 3_600_000],
+      ["fresh", 60_000],
+    ]);
+    ms.onRaw = mailBody;
+    expect((await service.runDue()).added).toBe(4);
+    expect([...ms.rawCalls].sort()).toEqual(["fresh", "thirty-hours", "twenty-hours", "two-days"]);
+  });
+
+  it("普通检查：增量位置有效、断开了 30 小时（比如间隔设成一天又失败了一次），30 小时前的信照收", async () => {
+    const account = await stale(5 * DAY, 30 * 3_600_000);
+    ms.onDelta = inboxHas([
+      ["thirty-hours", 30 * 3_600_000],
+      ["ten-hours", 10 * 3_600_000],
+    ]);
+    ms.onRaw = mailBody;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", added: 2 });
+    expect([...ms.rawCalls].sort()).toEqual(["ten-hours", "thirty-hours"]);
+    // 位置照常往前走：下一次接着这一页之后查
+    expect((await accountRow())?.inbox_delta).toBe(deltaLink("inbox", 2));
+  });
+
+  it("还没有增量位置的第一次查：接入是几天前的事也只从现在往前 24 小时查起", async () => {
+    await connect(admin);
+    const account = await listRow();
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
+      .bind(Date.now() - 5 * DAY)
+      .run();
+    const urls: string[] = [];
+    ms.onDelta = (url) => {
+      urls.push(url);
+      return emptyDeltaAt(1)(url);
+    };
+    await checkRoute(account.id);
+    const first = urls.filter((url) => url.includes("$filter="));
+    expect(first).toHaveLength(2);
+    for (const url of first) expect(Math.abs(filterOf(url) - (Date.now() - DAY))).toBeLessThan(15_000);
   });
 });
 

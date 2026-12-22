@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { EXTERNAL_CLIENT_ID_PATTERN } from "../../shared/rules";
 import { type Db, getSetting, idIn } from "../db";
@@ -49,6 +49,11 @@ export interface SaveExternalAccountInput {
   categoryId: number;
   /** 第一次（重新授权时是下一次）检查什么时候做；不给就是马上。批量导入用它把一批号的第一次检查错开 */
   nextCheckAt?: Date;
+  /**
+   * 批量导入拿不到账号 ID 的令牌时开：确认不了这个令牌是不是那个号的，
+   * 所以不能顶掉登录接入的号（记了账号 ID 的）。原本就是导入进来的号照常更新
+   */
+  guardLogin?: boolean;
 }
 
 /**
@@ -65,7 +70,7 @@ const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCiph
 
 export type SaveExternalAccountResult =
   | { addressId: number; accountId: number; address: string; reauthorized: boolean }
-  | { error: "address_conflict" };
+  | { error: "address_conflict" | "login_account" };
 
 /**
  * 这个接入身份对应的已有账号编号：先按微软账号 ID 认，没有账号 ID（或者还没存过）时再按地址认。
@@ -124,10 +129,15 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
     const account = await db
       .update(externalAccounts)
       .set({ ...reauthSet(input), ...(identity ? { accountId: identity } : {}) })
-      .where(eq(externalAccounts.addressId, existing.id))
+      .where(
+        and(
+          eq(externalAccounts.addressId, existing.id),
+          input.guardLogin && !identity ? isNull(externalAccounts.accountId) : undefined,
+        ),
+      )
       .returning({ id: externalAccounts.id })
       .get();
-    if (!account) return { error: "address_conflict" };
+    if (!account) return { error: input.guardLogin && !identity ? "login_account" : "address_conflict" };
     return { addressId: existing.id, accountId: account.id, address, reauthorized: true };
   }
   const domainId = await externalDomainId(db);

@@ -22,22 +22,40 @@ import { EXTERNAL_IMPORT_MAX, INBOX_CATEGORY_ID } from "../../shared/rules";
 
 /** 每行之间至少隔这么久：每秒验证一行，不一下子刷一大批号（100 行一两分钟） */
 const LINE_GAP_MS = 1000;
-/** 微软说请求太多时，歇这么久再导下一行 */
-const RATE_LIMIT_PAUSE_MS = 15_000;
+/** 微软说请求太多但没说等多久时，等这么多秒再重试这一行 */
+const RATE_WAIT_DEFAULT_S = 15;
+/** 至少等这么多秒（微软说 0 秒也不能马上再撞） */
+const RATE_WAIT_MIN_S = 5;
+/** 等得起的上限（秒）：微软要求等得更久就不在这里干等，直接停下来 */
+const RATE_WAIT_MAX_S = 60;
+/** 连着这么多行（每行都重试过一次）还是被限流，就停下来 */
+const RATE_STREAK_MAX = 3;
 
 interface LineResult {
   /** 在粘贴的文字里是第几行 */
   line: number;
   address: string;
   status: "created" | "updated" | "failed" | "skipped";
-  /** failed 是失败原因的代码；skipped 是格式问题（bad）或者"已停止" */
+  /** failed 是失败原因的代码；skipped 是"已停止"（stopped）或"登录接入的号不覆盖"（login_account） */
   reason?: string;
   bad?: BadRow;
+  /** updated：这个号现在还是暂停的 */
+  paused?: boolean;
+  /** 令牌实际属于另一个地址时，这行里写的那个 */
+  written?: string;
 }
 
-type Run = { total: number; done: number; results: LineResult[]; finished: boolean; stopped: boolean };
-
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+type Run = {
+  total: number;
+  done: number;
+  results: LineResult[];
+  finished: boolean;
+  stopped: boolean;
+  /** 因为微软一直说请求太多而停下的 */
+  rateStopped: boolean;
+  /** 正在等微软说的那么久（秒） */
+  waiting: number | null;
+};
 
 /**
  * 批量导入 Outlook 号：粘贴卖家给的「邮箱----密码----应用编号----令牌」，先在页面上预检格式，
@@ -63,11 +81,28 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   const [run, setRun] = useState<Run | null>(null);
   const preview = useMemo(() => parseImport(text), [text]);
   const stop = useRef(false);
+  // 正在等的那一下（行与行之间的间隔、等微软限流）：点"停止"或者关弹窗时马上结束它，不用等它走完
+  const wake = useRef<(() => void) | null>(null);
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        window.clearTimeout(timer);
+        wake.current = null;
+        resolve();
+      };
+      const timer = window.setTimeout(done, ms);
+      wake.current = done;
+    });
+  const halt = () => {
+    stop.current = true;
+    wake.current?.();
+  };
 
   // 弹窗关了（卸载）就不再往下导
   useEffect(
     () => () => {
       stop.current = true;
+      wake.current?.();
     },
     [],
   );
@@ -76,12 +111,62 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   const badResults = (bad: readonly BadRow[]): LineResult[] =>
     bad.map((item) => ({ line: item.line, address: "", status: "skipped", bad: item }));
 
+  /** 导一行：返回这一行的结果，和微软说请求太多时要等几秒（没说是 undefined） */
+  const send = async (
+    row: { line: number; address: string; clientId: string; token: string },
+    category: number,
+  ): Promise<{ result: LineResult; retryAfterSec?: number }> => {
+    try {
+      const answer = await importExternalLine({
+        address: row.address,
+        clientId: row.clientId,
+        token: row.token,
+        categoryId: category,
+      });
+      if (answer.status === "failed") {
+        // 登录接入的号不能被没有身份的令牌顶掉：算"没导入"，不是失败
+        const kept = answer.reason === "login_account";
+        return {
+          result: {
+            line: row.line,
+            address: row.address,
+            status: kept ? "skipped" : "failed",
+            reason: answer.reason,
+          },
+          retryAfterSec: answer.retryAfterSec,
+        };
+      }
+      return {
+        result: {
+          line: row.line,
+          address: answer.address,
+          status: answer.status,
+          ...(answer.status === "updated" ? { paused: answer.paused } : {}),
+          ...(answer.address !== row.address ? { written: row.address } : {}),
+        },
+      };
+    } catch (cause) {
+      // 没连上服务器：不知道这一行有没有导进去
+      const known = errorCode(cause) === "invalid_input" || errorCode(cause) === "category_not_found";
+      return {
+        result: {
+          line: row.line,
+          address: row.address,
+          status: "failed",
+          reason: known ? "unknown" : "request_failed",
+        },
+      };
+    }
+  };
+
   const start = async () => {
     const { rows, bad } = preview;
     stop.current = false;
     // 密码在预检时就没留下；这里再把文本框清掉，原文也不留在页面里
     setText("");
     const results: LineResult[] = [];
+    let rateStopped = false;
+    let limitedInARow = 0;
     const show = (extra: Partial<Run> = {}) =>
       setRun({
         total: rows.length,
@@ -89,6 +174,8 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         results: [...results],
         finished: false,
         stopped: false,
+        rateStopped: false,
+        waiting: null,
         ...extra,
       });
     show();
@@ -96,33 +183,27 @@ function ImportForm({ onClose }: { onClose: () => void }) {
       for (const [index, row] of rows.entries()) {
         if (stop.current) break;
         const began = Date.now();
-        let result: LineResult;
-        try {
-          const answer = await importExternalLine({
-            address: row.address,
-            clientId: row.clientId,
-            token: row.token,
-            categoryId,
-          });
-          result =
-            answer.status === "failed"
-              ? { line: row.line, address: row.address, status: "failed", reason: answer.reason }
-              : { line: row.line, address: answer.address, status: answer.status };
-        } catch (cause) {
-          // 没连上服务器：不知道这一行有没有导进去
-          const known = errorCode(cause) === "invalid_input" || errorCode(cause) === "category_not_found";
-          result = {
-            line: row.line,
-            address: row.address,
-            status: "failed",
-            reason: known ? "unknown" : "request_failed",
-          };
-        }
-        results.push(result);
+        let sent = await send(row, categoryId);
+        if (sent.result.reason === "rate_limited") {
+          // 微软说请求太多：按它说的等一会儿，只重试这一行一次
+          const wait = Math.max(sent.retryAfterSec ?? RATE_WAIT_DEFAULT_S, RATE_WAIT_MIN_S);
+          if (wait <= RATE_WAIT_MAX_S) {
+            show({ waiting: wait });
+            await pause(wait * 1000);
+            if (stop.current) break;
+            show();
+            sent = await send(row, categoryId);
+          }
+          if (sent.result.reason === "rate_limited") {
+            limitedInARow += 1;
+            // 要求等得太久、或者连着几行重试了还是限流：停下来，别再去撞
+            rateStopped = wait > RATE_WAIT_MAX_S || limitedInARow >= RATE_STREAK_MAX;
+          } else limitedInARow = 0;
+        } else limitedInARow = 0;
+        results.push(sent.result);
         show();
-        if (index === rows.length - 1 || stop.current) continue;
-        const gap = result.reason === "rate_limited" ? RATE_LIMIT_PAUSE_MS : LINE_GAP_MS;
-        await sleep(Math.max(0, gap - (Date.now() - began)));
+        if (rateStopped) break;
+        if (index < rows.length - 1 && !stop.current) await pause(Math.max(0, LINE_GAP_MS - (Date.now() - began)));
       }
     } finally {
       const stopped = results.length < rows.length;
@@ -131,15 +212,14 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         results.push({ line: row.line, address: row.address, status: "skipped", reason: "stopped" });
       }
       results.push(...badResults(bad));
-      show({ finished: true, stopped });
+      show({ finished: true, stopped, rateStopped });
       for (const queryKey of [keys.externalAccounts, keys.categories, keys.counts]) {
         void qc.invalidateQueries({ queryKey });
       }
     }
   };
 
-  if (run)
-    return <RunView run={run} onStop={() => (stop.current = true)} onClose={onClose} onAgain={() => setRun(null)} />;
+  if (run) return <RunView run={run} onStop={halt} onClose={onClose} onAgain={() => setRun(null)} />;
 
   const badText = (item: BadRow) => {
     const reason =
@@ -246,29 +326,34 @@ function RunView({
 }) {
   const { t } = useTranslation();
   const count = (status: LineResult["status"]) => run.results.filter((item) => item.status === status).length;
-  const skippedByStop = run.results.filter((item) => item.status === "skipped" && !item.bad).length;
+  const skipped = (reason: string) =>
+    run.results.filter((item) => item.status === "skipped" && !item.bad && item.reason === reason).length;
   const badCount = run.results.filter((item) => item.bad).length;
   const pct = run.total === 0 ? 100 : Math.round((run.done / run.total) * 100);
   const title = run.finished
     ? t(run.stopped ? "external.import.stoppedTitle" : "external.import.doneTitle")
     : t("external.import.title");
 
-  const reasonText = (item: LineResult) => {
-    if (item.bad) {
-      const bad = item.bad;
-      const reason =
-        bad.reason === "fields"
-          ? t("external.import.bad.fields", { count: bad.detail })
-          : bad.reason === "duplicate"
-            ? t("external.import.bad.duplicate", { line: bad.detail })
-            : t(`external.import.bad.${bad.reason}`);
-      return reason;
+  const badReason = (bad: BadRow) =>
+    bad.reason === "fields"
+      ? t("external.import.bad.fields", { count: bad.detail })
+      : bad.reason === "duplicate"
+        ? t("external.import.bad.duplicate", { line: bad.detail })
+        : t(`external.import.bad.${bad.reason}`);
+
+  /** 这一行结果下面的说明（可能不止一句） */
+  const notes = (item: LineResult): string[] => {
+    if (item.bad) return [badReason(item.bad)];
+    const lines: string[] = [];
+    if (item.status === "updated") {
+      lines.push(t(item.paused ? "external.import.updatedPausedNote" : "external.import.updatedNote"));
     }
-    if (item.status === "updated") return t("external.import.updatedNote");
-    if (item.status === "skipped") return t("external.import.skippedReason");
-    if (item.status === "failed")
-      return t(`external.import.reason.${item.reason ?? "unknown"}` as "external.import.reason.unknown");
-    return "";
+    if (item.status === "skipped" && item.reason === "stopped") lines.push(t("external.import.skippedReason"));
+    else if (item.status === "skipped" || item.status === "failed") {
+      lines.push(t(`external.import.reason.${item.reason ?? "unknown"}` as "external.import.reason.unknown"));
+    }
+    if (item.written) lines.push(t("external.import.addressDiffers", { written: item.written }));
+    return lines;
   };
 
   return (
@@ -277,6 +362,11 @@ function RunView({
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">{title}</DialogDescription>
       </DialogHeader>
+      {run.finished && run.rateStopped ? (
+        <p role="alert" className="text-destructive text-sm">
+          {t("external.import.rateStopped")}
+        </p>
+      ) : null}
       {run.finished ? (
         <p className="text-sm">
           {t("external.import.summary", {
@@ -284,14 +374,19 @@ function RunView({
             updated: count("updated"),
             failed: count("failed"),
           })}
-          {skippedByStop > 0 ? ` ${t("external.import.summarySkipped", { count: skippedByStop })}` : ""}
+          {skipped("stopped") > 0 ? ` ${t("external.import.summarySkipped", { count: skipped("stopped") })}` : ""}
+          {skipped("login_account") > 0
+            ? ` ${t("external.import.summaryLogin", { count: skipped("login_account") })}`
+            : ""}
           {badCount > 0 ? ` ${t("external.import.summaryBad", { count: badCount })}` : ""}
         </p>
       ) : (
         <div className="grid gap-2">
           <p role="status" className="flex items-center gap-2 text-sm">
             <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
-            {t("external.import.running", { done: run.done, total: run.total })}
+            {run.waiting === null
+              ? t("external.import.running", { done: run.done, total: run.total })
+              : t("external.import.rateWaiting", { seconds: run.waiting })}
           </p>
           <div
             role="progressbar"
@@ -328,16 +423,17 @@ function RunView({
                 <span className="meta-text block break-all">
                   {item.address || t("external.import.lineNo", { line: item.line })}
                 </span>
-                {reasonText(item) ? (
+                {notes(item).map((note) => (
                   <span
+                    key={note}
                     className={cn(
                       "block text-xs",
                       item.status === "failed" ? "text-destructive" : "text-muted-foreground",
                     )}
                   >
-                    {reasonText(item)}
+                    {note}
                   </span>
-                ) : null}
+                ))}
               </span>
             </li>
           ))}

@@ -150,17 +150,18 @@ export interface ExternalAdapter {
     session: { verifier: string; state: string },
   ): Promise<Exclude<DevicePollResult, { status: "pending" | "expired" }>>;
   /**
-   * 查新信：从 state 接着往后查，只返回 since 之后收到的信。没查过就从 since 开始查第一遍。
-   * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）。
-   * 某个文件夹的增量位置对方不认了（resync）：只重置这个文件夹，从 resyncSince（给了才用，不给就是 since）重新查，
-   * 另一个文件夹照常接着查；重复收到的信靠邮件编号去重
+   * 查新信：从 state 接着往后查，只返回 since（接入或恢复收信的时间）之后收到的信——增量位置还有效时，
+   * 它一页一页接着给，期间收到的信一封不漏，不管隔了多久。
+   * 只有"从头查"的时候才限制往前翻多远（fresh）：start 是这个文件夹还没有增量位置时的起点，
+   * resync 是增量位置对方不认了（resync）、只重置这个文件夹时的起点，另一个文件夹照常接着查。不给就都是 since。
+   * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）。重复收到的信靠邮件编号去重
    */
   fetchNewMessages(
     accessToken: string,
     state: ExternalSyncState,
     since: Date,
     take?: () => boolean,
-    resyncSince?: Date,
+    fresh?: { start: Date; resync: Date },
   ): Promise<ExternalChanges>;
   /** 取原信：返回原始的 .eml 内容 */
   fetchRawMessage(accessToken: string, id: string): Promise<Response>;

@@ -78,7 +78,8 @@ export function CategoryPicker({
   const count = category.mailboxes;
   const [creating, setCreating] = useState(false);
   const list = mailboxes.data;
-  const unread = categoryUnread(list ?? [], category.id);
+  // "全部"那一行的未读数：外部邮箱的也算进去，和侧栏一样
+  const unread = categoryUnread([...(list ?? []), ...(externals ?? [])], category.id);
   // 先把这个分类的邮箱排好序，输入搜索词时只过滤、不再每次重新排序
   const sorted = useMemo(
     () =>

@@ -1037,6 +1037,7 @@ export const en: Messages = {
       hint: "New mail comes in through Microsoft push notifications, usually within seconds. Pushes can occasionally get lost, so every account is also checked on a staggered schedule to catch anything missed.",
       push: "Push",
       pushNone: "Shown once you connect the first account.",
+      pushIdle: "No account is receiving mail right now (all need re-authorization or are paused).",
       pushPending: "Setting up push with Microsoft…",
       pushOk: "Working",
       pushOkBody: "Outlook notifies this site as soon as mail arrives, usually within seconds.",
@@ -1225,7 +1226,17 @@ export const en: Messages = {
         failed: "Failed",
         skipped: "Skipped",
       },
-      updatedNote: "Already connected, token updated",
+      updatedNote:
+        "Already connected, token updated, category unchanged (the category chosen for this batch doesn't apply to accounts already connected)",
+      updatedPausedNote:
+        "Already connected, token updated, category unchanged; it is still paused: select “Resume receiving” to fetch mail",
+      addressDiffers:
+        "The token actually belongs to this mailbox; the line said {{written}}. Imported under this address",
+      rateWaiting: "Microsoft asked us to slow down. Retrying this line in {{seconds}} s…",
+      rateStopped:
+        "Microsoft kept asking us to slow down (or asked for a long wait), so the import stopped and the remaining lines weren't imported. Try again later.",
+      summaryLogin:
+        "{{count}} accounts were connected by signing in and the tokens can't be confirmed to be theirs, so they weren't imported.",
       lineNo: "Line {{line}}",
       reason: {
         invalid_token:
@@ -1234,7 +1245,10 @@ export const en: Messages = {
           "Microsoft wants this account to verify its identity first, so the token can't be used yet",
         no_mail_scope: "This token has no permission to read mail, so importing it wouldn't receive anything",
         address_conflict: "This address is already a mailbox here, so it can't be imported as an external mailbox",
-        rate_limited: "Microsoft asked us to slow down. Import this line again later",
+        rate_limited:
+          "Microsoft asked us to slow down, and the retry after waiting failed too. Import this line again later",
+        login_account:
+          "This account was connected by signing in, and this token can't be confirmed to be its own, so its authorization was left alone. Use “Re-authorize” to update it",
         unavailable: "Couldn't reach Microsoft. Import this line again later",
         rejected: "Microsoft didn't accept this token",
         unknown: "That didn't work. Try again",

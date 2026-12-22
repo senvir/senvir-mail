@@ -110,10 +110,25 @@ const PUSH_REASON_KEYS = {
 } as const;
 
 /** 推送状态：一个小圆点加一两句话。收不到推送时写明原因，并说新信最晚要等多久 */
-function PushStatus({ push, minutes }: { push: ExternalReceiving["push"] | undefined; minutes: number | undefined }) {
+function PushStatus({
+  push,
+  minutes,
+  hasAccounts,
+}: {
+  push: ExternalReceiving["push"] | undefined;
+  minutes: number | undefined;
+  /** 有没有接入过号（不管状态）：没有会检查的号时，要分清是一个号都没接，还是号都停了 */
+  hasAccounts: boolean;
+}) {
   const { t } = useTranslation();
   if (!push) return <p className="text-muted-foreground text-sm">…</p>;
-  if (push.state === "none") return <p className="text-muted-foreground text-sm">{t("external.receiving.pushNone")}</p>;
+  if (push.state === "none") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {t(hasAccounts ? "external.receiving.pushIdle" : "external.receiving.pushNone")}
+      </p>
+    );
+  }
   if (push.state === "pending") {
     return <p className="text-muted-foreground text-sm">{t("external.receiving.pushPending")}</p>;
   }
@@ -151,6 +166,7 @@ function ReceivingBlock({
 }) {
   const { t, i18n } = useTranslation();
   const receiving = useExternalReceiving();
+  const hasAccounts = (useExternalAccounts().data?.length ?? 0) > 0;
   const settings = useServerSettings();
   const update = useUpdateSettings();
   const lastRun = receiving.data?.lastRun;
@@ -159,7 +175,11 @@ function ReceivingBlock({
       <div className="grid gap-5">
         <div className="grid gap-1.5">
           <span className="font-medium text-sm">{t("external.receiving.push")}</span>
-          <PushStatus push={receiving.data?.push} minutes={settings.data?.external.interval} />
+          <PushStatus
+            push={receiving.data?.push}
+            minutes={settings.data?.external.interval}
+            hasAccounts={hasAccounts}
+          />
         </div>
         <NumberSetting
           label={t("external.receiving.interval")}

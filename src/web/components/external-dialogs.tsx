@@ -131,14 +131,24 @@ export function ConnectDialog({
   );
 }
 
-function StepNumber({ children }: { children: ReactNode }) {
+/**
+ * 弹窗里的一步：序号在左边，说明占满右边的宽度；这一步要点的按钮放在说明下面一行（不挤在说明旁边把文字压窄）。
+ * 同一行的几个按钮用同样的尺寸（size="sm" 的 outline）
+ */
+function Step({ n, children, actions }: { n: number; children: ReactNode; actions?: ReactNode }) {
   return (
-    <span
-      aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center rounded-full border font-medium text-[11px]"
-    >
-      {children}
-    </span>
+    <li className="flex gap-2">
+      <span
+        aria-hidden="true"
+        className="grid size-5 shrink-0 place-items-center rounded-full border font-medium text-[11px]"
+      >
+        {n}
+      </span>
+      <div className="grid min-w-0 flex-1 gap-2">
+        <span>{children}</span>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+    </li>
   );
 }
 
@@ -254,8 +264,9 @@ function ConnectForm({
     }
   };
 
-  const advancedButton = (
-    <Button type="button" size="sm" variant="outline" onClick={onOpenAdvanced}>
+  // 放在说明下面时用 sm；放在底部和取消、重试并排时用一样大的默认尺寸
+  const advancedButton = (size?: "sm") => (
+    <Button type="button" size={size} variant="outline" onClick={onOpenAdvanced}>
       {t("external.openAdvanced")}
     </Button>
   );
@@ -339,7 +350,7 @@ function ConnectForm({
         <ErrorText>{t(phase.error.key)}</ErrorText>
         <DialogFooter>
           {cancelButton}
-          {phase.error.advanced ? advancedButton : null}
+          {phase.error.advanced ? advancedButton() : null}
           <Button type="button" onClick={() => void begin("code")}>
             {t("external.retry")}
           </Button>
@@ -352,16 +363,20 @@ function ConnectForm({
     return (
       <div className="grid gap-4">
         {header}
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="meta-text rounded-md border border-dashed px-3 py-0.5 font-semibold text-muted-foreground text-xl line-through tracking-[0.15em]">
-            {phase.userCode}
-          </span>
-          <span>{t("external.expired")}</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void begin("code")}>
-            <RefreshCw />
-            {t("external.newCode")}
-          </Button>
-        </p>
+        <div className="grid gap-2 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="meta-text rounded-md border border-dashed px-3 py-0.5 font-semibold text-muted-foreground text-xl line-through tracking-[0.15em]">
+              {phase.userCode}
+            </span>
+            <span>{t("external.expired")}</span>
+          </p>
+          <div>
+            <Button type="button" size="sm" variant="outline" onClick={() => void begin("code")}>
+              <RefreshCw />
+              {t("external.newCode")}
+            </Button>
+          </div>
+        </div>
         <DialogFooter>{cancelButton}</DialogFooter>
       </div>
     );
@@ -407,27 +422,24 @@ function ConnectForm({
       >
         {header}
         <ol className="grid gap-2.5 text-sm">
-          <li className="flex flex-wrap items-center gap-2">
-            <StepNumber>1</StepNumber>
-            <span className="min-w-0 flex-1">{t("external.urlStep1")}</span>
-            <span className="flex gap-2">
-              <Button type="button" size="sm" variant="outline" asChild>
-                <a href={current.url} target="_blank" rel="noreferrer">
-                  <ExternalLink />
-                  {t("external.openAuth")}
-                </a>
-              </Button>
-              <CopyButton text={current.url} label={t("external.copyAuthUrl")} variant="outline" />
-            </span>
-          </li>
-          <li className="flex items-center gap-2">
-            <StepNumber>2</StepNumber>
-            <span className="min-w-0 flex-1">{t("external.urlStep2")}</span>
-          </li>
-          <li className="flex items-center gap-2">
-            <StepNumber>3</StepNumber>
-            <span className="min-w-0 flex-1">{t("external.urlStep3")}</span>
-          </li>
+          <Step
+            n={1}
+            actions={
+              <>
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <a href={current.url} target="_blank" rel="noreferrer">
+                    <ExternalLink />
+                    {t("external.openAuth")}
+                  </a>
+                </Button>
+                <CopyButton text={current.url} label={t("external.copyAuthUrl")} variant="outline" size="sm" />
+              </>
+            }
+          >
+            {t("external.urlStep1")}
+          </Step>
+          <Step n={2}>{t("external.urlStep2")}</Step>
+          <Step n={3}>{t("external.urlStep3")}</Step>
         </ol>
         <div className="grid gap-1.5">
           <label htmlFor={urlInput} className="font-medium text-sm">
@@ -445,7 +457,7 @@ function ConnectForm({
             className={textareaClass}
           />
           <ErrorText>{error ? t(error.key) : expired ? t("external.urlExpired") : null}</ErrorText>
-          {error?.advanced ? <div>{advancedButton}</div> : null}
+          {error?.advanced ? <div>{advancedButton("sm")}</div> : null}
         </div>
         {categoryField}
         <div className="rounded-md border bg-muted/50 p-3 text-[13px]">
@@ -485,28 +497,33 @@ function ConnectForm({
     <div className="grid gap-4">
       {header}
       <ol className="grid gap-2.5 text-sm">
-        <li className="flex flex-wrap items-center gap-2">
-          <StepNumber>1</StepNumber>
-          <span className="min-w-0 flex-1">{t("external.stepOpen", { url: linkText })}</span>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <a href={current.verificationUri} target="_blank" rel="noreferrer">
-              <ExternalLink />
-              {t("external.openUrl")}
-            </a>
-          </Button>
-        </li>
-        <li className="flex flex-wrap items-center gap-2">
-          <StepNumber>2</StepNumber>
-          <span className="min-w-0 flex-1">{t("external.stepCode")}</span>
-          <span className="meta-text rounded-md border border-dashed px-3 py-0.5 font-semibold text-xl tracking-[0.15em]">
-            {current.userCode}
-          </span>
-          <CopyButton text={current.userCode} label={t("external.copyCode")} variant="outline" />
-        </li>
-        <li className="flex flex-wrap items-center gap-2">
-          <StepNumber>3</StepNumber>
-          <span className="min-w-0 flex-1">{t("external.stepSignIn")}</span>
-        </li>
+        <Step
+          n={1}
+          actions={
+            <Button type="button" size="sm" variant="outline" asChild>
+              <a href={current.verificationUri} target="_blank" rel="noreferrer">
+                <ExternalLink />
+                {t("external.openUrl")}
+              </a>
+            </Button>
+          }
+        >
+          {t("external.stepOpen", { url: linkText })}
+        </Step>
+        <Step
+          n={2}
+          actions={
+            <>
+              <span className="meta-text rounded-md border border-dashed px-3 py-0.5 font-semibold text-xl tracking-[0.15em]">
+                {current.userCode}
+              </span>
+              <CopyButton text={current.userCode} label={t("external.copyCode")} variant="outline" size="sm" />
+            </>
+          }
+        >
+          {t("external.stepCode")}
+        </Step>
+        <Step n={3}>{t("external.stepSignIn")}</Step>
       </ol>
       <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
         <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
