@@ -5,10 +5,18 @@ import { getDb } from "../db";
 import { type ExternalProvider, type ExternalStatus, messages } from "../db/schema";
 import { hub } from "../realtime";
 import { bucketOf } from "../storage";
-import { findExternalAccountId, getExternalAccount, patchExternalAccount, saveExternalAccount } from "./accounts";
+import {
+  type ExternalAccountRow,
+  findExternalAccountId,
+  getExternalAccount,
+  patchExternalAccount,
+  saveExternalAccount,
+} from "./accounts";
 import { adapterFor } from "./adapters";
 import { syncPush } from "./push";
 import {
+  type ClientProblem,
+  type DevicePollResult,
   type ExternalAdapter,
   ExternalError,
   type ExternalSyncState,
@@ -24,6 +32,11 @@ import {
 
 const TOKEN_KEY = "external.tokenKey";
 const SESSION_PREFIX = "external.session.";
+/** 复制网址授权的会话（授权网址的 PKCE 校验串和 state）：10 分钟内有效 */
+const URL_SESSION_PREFIX = "external.url.";
+const URL_SESSION_MS = 10 * 60_000;
+/** 增量位置失效后"从现在起收"：往前多留一分钟，免得刚好在这一刻前后到的信漏掉 */
+const RESYNC_LOOKBACK_MS = 60_000;
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
 const EXPIRY_SKEW_MS = 60_000;
 /**
@@ -67,11 +80,23 @@ export interface DeviceStartPublic {
   message: string;
 }
 
+/** 向微软要码（或要授权网址）没成：编号有问题（界面指向「高级」）或者微软暂时连不上。作为数据返回，不抛出（跨 DO 的异常认不出类型） */
+export type StartError = { error: ClientProblem | "microsoft_unavailable" };
+
+export interface UrlStartPublic {
+  sessionId: string;
+  /** 用户要打开的授权网址 */
+  url: string;
+  /** 多少秒内要把跳回的网址粘回来 */
+  expiresIn: number;
+}
+
 export type DevicePollPublic =
   | { status: "pending"; interval: number }
   | { status: "expired" }
   | { status: "error"; code: string }
-  | { status: "done"; address: string; reauthorized: boolean };
+  /** accountId 是账号表里的编号：重新授权时界面靠它认出登录的是不是要修的那个号 */
+  | { status: "done"; address: string; reauthorized: boolean; accountId: number };
 
 export interface ExternalCheckResult {
   /** 这次收进了几封新信 */
@@ -91,6 +116,8 @@ export interface ExternalCheckResult {
 export interface CheckOptions {
   /** 这一轮的对外请求额度；不给就新开一份 */
   budget?: RequestBudget;
+  /** 先强制换一次令牌：手动"立即检查"用，授权被撤销了马上能看出来（不然要等访问令牌过期，约一小时） */
+  refresh?: boolean;
   /** 微软通知说要重新授权：强制换新令牌，并把这个号的订阅重新授权 */
   reauthorize?: boolean;
   /** 这一轮的 D1 查询额度（env 里的数据库已经按它记数了）；不给就不限 */
@@ -172,11 +199,20 @@ async function open<T>(store: ExternalStore, cipher: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(plain)) as T;
 }
 
-/** 顺手删掉已经过期的输码登录会话 */
+/** 顺手删掉已经过期的登录会话（输码和复制网址两种） */
 async function pruneSessions(store: ExternalStore, now = Date.now()): Promise<void> {
-  const sessions = await store.list<DeviceSession>({ prefix: SESSION_PREFIX });
-  const stale = [...sessions].filter(([, session]) => session.expiresAt <= now).map(([key]) => key);
+  const stale: string[] = [];
+  for (const prefix of [SESSION_PREFIX, URL_SESSION_PREFIX]) {
+    const sessions = await store.list<{ expiresAt: number }>({ prefix });
+    for (const [key, session] of sessions) if (session.expiresAt <= now) stale.push(key);
+  }
   if (stale.length > 0) await store.delete(stale);
+}
+
+/** 向微软要码（要授权网址）出的错：编号有问题单独说，其余都当微软暂时连不上；不是 ExternalError 的照常往外抛 */
+function startFailure(cause: unknown): StartError {
+  if (!(cause instanceof ExternalError)) throw cause;
+  return { error: cause.code === "client" ? (cause.message as ClientProblem) : "microsoft_unavailable" };
 }
 
 /** 输码登录第一步：向微软要一个码，存下设备码（只在服务端）和过期时间，只把页面要用的部分回出去 */
@@ -184,9 +220,14 @@ export async function deviceStart(
   store: ExternalStore,
   provider: ExternalProvider,
   clientId: string,
-): Promise<DeviceStartPublic> {
+): Promise<DeviceStartPublic | StartError> {
   await pruneSessions(store);
-  const login = await adapterFor(provider).startDeviceLogin(clientId);
+  let login: Awaited<ReturnType<ExternalAdapter["startDeviceLogin"]>>;
+  try {
+    login = await adapterFor(provider).startDeviceLogin(clientId);
+  } catch (cause) {
+    return startFailure(cause);
+  }
   const sessionId = crypto.randomUUID();
   const session: DeviceSession = {
     provider,
@@ -232,23 +273,144 @@ export async function devicePoll(
   }
   await store.delete(key);
   if (result.status !== "done") return result;
+  return completeLogin(store, env, session.provider, session.clientId, result, categoryId, queue);
+}
+
+/**
+ * 登录好了（输码或复制网址都一样）：加密存下令牌，建号；同一个号（按账号 ID 认，没有再按地址认）就是重新授权。
+ * 重新授权要重建推送订阅：用刚拿到的新令牌把旧订阅删掉、清掉订阅记录，下一次检查会建一条新的；
+ * 旧订阅删不掉（微软那边早就没了）也不挡路，它自己会到期，通知打过来核对不上就丢掉。
+ */
+async function completeLogin(
+  store: ExternalStore,
+  env: Env,
+  provider: ExternalProvider,
+  clientId: string,
+  login: Extract<DevicePollResult, { status: "done" }>,
+  categoryId: number,
+  queue?: ExternalQueue,
+): Promise<DevicePollPublic> {
   const db = getDb(env);
   const save = async (): Promise<DevicePollPublic> => {
-    const tokenCipher = await seal(store, result.tokens);
+    const tokenCipher = await seal(store, login.tokens);
     const saved = await saveExternalAccount(db, {
-      address: result.address,
-      accountId: result.accountId,
-      clientId: session.clientId,
+      address: login.address,
+      accountId: login.accountId,
+      clientId,
       tokenCipher,
       categoryId,
     });
     if ("error" in saved) return { status: "error", code: saved.error };
-    return { status: "done", address: saved.address, reauthorized: saved.reauthorized };
+    if (saved.reauthorized) {
+      const account = await getExternalAccount(db, saved.accountId);
+      if (account?.subscriptionId) {
+        await adapterFor(provider)
+          .deleteSubscription(login.tokens.accessToken, account.subscriptionId)
+          .catch(() => undefined);
+      }
+      await patchExternalAccount(db, saved.accountId, {
+        subscriptionId: null,
+        subscriptionSecret: null,
+        subscriptionExpiresAt: null,
+        pushReason: null,
+        pushTriedAt: null,
+      });
+    }
+    return { status: "done", address: saved.address, reauthorized: saved.reauthorized, accountId: saved.accountId };
   };
   if (!queue) return save();
   // 同一个号的保存和检查排同一个队：检查做到一半时重新授权，不会让旧检查最后把新令牌/状态盖掉
-  const existingId = await findExternalAccountId(db, { address: result.address, accountId: result.accountId });
-  return queue(existingId === null ? `new:${result.address.toLowerCase()}` : accountQueueKey(existingId), save);
+  const existingId = await findExternalAccountId(db, { address: login.address, accountId: login.accountId });
+  return queue(existingId === null ? `new:${login.address.toLowerCase()}` : accountQueueKey(existingId), save);
+}
+
+interface UrlSession {
+  provider: ExternalProvider;
+  clientId: string;
+  verifier: string;
+  state: string;
+  expiresAt: number;
+}
+
+/** 复制网址授权第一步：生成授权网址，校验串和 state 只存在服务端，页面只拿到网址 */
+export async function urlStart(
+  store: ExternalStore,
+  provider: ExternalProvider,
+  clientId: string,
+): Promise<UrlStartPublic | StartError> {
+  await pruneSessions(store);
+  let login: Awaited<ReturnType<ExternalAdapter["startUrlLogin"]>>;
+  try {
+    login = await adapterFor(provider).startUrlLogin(clientId);
+  } catch (cause) {
+    return startFailure(cause);
+  }
+  const sessionId = crypto.randomUUID();
+  const session: UrlSession = {
+    provider,
+    clientId,
+    verifier: login.verifier,
+    state: login.state,
+    expiresAt: Date.now() + URL_SESSION_MS,
+  };
+  await store.put(URL_SESSION_PREFIX + sessionId, session);
+  return { sessionId, url: login.url, expiresIn: URL_SESSION_MS / 1000 };
+}
+
+/**
+ * 复制网址授权第二步：用户把登录后跳到的整段网址粘回来，取出授权码换令牌，之后和输码登录一样建号。
+ * 网址不对（没有授权码、不是这次的）、授权码用过了，会话都留着，到期之前可以重新贴；只有成功才删
+ */
+export async function urlFinish(
+  store: ExternalStore,
+  env: Env,
+  sessionId: string,
+  pasted: string,
+  categoryId: number,
+  queue?: ExternalQueue,
+): Promise<DevicePollPublic> {
+  const key = URL_SESSION_PREFIX + sessionId;
+  const session = await store.get<UrlSession>(key);
+  if (!session) return { status: "expired" };
+  if (Date.now() > session.expiresAt) {
+    await store.delete(key);
+    return { status: "expired" };
+  }
+  const result = await adapterFor(session.provider).finishUrlLogin(session.clientId, pasted, session);
+  if (result.status !== "done") return result;
+  await store.delete(key);
+  return completeLogin(store, env, session.provider, session.clientId, result, categoryId, queue);
+}
+
+/**
+ * 删掉微软那边的订阅（暂停、删除时用）：尽力而为，令牌用不了、微软连不上都不挡路——
+ * 订阅自己会到期，通知打过来也核对不上（订阅记录已经清了），直接丢掉。额度用完就不去删。
+ */
+export async function releaseSubscription(
+  store: ExternalStore,
+  env: Env,
+  account: ExternalAccountRow,
+  budget: RequestBudget,
+): Promise<void> {
+  if (!account.subscriptionId) return;
+  try {
+    const adapter = adapterFor(account.provider);
+    const tokens = await accessTokenFor(
+      store,
+      env,
+      account.id,
+      account.clientId,
+      await open<ExternalTokens>(store, account.tokenCipher),
+      adapter,
+      false,
+      budget,
+    );
+    if (!budget.take()) return;
+    await adapter.deleteSubscription(tokens.accessToken, account.subscriptionId);
+  } catch {
+    // 不记错误对象：里面可能带着账号地址
+    console.error("external: could not delete subscription");
+  }
 }
 
 /** 令牌还能用就接着用；过期了（或 force）就用刷新令牌换一对新的，马上加密写回 D1 */
@@ -284,7 +446,7 @@ const PENDING_PREFIX = "external.pending.";
 /** 第一次失败之后再重试这么多次，还失败就放弃（一共试 MAX_RETRIES + 1 次） */
 const MAX_RETRIES = 5;
 
-const pendingKey = (accountId: number) => `${PENDING_PREFIX}${accountId}`;
+export const pendingKey = (accountId: number) => `${PENDING_PREFIX}${accountId}`;
 
 async function loadPending(store: ExternalStore, accountId: number): Promise<PendingMail[]> {
   return (await store.get<PendingMail[]>(pendingKey(accountId))) ?? [];
@@ -347,6 +509,10 @@ export async function checkAccount(
   const budget = options.budget ?? new RequestBudget(MAX_OUTBOUND);
   const account = await getExternalAccount(db, accountId);
   if (!account) return { added: 0, failed: 0, status: "error", reason: "not_found", more: false };
+  // 暂停的号不查（用户自己选的）；需要重新授权的号令牌已经不能用，查也是白查。两样都不碰微软、不改状态
+  if (account.status === "paused" || account.status === "reauth") {
+    return { added: 0, failed: 0, status: account.status, reason: account.statusReason, more: false };
+  }
   // 微软说过要等：没到时间，不管是闹钟、推送通知还是手动点的，都不去碰它
   const waitMs = (account.backoffUntil?.getTime() ?? 0) - Date.now();
   if (waitMs > 0) {
@@ -383,7 +549,9 @@ export async function checkAccount(
   let pendingList = await loadPending(store, accountId);
   let retriedAuth = false;
   let resynced = false;
-  let forceRefresh = options.reauthorize === true;
+  let forceRefresh = options.reauthorize === true || options.refresh === true;
+  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻；增量位置失效后是现在
+  let since = account.sinceAt ?? account.createdAt;
   const keepRaw = bucketOf(env) !== null;
 
   // 待重试的信里已经收过的（上一轮取到一半挂了之类）直接去掉：一条语句查完，不用一封封查
@@ -463,7 +631,7 @@ export async function checkAccount(
 
       // 查新信至少要两个请求（收件箱、垃圾箱各一个）；额度不够就留给下一轮，号的状态和增量位置都不动
       if (budget.left < 2) return await outOfBudget();
-      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt, budget.take);
+      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, since, budget.take);
       if (changes.incomplete) more = true;
       // 这一批新信里已经收过的（比如在 Outlook 里改了已读又出现在增量里）：一条语句查完，不去取原信
       const seenNew = await seenIds(
@@ -507,6 +675,8 @@ export async function checkAccount(
         statusReason: null,
         lastMailAt,
         backoffUntil: null,
+        // 增量位置失效、从现在起收：把新的起点记下，以后再失效也不会翻出更早的信
+        ...(resynced ? { sinceAt: since } : {}),
       });
       // 理顺推送订阅：出什么错都不影响这次检查
       await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(() => {
@@ -522,11 +692,16 @@ export async function checkAccount(
           continue;
         }
         if (cause.code === "resync" && !resynced) {
+          // 微软那边不再认这个增量位置（断开太久）：断开期间的信补不回来，从现在起收
           resynced = true;
           state = { inboxDelta: null, junkDelta: null };
+          since = new Date(Math.max(since.getTime(), Date.now() - RESYNC_LOOKBACK_MS));
           continue;
         }
-        if (cause.code === "invalid_grant") return fail("reauth", "invalid_grant");
+        if (cause.code === "invalid_grant") {
+          // 微软要求验证身份（interaction_required）单独写原因，其余都是撤销授权、改了密码、太久没用
+          return fail("reauth", cause.message === "interaction_required" ? "interaction_required" : "invalid_grant");
+        }
         if (cause.code === "network") return fail("error", "network");
         if (cause.code === "rate_limited") {
           // 微软说请求太多：不改号的状态、不算出错，按它说的时间推迟下一次

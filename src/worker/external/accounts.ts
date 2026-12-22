@@ -1,8 +1,10 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 
-import type { Db } from "../db";
-import { addresses, domains, type ExternalStatus, externalAccounts } from "../db/schema";
+import { EXTERNAL_CLIENT_ID_PATTERN } from "../../shared/rules";
+import { type Db, getSetting } from "../db";
+import { addresses, domains, type ExternalStatus, externalAccounts, messages } from "../db/schema";
 import { unreadActiveMail } from "../mail/kind";
+import { OUTLOOK_CLIENT_ID } from "./outlook/adapter";
 
 /**
  * 外部邮箱的账号表读写（公共部分，各适配器共用）。
@@ -11,6 +13,15 @@ import { unreadActiveMail } from "../mail/kind";
  * 占位域是保留域名，永远收不到真信，界面上不显示。
  */
 export const EXTERNAL_DOMAIN = "external.invalid";
+
+/** 设置里"用自己的微软应用编号"存在这个键下；没存（或存坏了）就用 Thunderbird 的 */
+export const EXTERNAL_CLIENT_ID_KEY = "external.clientId";
+
+/** 现在接入、重新授权用哪个应用编号。已经接入的号各自记着接入时用的编号，不受它影响 */
+export async function readClientId(db: Db): Promise<string> {
+  const value = await getSetting<unknown>(db, EXTERNAL_CLIENT_ID_KEY, "");
+  return typeof value === "string" && EXTERNAL_CLIENT_ID_PATTERN.test(value) ? value.toLowerCase() : OUTLOOK_CLIENT_ID;
+}
 
 /** 占位域名的编号；还没有就建一行（迁移里建过了，测试清库后需要重建） */
 export async function externalDomainId(db: Db): Promise<number> {
@@ -39,10 +50,16 @@ export interface SaveExternalAccountInput {
 }
 
 /**
- * 刚接入或重新授权：马上查一次、顺便建订阅。重新授权时，旧订阅（如果还在）用新令牌续一下；
- * 订阅到期时间记成现在，下一次检查就会走"续订阅"，续不上（微软那边已经没了）就重新建
+ * 重新授权时要改的：换上新令牌，状态恢复正常、马上查一次。
+ * 暂停是用户自己选的，重新授权只换令牌，不替他恢复收信。旧订阅由 core.ts 用新令牌删掉并重建
  */
-const DUE_NOW = () => ({ nextCheckAt: new Date(), subscriptionExpiresAt: new Date() });
+const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCipher">) => ({
+  clientId: input.clientId,
+  tokenCipher: input.tokenCipher,
+  statusReason: null,
+  status: sql<ExternalStatus>`CASE WHEN ${externalAccounts.status} = 'paused' THEN 'paused' ELSE 'ok' END`,
+  nextCheckAt: sql<Date | null>`CASE WHEN ${externalAccounts.status} = 'paused' THEN NULL ELSE ${Date.now()} END`,
+});
 
 export type SaveExternalAccountResult =
   | { addressId: number; accountId: number; address: string; reauthorized: boolean }
@@ -89,16 +106,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
       .where(eq(externalAccounts.accountId, identity))
       .get();
     if (existing) {
-      await db
-        .update(externalAccounts)
-        .set({
-          clientId: input.clientId,
-          tokenCipher: input.tokenCipher,
-          status: "ok",
-          statusReason: null,
-          ...DUE_NOW(),
-        })
-        .where(eq(externalAccounts.id, existing.id));
+      await db.update(externalAccounts).set(reauthSet(input)).where(eq(externalAccounts.id, existing.id));
       return { addressId: existing.addressId, accountId: existing.id, address: existing.address, reauthorized: true };
     }
   }
@@ -111,14 +119,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
     if (existing.kind !== "external") return { error: "address_conflict" };
     const account = await db
       .update(externalAccounts)
-      .set({
-        clientId: input.clientId,
-        tokenCipher: input.tokenCipher,
-        status: "ok",
-        statusReason: null,
-        ...DUE_NOW(),
-        ...(identity ? { accountId: identity } : {}),
-      })
+      .set({ ...reauthSet(input), ...(identity ? { accountId: identity } : {}) })
       .where(eq(externalAccounts.addressId, existing.id))
       .returning({ id: externalAccounts.id })
       .get();
@@ -167,13 +168,39 @@ export async function listExternalAccounts(db: Db) {
       status: externalAccounts.status,
       statusReason: externalAccounts.statusReason,
       lastMailAt: externalAccounts.lastMailAt,
+      clientId: externalAccounts.clientId,
       unread: unreadCount,
       messages: mailCount,
     })
     .from(externalAccounts)
     .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
     .orderBy(asc(addresses.address));
-  return rows.map((row) => ({ ...row, lastMailAt: row.lastMailAt?.getTime() ?? null }));
+  // 用的是不是自己注册的应用：界面据此换说法（授权页写"未验证"、删除时要去移除哪个应用）。应用编号本身不往外给
+  return rows.map(({ clientId, ...row }) => ({
+    ...row,
+    ownApp: clientId !== OUTLOOK_CLIENT_ID,
+    lastMailAt: row.lastMailAt?.getTime() ?? null,
+  }));
+}
+
+/** 需要重新授权的号有几个：侧栏设置图标上的红点、「外部邮箱」页签旁边的数字 */
+export async function countReauthAccounts(db: Db): Promise<number> {
+  const row = await db.select({ n: count() }).from(externalAccounts).where(eq(externalAccounts.status, "reauth")).get();
+  return row?.n ?? 0;
+}
+
+/** 一个号收进来的邮件有几封（回收站里的也算）：删除前告诉用户会一起删几封 */
+export async function externalMessageCount(db: Db, addressId: number): Promise<number> {
+  const row = await db.select({ n: count() }).from(messages).where(eq(messages.addressId, addressId)).get();
+  return row?.n ?? 0;
+}
+
+/**
+ * 删掉一个号：删 addresses 里那一行，账号表和邮件靠级联一起删（原信的清理走 raw_orphans）。
+ * 不走 retireAddresses：不往"已用过"名单里记，以后还能重新接这个号
+ */
+export async function deleteExternalAddress(db: Db, addressId: number): Promise<void> {
+  await db.delete(addresses).where(and(eq(addresses.id, addressId), eq(addresses.kind, "external")));
 }
 
 /** 检查、刷新令牌时要用的整行（只给服务端，不直接回给页面） */
@@ -191,7 +218,9 @@ export function getExternalAccount(db: Db, accountId: number) {
       inboxDelta: externalAccounts.inboxDelta,
       junkDelta: externalAccounts.junkDelta,
       status: externalAccounts.status,
+      statusReason: externalAccounts.statusReason,
       createdAt: externalAccounts.createdAt,
+      sinceAt: externalAccounts.sinceAt,
       lastMailAt: externalAccounts.lastMailAt,
       subscriptionId: externalAccounts.subscriptionId,
       subscriptionExpiresAt: externalAccounts.subscriptionExpiresAt,
@@ -222,10 +251,26 @@ export interface ExternalAccountPatch {
   pushReason?: string | null;
   pushTriedAt?: Date | null;
   backoffUntil?: Date | null;
+  sinceAt?: Date | null;
 }
 
 export async function patchExternalAccount(db: Db, accountId: number, patch: ExternalAccountPatch): Promise<void> {
   await db.update(externalAccounts).set(patch).where(eq(externalAccounts.id, accountId));
+}
+
+/** 改分类：改 addresses 里那一行，已经收进来的信按地址归类，自然跟着走 */
+export async function setExternalCategory(db: Db, accountId: number, categoryId: number): Promise<boolean> {
+  const row = await db
+    .select({ addressId: externalAccounts.addressId })
+    .from(externalAccounts)
+    .where(eq(externalAccounts.id, accountId))
+    .get();
+  if (!row) return false;
+  await db
+    .update(addresses)
+    .set({ categoryId })
+    .where(and(eq(addresses.id, row.addressId), eq(addresses.kind, "external")));
+  return true;
 }
 
 /** 行内改备注：改的是 addresses 里那一行的备注 */

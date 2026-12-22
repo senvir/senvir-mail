@@ -4,7 +4,7 @@ import { EXTERNAL_INTERVAL } from "../../shared/rules";
 import { type Db, getDb, getSetting } from "../db";
 import type { ExternalProvider } from "../db/schema";
 import { externalAccounts } from "../db/schema";
-import { patchExternalAccount } from "./accounts";
+import { deleteExternalAddress, externalMessageCount, getExternalAccount, patchExternalAccount } from "./accounts";
 import {
   accountQueueKey,
   CHECK_QUERIES,
@@ -17,7 +17,13 @@ import {
   type ExternalStore,
   MAX_OUTBOUND,
   MAX_QUERIES,
+  pendingKey,
+  releaseSubscription,
   SerialQueues,
+  type StartError,
+  type UrlStartPublic,
+  urlFinish,
+  urlStart,
 } from "./core";
 import { ORIGIN_KEY, originProblem } from "./push";
 import { countQueries, QueryCounter, RequestBudget } from "./types";
@@ -135,8 +141,21 @@ export class ExternalService {
     private setAlarm: (at: number) => Promise<void>,
   ) {}
 
-  deviceStart(provider: ExternalProvider, clientId: string): Promise<DeviceStartPublic> {
+  deviceStart(provider: ExternalProvider, clientId: string): Promise<DeviceStartPublic | StartError> {
     return deviceStart(this.store, provider, clientId);
+  }
+
+  urlStart(provider: ExternalProvider, clientId: string): Promise<UrlStartPublic | StartError> {
+    return urlStart(this.store, provider, clientId);
+  }
+
+  async urlFinish(sessionId: string, pasted: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
+    if (origin) await this.noteOrigin(origin);
+    const result = await urlFinish(this.store, this.env, sessionId, pasted, categoryId, (key, run) =>
+      this.queues.run(key, run),
+    );
+    if (result.status === "done") await this.rearm(EVENT_GAP_MS);
+    return result;
   }
 
   async devicePoll(sessionId: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
@@ -149,12 +168,78 @@ export class ExternalService {
     return result;
   }
 
-  /** 立即检查一个号 */
+  /** 立即检查一个号：先强制换一次令牌，授权被撤销了马上能看出来 */
   async check(accountId: number): Promise<ExternalCheckResult> {
     const quota = new Quota(this.env);
-    const result = await this.run(accountId, quota);
+    const result = await this.run(accountId, quota, { refresh: true });
     await this.rearm(RUN_GAP_MS, quota.env);
     return result;
+  }
+
+  /**
+   * 暂停收信：删掉微软那边的订阅、不再检查。和检查排同一个队，正在做的检查做完再暂停，不会被它的结果盖回"正常"。
+   * 返回 false 表示没有这个号
+   */
+  pause(accountId: number): Promise<boolean> {
+    return this.queues.run(accountQueueKey(accountId), async () => {
+      const quota = new Quota(this.env);
+      const db = getDb(quota.env);
+      const account = await getExternalAccount(db, accountId);
+      if (!account) return false;
+      if (account.status === "paused") return true;
+      await releaseSubscription(this.store, quota.env, account, quota.budget);
+      await patchExternalAccount(db, accountId, {
+        status: "paused",
+        statusReason: null,
+        nextCheckAt: null,
+        backoffUntil: null,
+        subscriptionId: null,
+        subscriptionSecret: null,
+        subscriptionExpiresAt: null,
+        pushReason: null,
+        pushTriedAt: null,
+      });
+      return true;
+    });
+  }
+
+  /**
+   * 恢复收信：从恢复那一刻起收，暂停期间的信不补（增量位置清掉，起点设成现在）；订阅在马上要做的那次检查里重建。
+   * 返回 false 表示没有这个号
+   */
+  resume(accountId: number): Promise<boolean> {
+    return this.queues.run(accountQueueKey(accountId), async () => {
+      const db = getDb(this.env);
+      const account = await getExternalAccount(db, accountId);
+      if (!account) return false;
+      if (account.status !== "paused") return true;
+      await patchExternalAccount(db, accountId, {
+        status: "ok",
+        statusReason: null,
+        inboxDelta: null,
+        junkDelta: null,
+        sinceAt: new Date(),
+        nextCheckAt: new Date(),
+      });
+      await this.rearm(EVENT_GAP_MS);
+      return true;
+    });
+  }
+
+  /** 删除一个号：先删微软那边的订阅，再删这个号和它收进来的信（不记进"已用过"名单，以后还能重新接）。返回删掉的邮件数，没有这个号是 null */
+  remove(accountId: number): Promise<{ deleted: number } | null> {
+    return this.queues.run(accountQueueKey(accountId), async () => {
+      const quota = new Quota(this.env);
+      const db = getDb(quota.env);
+      const account = await getExternalAccount(db, accountId);
+      if (!account) return null;
+      const deleted = await externalMessageCount(db, account.addressId);
+      await releaseSubscription(this.store, quota.env, account, quota.budget);
+      await deleteExternalAddress(db, account.addressId);
+      await this.store.delete(pendingKey(accountId));
+      this.waiting.delete(accountId);
+      return { deleted };
+    });
   }
 
   /**
@@ -327,7 +412,7 @@ export class ExternalService {
   private async run(
     accountId: number,
     quota: Quota,
-    options: { reauthorize?: boolean; started?: () => void } = {},
+    options: { reauthorize?: boolean; refresh?: boolean; started?: () => void } = {},
   ): Promise<ExternalCheckResult> {
     return this.queues.run(accountQueueKey(accountId), async () => {
       options.started?.();
@@ -337,6 +422,7 @@ export class ExternalService {
           budget: quota.budget,
           queries: quota.queries,
           reauthorize: options.reauthorize,
+          refresh: options.refresh,
         });
       } catch (cause) {
         // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
@@ -356,8 +442,10 @@ export class ExternalService {
 
   private async scheduleNext(accountId: number, quota: Quota, result: ExternalCheckResult): Promise<void> {
     const db = getDb(quota.env);
-    // 需要重新授权的号不再查，等重新授权后才恢复
-    if (result.status === "reauth") return patchExternalAccount(db, accountId, { nextCheckAt: null });
+    // 需要重新授权的号、暂停的号不再查，等重新授权、恢复之后才排上
+    if (result.status === "reauth" || result.status === "paused") {
+      return patchExternalAccount(db, accountId, { nextCheckAt: null });
+    }
     // 微软说要等：记下等到什么时候，这段时间里闹钟、通知、立即检查都不碰这个号
     if (result.retryAfterMs !== undefined) {
       const until = new Date(Date.now() + result.retryAfterMs);

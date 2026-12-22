@@ -3,15 +3,24 @@ import { z } from "zod";
 
 import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
 import { categoryExists } from "../categories";
-import { getExternalAccount, listExternalAccounts, setExternalMemo } from "../external/accounts";
+import {
+  externalMessageCount,
+  getExternalAccount,
+  listExternalAccounts,
+  readClientId,
+  setExternalCategory,
+  setExternalMemo,
+} from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
 import { pushSummary } from "../external/push";
-import { ExternalError } from "../external/types";
-import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
+import { type AppEnv, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
-/** 输码登录的会话编号：ExternalHub 生成的 UUID */
+/** 登录会话的编号（输码、复制网址都一样）：ExternalHub 生成的 UUID */
 const SESSION_ID = /^[0-9a-f-]{36}$/;
+/** 粘回来的网址最长这么长：微软跳回的网址只有一两千个字符 */
+const PASTED_MAX = 4096;
+const categoryBody = z.object({ categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID) });
 
 /**
  * 管理员这次是从哪个地址打开站点的：微软的推送通知要打到这里，所以订阅用它。
@@ -27,7 +36,7 @@ export function originOf(requestUrl: string, forwardedProto: string | undefined)
 const siteOrigin = (c: Context) => originOf(c.req.url, c.req.header("x-forwarded-proto"));
 
 /**
- * 设置页「外部邮箱」：已接入的号列表、输码登录、立即检查、改备注。
+ * 设置页「外部邮箱」：已接入的号列表、输码登录和复制网址授权、立即检查、改备注和分类、暂停、恢复、删除。
  * 这里不碰令牌、也不直接请求微软：都交给 ExternalHub（见 external/hub.ts）。
  */
 export const externalRoutes = new Hono<AppEnv>()
@@ -48,31 +57,48 @@ export const externalRoutes = new Hono<AppEnv>()
     return c.json({ push: await pushSummary(c.var.db, origin), lastRun });
   })
 
-  /** 输码登录第一步：向微软要个码，回给页面显示 */
+  /** 输码登录第一步：向微软要个码，回给页面显示。用的应用编号是设置里现在填的（没填就是 Thunderbird 的） */
   .post("/device", async (c) => {
-    try {
-      const started = await externalHub(c.env).deviceStart("outlook", OUTLOOK_CLIENT_ID);
-      return c.json(started);
-    } catch (cause) {
-      if (cause instanceof ExternalError) return c.json({ error: "microsoft_unavailable" as const }, 502);
-      throw cause;
-    }
+    const clientId = await readClientId(c.var.db);
+    const started = await externalHub(c.env).deviceStart("outlook", clientId);
+    // 编号有问题回 400（界面指向「高级」），微软暂时连不上回 502
+    if ("error" in started)
+      return c.json({ error: started.error }, started.error === "microsoft_unavailable" ? 502 : 400);
+    return c.json({ ...started, ownApp: clientId !== OUTLOOK_CLIENT_ID });
   })
 
   /** 输码登录第二步：页面隔几秒问一次；登录好了就在这一步建好账号（同一个号算重新授权） */
+  .post("/device/:id/poll", jsonBody(categoryBody), async (c) => {
+    const sessionId = c.req.param("id");
+    if (!SESSION_ID.test(sessionId)) return c.json({ error: "not_found" as const }, 404);
+    const { categoryId } = c.req.valid("json");
+    if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
+    return c.json(await externalHub(c.env).devicePoll(sessionId, categoryId, siteOrigin(c)));
+  })
+
+  /** 复制网址授权第一步（输码用不了时的后备）：生成授权网址，回给页面让用户打开 */
+  .post("/url", async (c) => {
+    const clientId = await readClientId(c.var.db);
+    const started = await externalHub(c.env).urlStart("outlook", clientId);
+    if ("error" in started)
+      return c.json({ error: started.error }, started.error === "microsoft_unavailable" ? 502 : 400);
+    return c.json({ ...started, ownApp: clientId !== OUTLOOK_CLIENT_ID });
+  })
+
+  /** 复制网址授权第二步：用户登录后把浏览器地址栏里的整段网址粘回来，在这里换令牌、建号 */
   .post(
-    "/device/:id/poll",
-    jsonBody(z.object({ categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID) })),
+    "/url/:id/finish",
+    jsonBody(categoryBody.extend({ url: z.string().trim().min(1).max(PASTED_MAX) })),
     async (c) => {
       const sessionId = c.req.param("id");
       if (!SESSION_ID.test(sessionId)) return c.json({ error: "not_found" as const }, 404);
-      const { categoryId } = c.req.valid("json");
+      const { categoryId, url } = c.req.valid("json");
       if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
-      return c.json(await externalHub(c.env).devicePoll(sessionId, categoryId, siteOrigin(c)));
+      return c.json(await externalHub(c.env).urlFinish(sessionId, url, categoryId, siteOrigin(c)));
     },
   )
 
-  /** 立即检查一个号：收它收件箱和垃圾箱里接入之后的新信 */
+  /** 立即检查一个号：先换一次令牌（授权被撤销了马上能看出来），再收它收件箱和垃圾箱里接入之后的新信 */
   .post("/:id/check", async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
@@ -80,11 +106,55 @@ export const externalRoutes = new Hono<AppEnv>()
     return c.json(await externalHub(c.env).check(id));
   })
 
-  /** 行内改备注 */
-  .patch("/:id", jsonBody(z.object({ memo: z.string().trim().max(MEMO_MAX) })), async (c) => {
+  /** 删除前告诉用户会一起删几封信（回收站里的也算） */
+  .get("/:id/stats", async (c) => {
     const id = idParam(c.req.param("id"));
-    if (id === null || !(await setExternalMemo(c.var.db, id, c.req.valid("json").memo))) {
-      return c.json({ error: "not_found" as const }, 404);
-    }
+    const account = id === null ? undefined : await getExternalAccount(c.var.db, id);
+    if (!account) return c.json({ error: "not_found" as const }, 404);
+    return c.json({ messages: await externalMessageCount(c.var.db, account.addressId) });
+  })
+
+  /** 行内改备注、改分类（已经收进来的信跟着一起移过去） */
+  .patch(
+    "/:id",
+    jsonBody(
+      z.object({
+        memo: z.string().trim().max(MEMO_MAX).optional(),
+        categoryId: z.number().int().positive().optional(),
+      }),
+    ),
+    async (c) => {
+      const id = idParam(c.req.param("id"));
+      const { memo, categoryId } = c.req.valid("json");
+      if (id === null || !(await getExternalAccount(c.var.db, id))) return c.json({ error: "not_found" as const }, 404);
+      if (categoryId !== undefined && !(await categoryExists(c.var.db, categoryId))) {
+        return c.json({ error: "category_not_found" as const }, 404);
+      }
+      if (memo !== undefined) await setExternalMemo(c.var.db, id, memo);
+      if (categoryId !== undefined) await setExternalCategory(c.var.db, id, categoryId);
+      return c.json({ ok: true });
+    },
+  )
+
+  /** 暂停收信：删掉微软那边的订阅，不再检查 */
+  .post("/:id/pause", async (c) => {
+    const id = idParam(c.req.param("id"));
+    if (id === null || !(await externalHub(c.env).pause(id))) return c.json({ error: "not_found" as const }, 404);
     return c.json({ ok: true });
+  })
+
+  /** 恢复收信：从恢复那一刻起收，暂停期间的信不补 */
+  .post("/:id/resume", async (c) => {
+    const id = idParam(c.req.param("id"));
+    if (id === null || !(await externalHub(c.env).resume(id))) return c.json({ error: "not_found" as const }, 404);
+    return c.json({ ok: true });
+  })
+
+  /** 删除：先删微软那边的订阅，再删这个号和它收进来的信。不记进"已用过"名单，以后还能重新接这个号 */
+  .delete("/:id", async (c) => {
+    const id = idParam(c.req.param("id"));
+    const removed = id === null ? null : await externalHub(c.env).remove(id);
+    if (!removed) return c.json({ error: "not_found" as const }, 404);
+    sweepAfterDelete(c, c.var.db);
+    return c.json({ deleted: removed.deleted });
   });

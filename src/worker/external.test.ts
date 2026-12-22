@@ -32,6 +32,15 @@ interface FakeMicrosoft {
   email: string;
   oid: string;
   devicecodeCalls: number;
+  /** 向 /devicecode 要码时带的参数（看用的是哪个应用编号） */
+  devicecodeParams: URLSearchParams[];
+  /** 自己决定 /devicecode 怎么答；不设就给码 */
+  onDeviceCode: (() => { status: number; body: unknown }) | null;
+  /** 输码轮询时自己决定怎么答（比如应用编号有问题）；不设就按 poll 来 */
+  pollAnswer: { status: number; body: unknown } | null;
+  /** 复制网址授权：用授权码换令牌的请求；自己决定怎么答，不设就给令牌 */
+  authCodeCalls: URLSearchParams[];
+  onAuthCode: ((params: URLSearchParams) => { status: number; body: unknown }) | null;
   tokenCalls: URLSearchParams[];
   refreshCalls: string[];
   graphCalls: { url: string; auth: string | null; prefer: string | null }[];
@@ -61,6 +70,11 @@ const freshMicrosoft = (): FakeMicrosoft => {
     email: "person@outlook.com",
     oid: "oid-1",
     devicecodeCalls: 0,
+    devicecodeParams: [],
+    onDeviceCode: null,
+    pollAnswer: null,
+    authCodeCalls: [],
+    onAuthCode: null,
     tokenCalls: [],
     refreshCalls: [],
     graphCalls: [],
@@ -85,6 +99,11 @@ const freshMicrosoft = (): FakeMicrosoft => {
       if (url.hostname === AUTHORITY) {
         if (url.pathname.endsWith("/devicecode")) {
           ms.devicecodeCalls += 1;
+          ms.devicecodeParams.push(new URLSearchParams(String(init?.body ?? "")));
+          if (ms.onDeviceCode) {
+            const answer = ms.onDeviceCode();
+            return Response.json(answer.body, { status: answer.status });
+          }
           return Response.json({
             device_code: `dev-${ms.devicecodeCalls}`,
             user_code: `CODE${ms.devicecodeCalls}`,
@@ -97,7 +116,21 @@ const freshMicrosoft = (): FakeMicrosoft => {
         if (url.pathname.endsWith("/token")) {
           const params = new URLSearchParams(String(init?.body ?? ""));
           ms.tokenCalls.push(params);
+          if (params.get("grant_type") === "authorization_code") {
+            ms.authCodeCalls.push(params);
+            if (ms.onAuthCode) {
+              const answer = ms.onAuthCode(params);
+              return Response.json(answer.body, { status: answer.status });
+            }
+            return Response.json({
+              access_token: "at-url",
+              refresh_token: "rt-url",
+              expires_in: 3600,
+              id_token: idToken(ms.email, ms.oid),
+            });
+          }
           if (params.get("grant_type") === "urn:ietf:params:oauth:grant-type:device_code") {
+            if (ms.pollAnswer) return Response.json(ms.pollAnswer.body, { status: ms.pollAnswer.status });
             if (ms.poll === "pending") return Response.json({ error: "authorization_pending" }, { status: 400 });
             if (ms.poll === "slow_down") return Response.json({ error: "slow_down" }, { status: 400 });
             if (ms.poll === "expired") return Response.json({ error: "expired_token" }, { status: 400 });
@@ -1027,7 +1060,12 @@ describe("立即检查", () => {
     ms.onDeltaStart = deltaStarted;
     ms.onDeltaGate = deltaGate;
     ms.onDelta = () => ({ status: 401, body: {} });
-    ms.onRefresh = () => ({ status: 400, body: { error: "invalid_grant" } });
+    // 立即检查先强制换一次令牌（第一次成功）；增量被拒后再换，这次才被微软说失效
+    let refreshes = 0;
+    ms.onRefresh = () =>
+      ++refreshes === 1
+        ? { status: 200, body: { access_token: "access-forced", refresh_token: "refresh-forced", expires_in: 3600 } }
+        : { status: 400, body: { error: "invalid_grant" } };
 
     const checkPromise = admin
       .send("POST", `/external/${account?.id}/check`)
@@ -1568,6 +1606,7 @@ describe("定时兜底检查", () => {
   it("间隔设置：默认 30，能存 10 到 1440，超出范围提示不合法", async () => {
     expect((await (await admin.get("/settings")).json<{ external: { interval: number } }>()).external).toEqual({
       interval: 30,
+      clientId: "",
     });
     for (const interval of [5, 9, 1441, 30.5]) {
       expect((await admin.send("PATCH", "/settings", { external: { interval } })).status).toBe(400);
@@ -2094,5 +2133,771 @@ describe("ExternalHub 外壳", () => {
       .run();
     await stub.notify([{ accountId: saved.accountId, kind: "created" }]);
     await vi.waitFor(async () => expect((await accountRow())?.status).toBe("reauth"));
+  });
+});
+
+// ───────────────────────────── 号出问题时能看到、能修 ─────────────────────────────
+
+const deltaLink = (folder: "inbox" | "junkemail", n: number) =>
+  `https://graph.microsoft.com/v1.0/me/mailFolders/${folder}/messages/delta?$deltatoken=${n}`;
+
+/** 两个文件夹都给一条空的、位置编号为 n 的增量 */
+const emptyDeltaAt = (n: number) => (url: string) =>
+  deltaResponse([], deltaLink(url.includes("/junkemail") ? "junkemail" : "inbox", n));
+
+const checkRoute = (id: number) => admin.send("POST", `/external/${id}/check`);
+const listRow = async () => (await accountsOf(admin))[0] as AccountRow;
+const countsOf = async () =>
+  (await (await admin.get("/mailboxes/counts")).json<{ externalReauth: number }>()).externalReauth;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const revoke = () => {
+  ms.onRefresh = () => ({ status: 400, body: { error: "invalid_grant" } });
+};
+
+describe("状态判断和提醒", () => {
+  it("立即检查先强制换一次令牌：授权被撤销马上变成需要重新授权，访问令牌还没过期也一样；侧栏的数字跟着变", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok" });
+    expect(ms.refreshCalls).toHaveLength(1);
+    expect(await countsOf()).toBe(0);
+
+    // 在微软那边撤销授权：访问令牌还没过期，但刷新令牌已经作废；没到下一次换令牌，微软还会放行 Graph
+    revoke();
+    const graphBefore = ms.graphCalls.length;
+    expect(await (await checkRoute(account.id)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "reauth",
+      reason: "invalid_grant",
+      more: false,
+    });
+    expect(ms.graphCalls).toHaveLength(graphBefore);
+    expect(await listRow()).toMatchObject({ status: "reauth", statusReason: "invalid_grant" });
+    expect(await countsOf()).toBe(1);
+  });
+
+  it("微软要求验证身份单独写原因；网络错误只是出错：自己重试，不提醒", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    ms.onRefresh = () => ({ status: 400, body: { error: "interaction_required" } });
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({
+      status: "reauth",
+      reason: "interaction_required",
+    });
+    expect(await countsOf()).toBe(1);
+
+    // 重新授权恢复；再遇到网络错误：状态是出错，排好下一次检查，红点和数字都不出
+    ms.onRefresh = null;
+    await connect(admin);
+    expect(await countsOf()).toBe(0);
+    ms.onRefresh = () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "error", reason: "network" });
+    expect(await listRow()).toMatchObject({ status: "error", statusReason: "network" });
+    expect(((await accountRow())?.next_check_at ?? 0) > Date.now()).toBe(true);
+    expect(await countsOf()).toBe(0);
+
+    // 网络好了：到点的检查自己把它恢复
+    ms.onRefresh = null;
+    expect((await service.runDue(Date.now() + 3_600_000)).accounts).toBe(1);
+    expect(await listRow()).toMatchObject({ status: "ok", statusReason: null });
+  });
+
+  it("只有需要重新授权的号才算进提醒：暂停的、出错的、正常的都不算", async () => {
+    await connect(admin, { email: "a@outlook.com", oid: "oid-a" });
+    await connect(admin, { email: "b@outlook.com", oid: "oid-b" });
+    await connect(admin, { email: "c@outlook.com", oid: "oid-c" });
+    const [a, b, c] = await accountsOf(admin);
+    ms.onDelta = (url) => emptyDelta(url);
+    await admin.send("POST", `/external/${a?.id}/pause`);
+    await env.DB.prepare("UPDATE external_accounts SET status = 'error', status_reason = 'network' WHERE id = ?")
+      .bind(b?.id)
+      .run();
+    expect(await countsOf()).toBe(0);
+    await env.DB.prepare("UPDATE external_accounts SET status = 'reauth' WHERE id = ?").bind(c?.id).run();
+    expect(await countsOf()).toBe(1);
+    // 没登录的人拿不到这个数
+    expect((await microsoft().call("/mailboxes/counts")).status).toBe(401);
+  });
+});
+
+describe("重新授权", () => {
+  it("同一个号按账号 ID 认：换上新令牌、状态恢复；增量位置还有效就接着补上断开期间的信", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = emptyDeltaAt(1);
+    await checkRoute(account.id);
+    revoke();
+    await checkRoute(account.id);
+    expect(await listRow()).toMatchObject({ status: "reauth" });
+
+    // 用别名登录同一个微软账号：认得出是它，地址、分类都不变
+    ms.onRefresh = null;
+    const { polled } = await connect(admin, { email: "alias@outlook.com" });
+    expect(polled).toMatchObject({
+      status: "done",
+      address: "person@outlook.com",
+      reauthorized: true,
+      accountId: account.id,
+    });
+    expect(await listRow()).toMatchObject({ status: "ok", statusReason: null, categoryId: account.categoryId });
+    expect(await accountsOf(admin)).toHaveLength(1);
+    expect(await countsOf()).toBe(0);
+
+    // 断开期间来了一封信：接着上次的位置补回来
+    const seen: string[] = [];
+    ms.onDelta = (url) => {
+      seen.push(url);
+      return url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 2))
+        : deltaResponse([deltaItem("gap-1", new Date())], deltaLink("inbox", 2));
+    };
+    ms.onRaw = () => new Response(rawMail({ subject: "断开期间", text: "验证码 123456", from: "Site <no@site.test>" }));
+    expect((await service.runDue()).added).toBe(1);
+    expect(seen).toContain(deltaLink("inbox", 1));
+    expect((await listRow()).messages).toBe(1);
+  });
+
+  it("增量位置已经失效（410）：从现在起收，断开期间更早的信不补，也不翻出接入之前的信", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = emptyDeltaAt(1);
+    await checkRoute(account.id);
+    // 接入已经是几天前的事
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
+      .bind(Date.now() - 3 * 86_400_000)
+      .run();
+    revoke();
+    await checkRoute(account.id);
+    ms.onRefresh = null;
+    await connect(admin);
+
+    const urls: string[] = [];
+    ms.onDelta = (url) => {
+      urls.push(url);
+      if (url === deltaLink("inbox", 1)) return { status: 410, body: {} };
+      const old = deltaItem("old", new Date(Date.now() - 10 * 60_000));
+      const fresh = deltaItem("fresh", new Date());
+      return url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 2))
+        : deltaResponse([old, fresh], deltaLink("inbox", 2));
+    };
+    ms.onRaw = () => new Response(rawMail({ subject: "新信", text: "验证码 654321", from: "Site <no@site.test>" }));
+    expect((await service.runDue()).added).toBe(1);
+    expect(ms.rawCalls).toEqual(["fresh"]);
+    // 重新查的起点是"一分钟前"，不是三天前的接入时间
+    const initial = urls.find((url) => url.includes("$filter="));
+    const since = Date.parse(decodeURIComponent(initial ?? "").match(/receivedDateTime ge (\S+)/)?.[1] ?? "");
+    expect(Math.abs(since - (Date.now() - 60_000))).toBeLessThan(15_000);
+    const stored = await env.DB.prepare("SELECT since_at FROM external_accounts").first<{ since_at: number | null }>();
+    expect(Math.abs((stored?.since_at ?? 0) - since)).toBeLessThan(2000);
+  });
+
+  it("登录的是别的号：当作新加一个号（放进同一个分类），原来的号还是需要重新授权", async () => {
+    const custom = await admin.send("POST", "/categories", { name: "验证码" });
+    const categoryId = (await custom.json<{ category: { id: number } }>()).category.id;
+    await connect(admin, { categoryId });
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    revoke();
+    await checkRoute(account.id);
+
+    ms.onRefresh = null;
+    const { polled } = await connect(admin, { email: "other@outlook.com", oid: "oid-2", categoryId });
+    expect(polled).toMatchObject({ status: "done", address: "other@outlook.com", reauthorized: false });
+    expect(polled.accountId).not.toBe(account.id);
+    const rows = await accountsOf(admin);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.id === account.id)).toMatchObject({ status: "reauth" });
+    expect(rows.find((row) => row.address === "other@outlook.com")).toMatchObject({ status: "ok", categoryId });
+    expect(await countsOf()).toBe(1);
+  });
+
+  it("重新授权后重建推送订阅：用新令牌删掉旧的，下一次检查建一条新的", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    revoke();
+    await checkRoute(account.id);
+    expect(await listRow()).toMatchObject({ status: "reauth" });
+    expect((await accountRow())?.subscription_id).toBe("sub-1");
+
+    ms.onRefresh = null;
+    ms.subCalls.length = 0;
+    await connect(admin);
+    expect(ms.subCalls).toHaveLength(1);
+    expect(ms.subCalls[0]).toMatchObject({ method: "DELETE", path: "/v1.0/subscriptions/sub-1", auth: "Bearer at-1" });
+    expect((await accountRow())?.subscription_id).toBeNull();
+
+    ms.onDelta = (url) => emptyDelta(url);
+    await service.runDue();
+    expect(ms.subCalls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect((await accountRow())?.subscription_id).not.toBeNull();
+  });
+
+  it("暂停的号重新授权：只换令牌，不替用户恢复收信", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    expect((await admin.send("POST", `/external/${account.id}/pause`)).status).toBe(200);
+    const { polled } = await connect(admin);
+    expect(polled).toMatchObject({ status: "done", reauthorized: true });
+    expect(await listRow()).toMatchObject({ status: "paused", statusReason: null });
+    expect((await accountRow())?.next_check_at).toBeNull();
+  });
+});
+
+describe("暂停和恢复", () => {
+  it("暂停：删掉订阅，不再检查；闹钟、推送通知、立即检查都不碰微软，也不会被它们盖回正常", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    const before = ms.total;
+    expect((await admin.send("POST", `/external/${account.id}/pause`)).status).toBe(200);
+    expect(ms.subCalls.at(-1)).toMatchObject({ method: "DELETE", path: "/v1.0/subscriptions/sub-1" });
+    expect(ms.total - before).toBeLessThanOrEqual(3);
+    expect(await accountRow()).toMatchObject({
+      status: "paused",
+      next_check_at: null,
+      subscription_id: null,
+      subscription_secret: null,
+      subscription_expires_at: null,
+    });
+    expect(await listRow()).toMatchObject({ status: "paused", statusReason: null });
+
+    const calls = ms.total;
+    expect((await service.runDue(Date.now() + 86_400_000)).accounts).toBe(0);
+    await service.notify([{ accountId: account.id, kind: "created" }]);
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "paused", added: 0 });
+    expect(ms.total).toBe(calls);
+    expect(await accountRow()).toMatchObject({ status: "paused", next_check_at: null });
+    expect(await countsOf()).toBe(0);
+  });
+
+  it("恢复：从恢复那一刻起收，暂停期间的信不补；增量位置清掉，订阅重新建好", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    await admin.send("POST", `/external/${account.id}/pause`);
+    const during = new Date(Date.now() - 1000);
+    await sleep(30);
+    const resumedAt = Date.now();
+    expect((await admin.send("POST", `/external/${account.id}/resume`)).status).toBe(200);
+    const stored = await env.DB.prepare("SELECT since_at, inbox_delta, junk_delta FROM external_accounts").first<{
+      since_at: number;
+      inbox_delta: string | null;
+      junk_delta: string | null;
+    }>();
+    expect(stored?.since_at).toBeGreaterThanOrEqual(resumedAt);
+    expect(stored?.inbox_delta).toBeNull();
+    expect(stored?.junk_delta).toBeNull();
+    expect(await listRow()).toMatchObject({ status: "ok" });
+
+    const urls: string[] = [];
+    ms.subCalls.length = 0;
+    ms.onDelta = (url) => {
+      urls.push(url);
+      return url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 3))
+        : deltaResponse(
+            [deltaItem("paused-mail", during), deltaItem("after-resume", new Date(Date.now() + 1000))],
+            deltaLink("inbox", 3),
+          );
+    };
+    ms.onRaw = () => new Response(rawMail({ subject: "恢复后", text: "验证码 111222", from: "Site <no@site.test>" }));
+    expect((await service.runDue(Date.now() + 1000)).added).toBe(1);
+    expect(ms.rawCalls).toEqual(["after-resume"]);
+    // 第一次查带着"恢复之后"的筛选
+    const since = Date.parse(
+      decodeURIComponent(urls.find((url) => url.includes("$filter=")) ?? "").match(/receivedDateTime ge (\S+)/)?.[1] ??
+        "",
+    );
+    expect(since).toBeGreaterThanOrEqual(resumedAt);
+    expect(ms.subCalls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect((await accountRow())?.subscription_id).not.toBeNull();
+  });
+
+  it("暂停排在这个号正在做的检查后面：检查的结果不会把暂停盖回正常", async () => {
+    await connect(admin);
+    const account = await listRow();
+    let release = () => {};
+    ms.onDeltaGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const delta = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    ms.onDeltaStart = reached;
+    ms.onDelta = (url) => emptyDelta(url);
+
+    const checking = checkRoute(account.id).then((res) => res.json());
+    await delta;
+    let paused = false;
+    const pausing = admin.send("POST", `/external/${account.id}/pause`).then((res) => {
+      paused = true;
+      return res;
+    });
+    await sleep(80);
+    expect(paused).toBe(false);
+    ms.onDeltaGate = null;
+    ms.onDeltaStart = null;
+    release();
+    expect(await checking).toMatchObject({ status: "ok" });
+    expect((await pausing).status).toBe(200);
+    expect(await listRow()).toMatchObject({ status: "paused" });
+  });
+});
+
+describe("改分类和删除", () => {
+  /** 接上号、收进 count 封信 */
+  async function connectWithMail(count: number) {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 1))
+        : deltaResponse(
+            Array.from({ length: count }, (_, n) => deltaItem(`m-${n + 1}`, new Date(Date.now() + n))),
+            deltaLink("inbox", 1),
+          );
+    ms.onRaw = (id) => new Response(rawMail({ subject: `信 ${id}`, text: "验证码 112233", from: "S <no@site.test>" }));
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ added: count });
+    return account;
+  }
+
+  it("改分类：已经收的信跟着到新分类；分类不存在、号不存在会拒绝", async () => {
+    const account = await connectWithMail(2);
+    const custom = await admin.send("POST", "/categories", { name: "验证码" });
+    const categoryId = (await custom.json<{ category: { id: number } }>()).category.id;
+    const inbox = () => admin.get(`/messages?scope=category:${INBOX_CATEGORY_ID}`);
+    expect((await (await inbox()).json<{ items: unknown[] }>()).items).toHaveLength(2);
+
+    expect((await admin.send("PATCH", `/external/${account.id}`, { categoryId })).status).toBe(200);
+    expect((await listRow()).categoryId).toBe(categoryId);
+    expect((await (await inbox()).json<{ items: unknown[] }>()).items).toHaveLength(0);
+    expect(
+      (await (await admin.get(`/messages?scope=category:${categoryId}`)).json<{ items: unknown[] }>()).items,
+    ).toHaveLength(2);
+
+    expect((await admin.send("PATCH", `/external/${account.id}`, { categoryId: 9999 })).status).toBe(404);
+    expect((await admin.send("PATCH", "/external/9999", { categoryId })).status).toBe(404);
+    // 备注和分类一起改也行
+    expect(
+      (await admin.send("PATCH", `/external/${account.id}`, { memo: "小号", categoryId: INBOX_CATEGORY_ID })).status,
+    ).toBe(200);
+    expect(await listRow()).toMatchObject({ memo: "小号", categoryId: INBOX_CATEGORY_ID });
+  });
+
+  it("删除：先删微软那边的订阅，信一起删（回收站里的也算），不记进已用过名单；删完还能重新接这个号", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 1))
+        : deltaResponse([deltaItem("m-1", new Date()), deltaItem("m-2", new Date())], deltaLink("inbox", 1));
+    ms.onRaw = (id) => new Response(rawMail({ subject: `信 ${id}`, text: "验证码 445566", from: "S <no@site.test>" }));
+    await checkRoute(account.id);
+    await env.DB.prepare("UPDATE messages SET deleted_at = ? WHERE external_id = 'm-1'").bind(Date.now()).run();
+
+    // 弹窗要写明会删几封：回收站里的也算
+    expect(await (await admin.get(`/external/${account.id}/stats`)).json()).toEqual({ messages: 2 });
+    const before = ms.total;
+    const res = await admin.send("DELETE", `/external/${account.id}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: 2 });
+    expect(ms.subCalls.at(-1)).toMatchObject({ method: "DELETE", path: "/v1.0/subscriptions/sub-1" });
+    expect(ms.total - before).toBeLessThanOrEqual(3);
+
+    const count = async (table: string) =>
+      (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())?.n;
+    expect(await count("external_accounts")).toBe(0);
+    expect(await count("messages")).toBe(0);
+    expect(await count("addresses WHERE kind = 'external'")).toBe(0);
+    // 不走"退役"：以后还能重新接
+    expect(await count("used_addresses")).toBe(0);
+    expect(await accountsOf(admin)).toHaveLength(0);
+    const again = await connect(admin);
+    expect(again.polled).toMatchObject({ status: "done", reauthorized: false });
+    expect(await accountsOf(admin)).toHaveLength(1);
+  });
+
+  it("需要重新授权的号也能删（令牌已经用不了，删不掉微软那边的订阅也不挡路）", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    revoke();
+    await checkRoute(account.id);
+    expect((await listRow()).status).toBe("reauth");
+    ms.onSubscription = () => ({ status: 401, body: {} });
+    expect(await (await admin.send("DELETE", `/external/${account.id}`)).json()).toEqual({ deleted: 0 });
+    expect(await accountsOf(admin)).toHaveLength(0);
+    expect(await countsOf()).toBe(0);
+  });
+
+  it("号不存在时，统计、暂停、恢复、删除都回 404", async () => {
+    expect((await admin.get("/external/9999/stats")).status).toBe(404);
+    for (const path of ["/external/9999/pause", "/external/9999/resume"]) {
+      expect((await admin.send("POST", path)).status).toBe(404);
+    }
+    expect((await admin.send("DELETE", "/external/9999")).status).toBe(404);
+    expect((await microsoft().call("/external/1/stats")).status).toBe(401);
+  });
+});
+
+describe("复制网址授权", () => {
+  const base64urlBytes = (bytes: Uint8Array) =>
+    btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+
+  interface UrlStart {
+    sessionId: string;
+    url: string;
+    expiresIn: number;
+    ownApp: boolean;
+  }
+
+  const startUrl = async () => {
+    const res = await admin.send("POST", "/external/url");
+    expect(res.status).toBe(200);
+    const started = await res.json<UrlStart>();
+    return { started, state: new URL(started.url).searchParams.get("state") ?? "" };
+  };
+  const finish = async (sessionId: string, url: string, categoryId = INBOX_CATEGORY_ID) =>
+    (await admin.send("POST", `/external/url/${sessionId}/finish`, { url, categoryId })).json<
+      Record<string, unknown>
+    >();
+
+  it("授权网址带 PKCE（S256）、跳回 https://localhost、10 分钟有效；校验串只在服务端", async () => {
+    const { started } = await startUrl();
+    const url = new URL(started.url);
+    expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client_id: "9e5f94bc-e8a4-4e73-b8be-63364c29d753",
+      response_type: "code",
+      redirect_uri: "https://localhost",
+      response_mode: "query",
+      code_challenge_method: "S256",
+      prompt: "select_account",
+    });
+    expect(url.searchParams.get("scope")).toContain("openid");
+    expect(url.searchParams.get("scope")).toContain("offline_access");
+    expect(started).toMatchObject({ expiresIn: 600, ownApp: false });
+    // 页面只拿到网址：校验串不在返回里
+    expect(JSON.stringify(started)).not.toContain("verifier");
+  });
+
+  it("把跳回的整段网址粘回来：取出授权码换令牌，校验串和授权网址里的挑战对得上，之后和输码登录一样建号", async () => {
+    const custom = await admin.send("POST", "/categories", { name: "验证码" });
+    const categoryId = (await custom.json<{ category: { id: number } }>()).category.id;
+    const { started, state } = await startUrl();
+    ms.email = "url.user@outlook.com";
+    ms.oid = "oid-url";
+    const done = await finish(started.sessionId, `https://localhost/?code=the-code&state=${state}`, categoryId);
+    expect(done).toMatchObject({ status: "done", address: "url.user@outlook.com", reauthorized: false });
+
+    const exchange = ms.authCodeCalls[0];
+    expect(exchange?.get("code")).toBe("the-code");
+    expect(exchange?.get("redirect_uri")).toBe("https://localhost");
+    expect(exchange?.get("client_id")).toBe("9e5f94bc-e8a4-4e73-b8be-63364c29d753");
+    const verifier = exchange?.get("code_verifier") ?? "";
+    expect(verifier.length).toBeGreaterThanOrEqual(43);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    expect(new URL(started.url).searchParams.get("code_challenge")).toBe(base64urlBytes(digest));
+
+    expect(await accountsOf(admin)).toEqual([
+      expect.objectContaining({ address: "url.user@outlook.com", categoryId, status: "ok" }),
+    ]);
+    // 会话用完就删：同一个网址不能再用一遍
+    expect(await finish(started.sessionId, `https://localhost/?code=again&state=${state}`)).toEqual({
+      status: "expired",
+    });
+  });
+
+  it("网址里没有授权码、不是这次授权的、授权码用过了：都给明确的原因，会话留着可以重新贴", async () => {
+    const { started, state } = await startUrl();
+    expect(await finish(started.sessionId, "https://localhost/")).toEqual({ status: "error", code: "no_code" });
+    expect(await finish(started.sessionId, "随便贴点什么")).toEqual({ status: "error", code: "no_code" });
+    expect(await finish(started.sessionId, "https://localhost/?code=x&state=other")).toEqual({
+      status: "error",
+      code: "state_mismatch",
+    });
+    expect(await finish(started.sessionId, `https://localhost/?error=access_denied&state=${state}`)).toEqual({
+      status: "error",
+      code: "access_denied",
+    });
+    expect(ms.authCodeCalls).toHaveLength(0);
+
+    // 微软说这个授权码用过了或者过期了
+    ms.onAuthCode = () => ({
+      status: 400,
+      body: { error: "invalid_grant", error_description: "AADSTS70000: expired" },
+    });
+    expect(await finish(started.sessionId, `https://localhost/?code=used&state=${state}`)).toEqual({
+      status: "error",
+      code: "code_expired",
+    });
+    // 会话还在：重新授权一次拿到新码，贴上去就成了
+    ms.onAuthCode = null;
+    expect(await finish(started.sessionId, `https://localhost/?code=fresh&state=${state}`)).toMatchObject({
+      status: "done",
+    });
+  });
+
+  it("超过 10 分钟就过期；同一个号再用复制网址登录算重新授权", async () => {
+    const { started, state } = await startUrl();
+    const [key, session] = [...(await store.list<{ expiresAt: number }>({ prefix: "external.url." }))][0] ?? [];
+    await store.put(key as string, { ...session, expiresAt: Date.now() - 1 });
+    expect(await finish(started.sessionId, `https://localhost/?code=late&state=${state}`)).toEqual({
+      status: "expired",
+    });
+    expect(ms.authCodeCalls).toHaveLength(0);
+
+    await connect(admin);
+    const account = await listRow();
+    revoke();
+    ms.onDelta = (url) => emptyDelta(url);
+    await checkRoute(account.id);
+    ms.onRefresh = null;
+    const second = await startUrl();
+    expect(await finish(second.started.sessionId, `https://localhost/?code=c2&state=${second.state}`)).toMatchObject({
+      status: "done",
+      reauthorized: true,
+      accountId: account.id,
+    });
+    expect(await listRow()).toMatchObject({ status: "ok" });
+  });
+
+  it("粘贴的内容怎么解析：整段网址、只有 ?code=…、跟在 # 后面、微软给的错误", async () => {
+    const { parsePastedRedirect } = await import("./external/outlook/adapter");
+    expect(parsePastedRedirect(" https://localhost/?code=a&state=b \n")).toMatchObject({ code: "a", state: "b" });
+    expect(parsePastedRedirect("?code=a&state=b")).toMatchObject({ code: "a", state: "b" });
+    expect(parsePastedRedirect("code=a&state=b")).toMatchObject({ code: "a", state: "b" });
+    expect(parsePastedRedirect("https://localhost/#code=a&state=b")).toMatchObject({ code: "a", state: "b" });
+    expect(parsePastedRedirect("https://localhost/?error=access_denied&error_description=no")).toMatchObject({
+      code: null,
+      error: "access_denied",
+      description: "no",
+    });
+    expect(parsePastedRedirect("https://localhost/")).toMatchObject({ code: null, error: null });
+    expect(parsePastedRedirect("")).toMatchObject({ code: null });
+  });
+
+  it("接口校验：会话编号不对、网址太长、分类不存在", async () => {
+    expect((await admin.send("POST", "/external/url/not-a-session/finish", { url: "x" })).status).toBe(404);
+    const { started } = await startUrl();
+    expect(
+      (await admin.send("POST", `/external/url/${started.sessionId}/finish`, { url: "x".repeat(5000) })).status,
+    ).toBe(400);
+    expect(
+      (await admin.send("POST", `/external/url/${started.sessionId}/finish`, { url: "x", categoryId: 9999 })).status,
+    ).toBe(404);
+    expect((await microsoft().call("/external/url", { method: "POST" })).status).toBe(403);
+  });
+});
+
+describe("自己的微软应用编号", () => {
+  const OWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const setting = async () =>
+    (await (await admin.get("/settings")).json<{ external: { clientId: string } }>()).external.clientId;
+
+  it("保存时校验格式（不对回 400），大写会存成小写，空字符串是改回用默认的", async () => {
+    expect(await setting()).toBe("");
+    for (const clientId of ["随便几个字", "1234", `${OWN}-extra`, "g".repeat(36)]) {
+      expect((await admin.send("PATCH", "/settings", { external: { clientId } })).status).toBe(400);
+    }
+    expect(await setting()).toBe("");
+    const saved = await admin.send("PATCH", "/settings", { external: { clientId: ` ${OWN.toUpperCase()} ` } });
+    expect(saved.status).toBe(200);
+    expect(await setting()).toBe(OWN);
+    // 间隔和编号各改各的
+    await admin.send("PATCH", "/settings", { external: { interval: 45 } });
+    expect(await setting()).toBe(OWN);
+    await admin.send("PATCH", "/settings", { external: { clientId: "" } });
+    expect(await setting()).toBe("");
+    // 库里存坏了的值当作没填
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('external.clientId', ?, ?)")
+      .bind(JSON.stringify("garbage"), Date.now())
+      .run();
+    expect(await setting()).toBe("");
+  });
+
+  it("之后的接入和重新授权用自己的编号，每个号记住自己接入时用的；授权页说明跟着换", async () => {
+    // 先用默认的接一个号
+    await connect(admin, { email: "default@outlook.com", oid: "oid-d" });
+    expect(ms.devicecodeParams[0]?.get("client_id")).toBe("9e5f94bc-e8a4-4e73-b8be-63364c29d753");
+
+    await admin.send("PATCH", "/settings", { external: { clientId: OWN } });
+    const started = await (await admin.send("POST", "/external/device")).json<{ ownApp: boolean }>();
+    expect(started.ownApp).toBe(true);
+    expect(ms.devicecodeParams.at(-1)?.get("client_id")).toBe(OWN);
+    await connect(admin, { email: "mine@outlook.com", oid: "oid-m" });
+    expect(ms.devicecodeParams.at(-1)?.get("client_id")).toBe(OWN);
+    expect(
+      (await accountsOf(admin)).map((row) => ({
+        address: row.address,
+        ownApp: (row as AccountRow & { ownApp: boolean }).ownApp,
+      })),
+    ).toEqual([
+      { address: "default@outlook.com", ownApp: false },
+      { address: "mine@outlook.com", ownApp: true },
+    ]);
+
+    // 把设置改回默认：已经接入的号照旧用各自的编号刷新令牌
+    await admin.send("PATCH", "/settings", { external: { clientId: "" } });
+    ms.onDelta = (url) => emptyDelta(url);
+    ms.refreshCalls.length = 0;
+    ms.tokenCalls.length = 0;
+    for (const row of await accountsOf(admin)) await checkRoute(row.id);
+    const refreshClients = ms.tokenCalls
+      .filter((params) => params.get("grant_type") === "refresh_token")
+      .map((params) => params.get("client_id"));
+    expect(refreshClients).toEqual(["9e5f94bc-e8a4-4e73-b8be-63364c29d753", OWN]);
+
+    // 复制网址授权同样用设置里现在的编号
+    await admin.send("PATCH", "/settings", { external: { clientId: OWN } });
+    const url = await (await admin.send("POST", "/external/url")).json<{ url: string; ownApp: boolean }>();
+    expect(new URL(url.url).searchParams.get("client_id")).toBe(OWN);
+    expect(url.ownApp).toBe(true);
+  });
+
+  it("微软说编号有问题时翻成白话的几种：编号不存在、没开公共客户端流、账号类型不支持、被停用", async () => {
+    const description = (code: string) => `${code}: something about app 0a1b…`;
+    const cases: [{ error: string; error_description: string }, string][] = [
+      [{ error: "unauthorized_client", error_description: description("AADSTS700016") }, "app_not_found"],
+      [{ error: "invalid_client", error_description: description("AADSTS7000218") }, "public_client_off"],
+      [{ error: "invalid_request", error_description: description("AADSTS70002") }, "public_client_off"],
+      [
+        {
+          error: "unauthorized_client",
+          error_description: "The client does not exist or is not enabled for consumers.",
+        },
+        "app_unsupported",
+      ],
+      [{ error: "invalid_request", error_description: description("AADSTS50194") }, "app_unsupported"],
+      [{ error: "invalid_client", error_description: description("AADSTS7000112") }, "app_problem"],
+      [{ error: "invalid_client", error_description: "no code here" }, "app_problem"],
+    ];
+    for (const [body, problem] of cases) {
+      // 要码的时候：回 400 加原因，页面指向「高级」
+      ms.onDeviceCode = () => ({ status: 400, body });
+      const res = await admin.send("POST", "/external/device");
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: problem });
+      expect((await admin.send("POST", "/external/url")).status).toBe(200);
+      // 登录时微软才说编号有问题（比如没开公共客户端流）：轮询返回同样的原因
+      ms.onDeviceCode = null;
+      const start = await (await admin.send("POST", "/external/device")).json<StartBody>();
+      ms.pollAnswer = { status: 400, body };
+      const polled = await (
+        await admin.send("POST", `/external/device/${start.sessionId}/poll`, { categoryId: 1 })
+      ).json();
+      expect(polled).toEqual({ status: "error", code: problem });
+      ms.pollAnswer = null;
+      // 复制网址换令牌时也一样
+      const { started, state } = await (async () => {
+        const res2 = await admin.send("POST", "/external/url");
+        const body2 = await res2.json<{ sessionId: string; url: string }>();
+        return { started: body2, state: new URL(body2.url).searchParams.get("state") ?? "" };
+      })();
+      ms.onAuthCode = () => ({ status: 400, body });
+      const finished = await (
+        await admin.send("POST", `/external/url/${started.sessionId}/finish`, {
+          url: `https://localhost/?code=c&state=${state}`,
+          categoryId: 1,
+        })
+      ).json();
+      expect(finished).toEqual({ status: "error", code: problem });
+      ms.onAuthCode = null;
+    }
+    // 微软自己出问题（5xx）不是编号的错：回 502
+    ms.onDeviceCode = () => ({ status: 503, body: {} });
+    expect((await admin.send("POST", "/external/device")).status).toBe(502);
+    expect(await (await admin.send("POST", "/external/device")).json()).toEqual({ error: "microsoft_unavailable" });
+  });
+});
+
+describe("第三步的敏感信息和额度", () => {
+  it("令牌、地址、授权码、校验串不进日志和错误返回", async () => {
+    const logs = [vi.spyOn(console, "error"), vi.spyOn(console, "log"), vi.spyOn(console, "warn")];
+    for (const spy of logs) spy.mockImplementation(() => {});
+    await connectSubscribed();
+    const account = await listRow();
+    // 换令牌、删订阅、复制网址换令牌都出错
+    ms.onSubscription = () => ({ status: 500, body: { error: { message: "person@outlook.com rt-1" } } });
+    ms.onAuthCode = () => ({ status: 500, body: { error: "server_error", error_description: "person@outlook.com" } });
+    const { started, state } = await (async () => {
+      const body = await (await admin.send("POST", "/external/url")).json<{ sessionId: string; url: string }>();
+      return { started: body, state: new URL(body.url).searchParams.get("state") ?? "" };
+    })();
+    const finished = await (
+      await admin.send("POST", `/external/url/${started.sessionId}/finish`, {
+        url: `https://localhost/?code=secret-code-123&state=${state}`,
+        categoryId: 1,
+      })
+    ).text();
+    await admin.send("POST", `/external/${account.id}/pause`);
+    const removed = await (await admin.send("DELETE", `/external/${account.id}`)).text();
+    const everything = JSON.stringify(logs.flatMap((spy) => spy.mock.calls)) + finished + removed;
+    for (const secret of ["person@outlook.com", "rt-1", "at-1", "secret-code-123", state, "oid-1"]) {
+      expect(everything).not.toContain(secret);
+    }
+  });
+
+  it("暂停、恢复、删除每次最多几个对外请求、几次 D1 查询，远低于免费版的 50", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    const probe = spyDb();
+    const counted = envWith({ DB: probe.DB });
+    const probeService = new ExternalService(store, counted, async () => {});
+    let outbound = ms.total;
+    await probeService.pause(account.id);
+    expect(ms.total - outbound).toBeLessThanOrEqual(3);
+    expect(probe.calls.length).toBeLessThanOrEqual(15);
+    outbound = ms.total;
+    probe.calls.length = 0;
+    await probeService.resume(account.id);
+    expect(ms.total - outbound).toBe(0);
+    expect(probe.calls.length).toBeLessThanOrEqual(15);
+    outbound = ms.total;
+    probe.calls.length = 0;
+    await probeService.remove(account.id);
+    expect(ms.total - outbound).toBeLessThanOrEqual(3);
+    expect(probe.calls.length).toBeLessThanOrEqual(15);
+  });
+});
+
+describe("ExternalHub 外壳：暂停、恢复、删除、复制网址", () => {
+  it("新增的方法在真正的 Durable Object 里也通，返回值能跨过去（不碰网络）", async () => {
+    const saved = await saveExternalAccount(getDb(env), {
+      address: "shell2@outlook.com",
+      accountId: null,
+      clientId: "client",
+      tokenCipher: "not-a-cipher",
+      categoryId: INBOX_CATEGORY_ID,
+    });
+    if ("error" in saved) throw new Error(saved.error);
+    const stub = env.EXTERNAL.get(env.EXTERNAL.idFromName("hub"));
+
+    expect(await stub.pause(saved.accountId)).toBe(true);
+    expect(await accountRow()).toMatchObject({ status: "paused", next_check_at: null });
+    expect(await stub.pause(999_999)).toBe(false);
+    expect(await stub.resume(saved.accountId)).toBe(true);
+    expect(await accountRow()).toMatchObject({ status: "ok" });
+    expect(await stub.resume(999_999)).toBe(false);
+
+    // 复制网址授权：生成网址不碰网络；会话不存在就是过期
+    const started = await stub.urlStart("outlook", "00000000-0000-4000-8000-000000000000");
+    expect("error" in started).toBe(false);
+    if (!("error" in started)) expect(started).toMatchObject({ expiresIn: 600 });
+    expect(await stub.urlFinish("not-a-session", "https://localhost/?code=x", INBOX_CATEGORY_ID)).toEqual({
+      status: "expired",
+    });
+
+    expect(await stub.remove(saved.accountId)).toEqual({ deleted: 0 });
+    expect(await stub.remove(saved.accountId)).toBeNull();
+    expect(await accountRow()).toBeNull();
   });
 });

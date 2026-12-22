@@ -195,3 +195,6 @@ export const API_NEW_ADDRESSES_PER_HOUR = { min: 1, max: 1000, fallback: 30 } as
 
 /** 外部邮箱兜底检查的间隔（分钟）：可设范围和默认值。最少 10 分钟，是为了接 100 个号时免费版也撑得住 */
 export const EXTERNAL_INTERVAL = { min: 10, max: 1440, fallback: 30 } as const;
+
+/** 微软应用（客户端）编号的格式：8-4-4-4-12 位十六进制。「高级」里填自己的编号时先按它检查 */
+export const EXTERNAL_CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

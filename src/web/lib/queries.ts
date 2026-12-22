@@ -691,6 +691,41 @@ export function useUpdateExternalMemo() {
   });
 }
 
+/** 复制网址授权第一步：拿到授权网址 */
+export const startExternalUrl = () => call(api.external.url.$post());
+
+/** 复制网址授权第二步：把登录后跳到的整段网址交给后端换令牌、建号 */
+export const finishExternalUrl = (sessionId: string, url: string, categoryId: number) =>
+  call(api.external.url[":id"].finish.$post({ param: { id: sessionId }, json: { url, categoryId } }));
+
+/** 删除前要告诉用户会一起删几封信 */
+export const fetchExternalStats = (id: number) => call(api.external[":id"].stats.$get({ param: { id: String(id) } }));
+
+/** 暂停、恢复、改分类、删除：都会动到邮件列表、各处未读和红点上的数字，改完全部重拉 */
+export function useExternalAction() {
+  const qc = useQueryClient();
+  const refresh = () => refreshMailData(qc);
+  return {
+    pause: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].pause.$post({ param: { id: String(id) } })),
+      onSettled: refresh,
+    }),
+    resume: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].resume.$post({ param: { id: String(id) } })),
+      onSettled: refresh,
+    }),
+    move: useMutation({
+      mutationFn: ({ id, categoryId }: { id: number; categoryId: number }) =>
+        call(api.external[":id"].$patch({ param: { id: String(id) }, json: { categoryId } })),
+      onSettled: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].$delete({ param: { id: String(id) } })),
+      onSettled: () => afterAddressDelete(qc),
+    }),
+  };
+}
+
 /** 新建邮箱设置里能改的项 */
 export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 
@@ -708,8 +743,8 @@ export function useUpdateSettings() {
       api?: { perMinute?: number; newAddressesPerHour?: number };
       /** 稍后提醒里"早上""晚些时候"是几点：从零点起的分钟数 */
       snooze?: { morning?: number; evening?: number };
-      /** 外部邮箱：兜底检查的间隔（分钟） */
-      external?: { interval?: number };
+      /** 外部邮箱：兜底检查的间隔（分钟）、自己注册的微软应用编号（空字符串是改回用默认的） */
+      external?: { interval?: number; clientId?: string };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上

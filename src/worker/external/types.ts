@@ -31,6 +31,13 @@ export type DevicePollResult =
   | { status: "error"; code: string }
   | { status: "done"; tokens: ExternalTokens; address: string; accountId: string | null };
 
+/** 复制网址授权：授权网址，加只在服务端留着的 PKCE 校验串和 state */
+export interface UrlLoginStart {
+  url: string;
+  verifier: string;
+  state: string;
+}
+
 /** 查新信时拿到的一封新信：先拿到清单，再按 id 去取原信 */
 export interface ExternalMailRef {
   /** 对方那边的邮件编号（Outlook 用不可变 ID，在文件夹之间挪动也不变）。入库时用它去重 */
@@ -70,7 +77,8 @@ export interface ExternalSubscription {
  * - network / rate_limited / server：临时的问题，下次再试（server 是对方 5xx；
  *   rate_limited 是 429 和 503，带着对方要求等多久）；
  * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了；
- * - budget：这一轮的对外请求额度用完了，剩下的留给下一轮（不是对方的错）
+ * - budget：这一轮的对外请求额度用完了，剩下的留给下一轮（不是对方的错）；
+ * - client：对方不认我们用的应用编号（detail 是 CLIENT_PROBLEMS 里的一种），要去「高级」里看
  */
 export type ExternalErrorCode =
   | "invalid_grant"
@@ -81,7 +89,12 @@ export type ExternalErrorCode =
   | "server"
   | "not_found"
   | "http"
-  | "budget";
+  | "budget"
+  | "client";
+
+/** 应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
+export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
+export type ClientProblem = (typeof CLIENT_PROBLEMS)[number];
 
 export class ExternalError extends Error {
   constructor(
@@ -118,6 +131,14 @@ export interface ExternalAdapter {
   pollDeviceLogin(clientId: string, deviceCode: string, interval: number): Promise<DevicePollResult>;
   /** 拿凭证：用刷新令牌换新的访问令牌（顺带换到新的刷新令牌） */
   refreshTokens(clientId: string, refreshToken: string): Promise<ExternalTokens>;
+  /** 拿凭证（输码用不了时的后备）：生成授权网址，用户登录后把跳回的整段网址粘回来。verifier、state 只在服务端存 */
+  startUrlLogin(clientId: string): Promise<UrlLoginStart>;
+  /** 拿凭证：从粘回来的网址里取出授权码换令牌。没有授权码、不是这次授权的、授权码用过了，都回 error */
+  finishUrlLogin(
+    clientId: string,
+    pasted: string,
+    session: { verifier: string; state: string },
+  ): Promise<Exclude<DevicePollResult, { status: "pending" | "expired" }>>;
   /**
    * 查新信：从 state 接着往后查，只返回 since 之后收到的信。没查过就从 since 开始查第一遍。
    * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）

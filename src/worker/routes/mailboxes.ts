@@ -14,7 +14,7 @@ import {
 import { categoryExists } from "../categories";
 import { type Db, idIn } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
-import { EXTERNAL_DOMAIN } from "../external/accounts";
+import { countReauthAccounts, EXTERNAL_DOMAIN } from "../external/accounts";
 import { unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { dbUsage } from "../storage";
@@ -117,10 +117,10 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ totals: rows });
   })
 
-  /** 侧栏和邮箱管理上的数字：未认领里有几个地址收到了信、存储快满了没有 */
+  /** 侧栏和邮箱管理上的数字：未认领里有几个地址收到了信、存储快满了没有、有几个外部邮箱要重新授权 */
   .get("/counts", async (c) => {
     const db = c.var.db;
-    const [unclaimed, usage] = await Promise.all([
+    const [unclaimed, usage, externalReauth] = await Promise.all([
       // 每个未认领地址只看有没有一封信（索引里找到第一封就停），不用把未认领的信全数一遍：读信、标已读都会刷新这个数
       db
         .select({ n: count() })
@@ -132,9 +132,12 @@ export const mailboxRoutes = new Hono<AppEnv>()
           ),
         ),
       dbUsage(c.env),
+      countReauthAccounts(db),
     ]);
     return c.json({
       unclaimed: unclaimed[0]?.n ?? 0,
+      /** 状态是"需要重新授权"的外部邮箱有几个：侧栏设置图标上的红点、「外部邮箱」页签旁边的数字 */
+      externalReauth,
       /** 数据库用了百分之几、快满了没有：侧栏"设置"旁边的提示和写满时的横幅用 */
       storage: { level: usage.level, percent: usage.percent },
     });

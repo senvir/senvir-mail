@@ -1,0 +1,1 @@
+ALTER TABLE `external_accounts` ADD `since_at` integer;

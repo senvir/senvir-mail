@@ -9,6 +9,7 @@ import {
   API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
   CLEANUP_RULES,
+  EXTERNAL_CLIENT_ID_PATTERN,
   EXTERNAL_INTERVAL,
   FILES_LIMIT_GB,
   SEARCH_SEGMENT,
@@ -19,7 +20,7 @@ import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addr
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
-import { EXTERNAL_DOMAIN } from "../external/accounts";
+import { EXTERNAL_CLIENT_ID_KEY, EXTERNAL_DOMAIN } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { capNextChecks, EXTERNAL_INTERVAL_KEY } from "../external/service";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
@@ -63,6 +64,7 @@ const SETTINGS_KEYS = [
   SNOOZE_MORNING_KEY,
   SNOOZE_EVENING_KEY,
   EXTERNAL_INTERVAL_KEY,
+  EXTERNAL_CLIENT_ID_KEY,
 ] as const;
 
 /** 存着的一个数；没有或者存坏了的用默认值 */
@@ -71,6 +73,10 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
   return typeof value === "number" ? value : fallback;
 };
 
+/** 存着的应用编号；没填、存坏了都当没填（空字符串） */
+const storedClientId = (value: unknown) =>
+  typeof value === "string" && EXTERNAL_CLIENT_ID_PATTERN.test(value) ? value.toLowerCase() : "";
+
 /**
  * 给页面看的全部设置。
  * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理留在设置页的两条规则各自开没开；
@@ -78,7 +84,7 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
  * searchSegment：搜索一次最多往前查多少封邮件；
  * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址；
  * snooze：稍后提醒里"早上""晚些时候"两个常用时间（从零点起的分钟数）；
- * external.interval：外部邮箱兜底检查的间隔（分钟）
+ * external.interval：外部邮箱兜底检查的间隔（分钟）；external.clientId：自己注册的微软应用编号，空字符串是用默认的（Thunderbird 的）
  */
 function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
   return {
@@ -96,7 +102,10 @@ function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
       morning: storedNumber(stored, SNOOZE_MORNING_KEY, SNOOZE_TIMES.fallback.morning),
       evening: storedNumber(stored, SNOOZE_EVENING_KEY, SNOOZE_TIMES.fallback.evening),
     },
-    external: { interval: storedNumber(stored, EXTERNAL_INTERVAL_KEY, EXTERNAL_INTERVAL.fallback) },
+    external: {
+      interval: storedNumber(stored, EXTERNAL_INTERVAL_KEY, EXTERNAL_INTERVAL.fallback),
+      clientId: storedClientId(stored.get(EXTERNAL_CLIENT_ID_KEY)),
+    },
   };
 }
 
@@ -143,7 +152,15 @@ export const settingsRoutes = new Hono<AppEnv>()
           })
           .optional(),
         external: z
-          .object({ interval: z.number().int().min(EXTERNAL_INTERVAL.min).max(EXTERNAL_INTERVAL.max).optional() })
+          .object({
+            interval: z.number().int().min(EXTERNAL_INTERVAL.min).max(EXTERNAL_INTERVAL.max).optional(),
+            // 空字符串是改回用默认的；填了就要是微软应用编号的格式
+            clientId: z
+              .string()
+              .trim()
+              .refine((value) => value === "" || EXTERNAL_CLIENT_ID_PATTERN.test(value))
+              .optional(),
+          })
           .optional(),
       }),
     ),
@@ -187,6 +204,7 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (snooze?.morning !== undefined) entries.push([SNOOZE_MORNING_KEY, snooze.morning]);
       if (snooze?.evening !== undefined) entries.push([SNOOZE_EVENING_KEY, snooze.evening]);
       if (external?.interval !== undefined) entries.push([EXTERNAL_INTERVAL_KEY, external.interval]);
+      if (external?.clientId !== undefined) entries.push([EXTERNAL_CLIENT_ID_KEY, external.clientId.toLowerCase()]);
       await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);
 
       // 兜底检查间隔改了：已经排好的下次检查按新间隔压回来，再叫醒一次 ExternalHub 重新定闹钟

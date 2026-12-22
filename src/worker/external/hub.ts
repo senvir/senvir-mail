@@ -7,11 +7,21 @@ import {
   type ExternalCheckResult,
   type ExternalStore,
   ensureTokenKey,
+  type StartError,
+  type UrlStartPublic,
 } from "./core";
 import { ExternalService, type LastRun, type PushEvent } from "./service";
 import { ExternalError } from "./types";
 
-export type { DevicePollPublic, DeviceStartPublic, ExternalCheckResult, LastRun, PushEvent };
+export type {
+  DevicePollPublic,
+  DeviceStartPublic,
+  ExternalCheckResult,
+  LastRun,
+  PushEvent,
+  StartError,
+  UrlStartPublic,
+};
 
 /**
  * 管外部邮箱的常驻服务（Durable Object），全站只用一个实例（名字见 externalHub()）。
@@ -46,8 +56,31 @@ export class ExternalHub extends DurableObject<Env> {
     }
   }
 
-  deviceStart(provider: ExternalProvider, clientId: string): Promise<DeviceStartPublic> {
+  deviceStart(provider: ExternalProvider, clientId: string): Promise<DeviceStartPublic | StartError> {
     return this.guarded(() => this.service.deviceStart(provider, clientId));
+  }
+
+  /** 复制网址授权：生成授权网址 */
+  urlStart(provider: ExternalProvider, clientId: string): Promise<UrlStartPublic | StartError> {
+    return this.guarded(() => this.service.urlStart(provider, clientId));
+  }
+
+  /** 复制网址授权：用户把跳回的整段网址粘回来，换令牌、建号（同一个号算重新授权） */
+  urlFinish(sessionId: string, pasted: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
+    return this.guarded(() => this.service.urlFinish(sessionId, pasted, categoryId, origin));
+  }
+
+  /** 暂停收信 / 恢复收信 / 删除：和这个号的检查排同一个队 */
+  pause(accountId: number): Promise<boolean> {
+    return this.guarded(() => this.service.pause(accountId));
+  }
+
+  resume(accountId: number): Promise<boolean> {
+    return this.guarded(() => this.service.resume(accountId));
+  }
+
+  remove(accountId: number): Promise<{ deleted: number } | null> {
+    return this.guarded(() => this.service.remove(accountId));
   }
 
   devicePoll(sessionId: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {

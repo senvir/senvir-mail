@@ -70,6 +70,7 @@ export const en: Messages = {
     storageUsed: "Database {{percent}}% full",
     storageFull: "Full",
     newVersion: "New version",
+    externalReauth: "External mailboxes needing re-authorization: {{count}}",
     settings: "Settings",
     admin: "Admin",
     newMailbox: "New mailbox",
@@ -1070,11 +1071,23 @@ export const en: Messages = {
       http: "Microsoft returned an error. Try again later.",
       unknown: "The check didn't succeed. Try again later.",
       not_found: "This account is no longer in the list.",
+      interaction_required:
+        "Microsoft wants to verify this account first. Sign in to the Microsoft account to complete the verification, then select “Re-authorize”.",
     },
     provider: {
       outlook: "Outlook",
     },
     check: "Check now",
+    reauth: "Re-authorize",
+    moveCategory: "Change category",
+    pause: "Pause receiving",
+    resume: "Resume receiving",
+    remove: "Delete",
+    pausedMeta: "Paused, new mail for this account isn't fetched",
+    pausedDone: "Paused. New mail for this account isn't fetched while paused.",
+    resumedDone: "Resumed. New mail is fetched from now on.",
+    movedDone: "Category changed. Mail already received moved with it.",
+    actionFailed: "That didn't work. Try again.",
     checking: "Checking…",
     checkedAdded: "Checked: {{count}} new emails received",
     checkedPartial: "Checked: {{added}} new emails received, {{failed}} couldn't be saved",
@@ -1113,6 +1126,70 @@ export const en: Messages = {
     errorLoginFailed: "Couldn't get the account address from Microsoft. Try again.",
     errorConflict: "This address is already a mailbox here, so it can't be connected as an external mailbox.",
     errorGeneric: "Couldn't connect the account. Try again.",
+    reauthTitle: "Re-authorize {{address}}",
+    reauthIntro: "Sign in with {{address}}. If you sign in with a different account, it's added as a new one.",
+    doneOtherNew:
+      "You signed in with a different account, so it was added as a new one. {{target}} still needs re-authorization.",
+    doneOtherUpdated:
+      "You signed in with a different account that was already connected, and its authorization was updated. {{target}} still needs re-authorization.",
+    noticeOwn:
+      "The consent page shows the app you registered yourself, marked “unverified”. That's normal: individual developers can't get Microsoft's publisher verification. The account owner will also get an email from Microsoft about a new app connection.",
+    toUrl: "Can't use the code? Try another way",
+    toCode: "Back to the sign-in code",
+    urlTitle: "Add an Outlook account: copy the link",
+    urlReauthTitle: "Re-authorize {{address}}: copy the link",
+    urlStep1: "Open the Microsoft consent page, sign in to the account you want to connect and select “Accept”",
+    openAuth: "Open consent page",
+    copyAuthUrl: "Copy link",
+    urlStep2:
+      "Your browser then lands on a page that can't load (the address starts with https://localhost). That's normal.",
+    urlStep3: "Copy the whole address from the address bar and paste it below (valid for 10 minutes)",
+    urlLabel: "Address you landed on",
+    urlPlaceholder: "https://localhost/?code=…",
+    urlSubmit: "Connect",
+    urlSubmitting: "Connecting…",
+    urlExpired: "This authorization is more than 10 minutes old. Start again.",
+    urlRestart: "Start again",
+    errorNoCode:
+      "There's no authorization code (code=…) in that address. Make sure you copied the whole address from the browser's address bar after signing in. It should start with https://localhost.",
+    errorStateMismatch:
+      "That address is not from the authorization you just opened. Select “Open consent page” again and use the address you land on this time.",
+    errorCodeExpired:
+      "That authorization code has already been used or has expired. Select “Open consent page” and sign in again.",
+    errorUnavailable: "Couldn't reach Microsoft. Try again later.",
+    errorAppNotFound:
+      "Microsoft can't find this app ID. If you entered your own ID under “Advanced” in How mail arrives, check it for typos. If you didn't, the Thunderbird ID used by default may no longer work: switch to an app you registered yourself under “Advanced”.",
+    errorPublicClientOff:
+      "This app doesn't have “Allow public client flows” turned on. In Azure, open the app's Authentication page, turn it on and save. The app ID is under “Advanced” in How mail arrives.",
+    errorAppUnsupported:
+      "This app's account type doesn't support personal Microsoft accounts. In Azure, change “Supported account types” to one that includes personal accounts, or use a different ID under “Advanced” in How mail arrives.",
+    errorAppProblem:
+      "Microsoft rejected this app ID (it may have been disabled). Check it or replace it under “Advanced” in How mail arrives.",
+    openAdvanced: "Open “Advanced”",
+    deleteTitle: "Delete {{address}}?",
+    deleteCounting: "Counting the mail received from this account…",
+    deleteBody:
+      "The {{count}} emails received from this account will be deleted too (including those in Trash). This can't be undone. Mail in Outlook isn't affected.",
+    deleteBodyEmpty: "No mail has been received from this account yet. Mail in Outlook isn't affected.",
+    deleteHint:
+      "After deleting, SenvirMail stops reading this account. To disconnect it completely, also remove Thunderbird from “Apps with access” in the Microsoft account.",
+    deleteHintOwn:
+      "After deleting, SenvirMail stops reading this account. To disconnect it completely, also remove the app you registered yourself from “Apps with access” in the Microsoft account.",
+    deleteHow: "Open Microsoft's app access page",
+    deleteAction: "Delete account and {{count}} emails",
+    deleteActionEmpty: "Delete this account",
+    moveTitle: "Move {{address}} to which category?",
+    moveHint: "Mail already received moves with it.",
+    moveAction: "Move",
+    advanced: "Advanced",
+    own: "Use my own Microsoft app ID",
+    ownHint:
+      "By default SenvirMail borrows Thunderbird's app ID, so you don't have to register anything with Microsoft. If it ever stops working, switch to an ID you registered in Azure yourself, no need to wait for a new release.",
+    clientId: "Application (client) ID",
+    clientIdFormat:
+      "That ID isn't in the right format: it should be 8-4-4-4-12 hexadecimal characters, like 00000000-0000-0000-0000-000000000000.",
+    ownNote:
+      "Only used for connecting and re-authorizing from now on. Accounts already connected keep the ID they used.",
   },
   notFound: {
     title: "Page not found",

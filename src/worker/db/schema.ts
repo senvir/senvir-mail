@@ -297,6 +297,8 @@ export const externalAccounts = sqliteTable(
     pushTriedAt: integer("push_tried_at", { mode: "timestamp_ms" }),
     /** 微软说请求太多（429、503）时要等到什么时候：到这个时间之前，闹钟、通知、立即检查都不碰这个号 */
     backoffUntil: integer("backoff_until", { mode: "timestamp_ms" }),
+    /** 从什么时候起收信：恢复收信（暂停期间的信不补）、增量位置失效后从现在起收时更新；null 表示从接入时间起 */
+    sinceAt: integer("since_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("external_accounts_account_id_idx").on(t.accountId),
