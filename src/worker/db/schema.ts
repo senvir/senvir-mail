@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { API_KEY_PERMISSIONS, API_KEY_SCOPES } from "../../shared/rules";
 
@@ -57,8 +57,11 @@ export const categories = sqliteTable("categories", {
     .$defaultFn(() => new Date()),
 });
 
-/** 地址的类型：正式邮箱（属于某个分类）/ 未认领（没建过、但域名设成了"收进未认领"）。 */
-export const ADDRESS_KINDS = ["mailbox", "unclaimed"] as const;
+/**
+ * 地址的类型：正式邮箱（属于某个分类）/ 未认领（没建过、但域名设成了"收进未认领"）/
+ * 外部邮箱（接进来的 Outlook 号，挂在占位域下，由适配器定时收取，不走 Cloudflare 收信）。
+ */
+export const ADDRESS_KINDS = ["mailbox", "unclaimed", "external"] as const;
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
 
 /** 能收信的地址。正式邮箱、未认领地址都在这一张表里，靠 kind 区分，认领只改 kind 和所属分类。 */
@@ -161,6 +164,10 @@ export const messages = sqliteTable(
      * 从没被提醒唤醒过是 null。
      */
     originalReceivedAt: integer("original_received_at", { mode: "timestamp_ms" }),
+    /** 从外部邮箱收进来时，对方那封信的编号（Graph 的不可变 ID），用来去重；普通来信是 null */
+    externalId: text("external_id"),
+    /** 在 Outlook 里是从垃圾箱收到的；普通来信和没进垃圾箱的是 null */
+    fromJunk: integer("from_junk", { mode: "boolean" }),
   },
   (t) => [
     // 单个邮箱的列表：按邮箱取、分"在不在回收站"、按时间倒序
@@ -182,6 +189,8 @@ export const messages = sqliteTable(
     index("messages_snoozed_idx").on(t.snoozedUntil, t.id).where(sql`${t.snoozedUntil} IS NOT NULL`),
     // 存储页"每个邮箱占了多少"：只读这条索引就能算出来，不用把每封邮件的正文翻一遍
     index("messages_size_idx").on(t.addressId, t.rawSize, t.r2Key),
+    // 外部邮箱去重：同一封外来的信只收一份（推送和检查同时拿到也一样）。只给有外部编号的行建索引
+    uniqueIndex("messages_external_id_idx").on(t.externalId).where(sql`${t.externalId} IS NOT NULL`),
   ],
 );
 
@@ -230,6 +239,47 @@ export const apiKeyAddresses = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.keyId, t.addressId] }), index("api_key_addresses_address_idx").on(t.addressId)],
 );
+
+/** 外部邮箱的邮箱类型：现在只有 Outlook；以后加 Gmail、QQ 这些只加适配器 */
+export const EXTERNAL_PROVIDERS = ["outlook"] as const;
+export type ExternalProvider = (typeof EXTERNAL_PROVIDERS)[number];
+
+/**
+ * 外部邮箱的状态：正常 / 需要重新授权 / 已暂停 / 出错。
+ * 只有"需要重新授权"要提醒；"出错"会自己重试，不提醒。
+ */
+export const EXTERNAL_STATUSES = ["ok", "reauth", "paused", "error"] as const;
+export type ExternalStatus = (typeof EXTERNAL_STATUSES)[number];
+
+/**
+ * 接进来的外部邮箱（现在只有 Outlook）。对应的地址在 addresses 里也占一行（kind = external），挂在占位域下：
+ * 这样分类、未读数、开放 API 取验证码、保留天数、删除时级联删信都能直接用。
+ * 令牌只存加密后的密文，钥匙在 ExternalHub 自己的存储里（数据库被导出也拿不到令牌）。
+ */
+export const externalAccounts = sqliteTable("external_accounts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** 对应的地址（一对一）：addresses 里 kind = external 的那一行 */
+  addressId: integer("address_id")
+    .notNull()
+    .unique()
+    .references(() => addresses.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: EXTERNAL_PROVIDERS }).notNull(),
+  /** 接入时用的微软应用编号（默认借 Thunderbird 的） */
+  clientId: text("client_id").notNull(),
+  /** 令牌（访问令牌、刷新令牌和到期时间）加密后的密文 */
+  tokenCipher: text("token_cipher").notNull(),
+  /** 收件箱、垃圾箱各自的增量同步位置（Graph 的 deltaLink）；还没同步过是 null */
+  inboxDelta: text("inbox_delta"),
+  junkDelta: text("junk_delta"),
+  status: text("status", { enum: EXTERNAL_STATUSES }).notNull().default("ok"),
+  /** 状态不是正常时的原因代码（界面按语言翻成白话）；正常是 null */
+  statusReason: text("status_reason"),
+  /** 最近一次收进新信的时间（用 Outlook 收到那封信的时间）；还没收到过是 null */
+  lastMailAt: integer("last_mail_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
 
 /** 登录失败的计数（按 IP），用来限制连续输错密码。 */
 export const loginThrottle = sqliteTable("login_throttle", {
