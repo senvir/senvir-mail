@@ -1114,6 +1114,7 @@ export const en: Messages = {
     whyThunderbird: "Why Thunderbird?",
     whyThunderbirdBody:
       "SenvirMail uses the app ID Thunderbird (Mozilla's mail app) registered with Microsoft, so you don't need to register an app yourself. Tokens stay in your own deployment; Mozilla can't see them or your mail. Only read access is requested: it can't send mail or delete anything in Outlook.",
+    docsMore: "Read the full guide",
     doneTitle: "Connected",
     doneReauthTitle: "Re-authorized",
     doneBody:
@@ -1271,6 +1272,7 @@ export const en: Messages = {
       "That ID isn't in the right format: it should be 8-4-4-4-12 hexadecimal characters, like 00000000-0000-0000-0000-000000000000.",
     ownNote:
       "Only used for connecting and re-authorizing from now on. Accounts already connected keep the ID they used.",
+    ownDocs: "How to register your own app ID",
   },
   notFound: {
     title: "Page not found",

@@ -36,6 +36,18 @@ import { INBOX_CATEGORY_ID } from "../../shared/rules";
 /** 微软的授权管理页：删除号之后，要彻底断开得去这里移除授权 */
 const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
+/** 「接入 Outlook」说明里各节的标题锚点（中文、英文）：改文档里的标题时要跟着改 */
+const DOCS_SECTIONS = {
+  thunderbird: { zh: "为什么授权页显示-thunderbird", en: "why-the-consent-page-says-thunderbird" },
+  ownApp: { zh: "换用自己的微软应用编号", en: "use-your-own-microsoft-app-id" },
+} as const;
+
+/** 上游仓库里「接入 Outlook」说明某一节的网址 */
+export function outlookDocs(language: string, section: keyof typeof DOCS_SECTIONS): string {
+  const en = language === "en";
+  return `https://github.com/${__UPSTREAM_REPO__}/blob/main/docs/guide/${en ? "outlook.en.md" : "outlook.md"}#${DOCS_SECTIONS[section][en ? "en" : "zh"]}`;
+}
+
 /** 接入时微软/后端返回的错误码 → 界面上的说法 */
 const CONNECT_ERROR_KEYS = {
   access_denied: "external.errorDenied",
@@ -139,7 +151,7 @@ function ConnectForm({
   onClose: () => void;
   onOpenAdvanced: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const categories = useCategories().data ?? [];
   const categoryIdInput = useId();
@@ -510,6 +522,14 @@ function ConnectForm({
             <details className="mt-2">
               <summary className="w-fit cursor-pointer text-muted-foreground">{t("external.whyThunderbird")}</summary>
               <p className="mt-1.5 text-muted-foreground">{t("external.whyThunderbirdBody")}</p>
+              <a
+                href={outlookDocs(i18n.language, "thunderbird")}
+                target="_blank"
+                rel="noreferrer"
+                className={`${linkClass} mt-1.5 inline-block`}
+              >
+                {t("external.docsMore")}
+              </a>
             </details>
           </>
         )}

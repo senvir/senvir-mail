@@ -1051,6 +1051,7 @@ export const zh = {
     whyThunderbird: "为什么是 Thunderbird",
     whyThunderbirdBody:
       "SenvirMail 借用了 Thunderbird（Mozilla 出的邮件软件）在微软登记的应用编号，这样你不用自己去微软注册。授权拿到的令牌只存在你自己的部署里，Mozilla 看不到令牌，也看不到信。只申请了读信权限，不能发信，也不能删 Outlook 里的信。",
+    docsMore: "查看完整说明",
     doneTitle: "已接入",
     doneReauthTitle: "已重新授权",
     doneBody: "从现在起，它收到的新信（包括进了垃圾邮件的）会出现在「{{category}}」里。接入之前的旧信不导入。",
@@ -1195,6 +1196,7 @@ export const zh = {
     clientId: "应用（客户端）编号",
     clientIdFormat: "编号格式不对：应该是 8-4-4-4-12 位的十六进制，比如 00000000-0000-0000-0000-000000000000。",
     ownNote: "只用在之后的接入和重新授权上，已经接入的号照旧用原来的编号。",
+    ownDocs: "怎么注册自己的应用编号",
   },
   notFound: {
     title: "页面不存在",

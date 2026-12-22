@@ -3,9 +3,9 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ExternalAccounts } from "@/components/external-accounts";
-import { ConnectDialog } from "@/components/external-dialogs";
+import { ConnectDialog, outlookDocs } from "@/components/external-dialogs";
 import { ImportDialog } from "@/components/external-import-dialog";
-import { Disclosure, ErrorText, SwitchRow } from "@/components/form";
+import { Disclosure, ErrorText, linkClass, SwitchRow } from "@/components/form";
 import { EmptyState, LoadFailed } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { NumberSetting, SettingsBlock } from "@/components/settings-parts";
@@ -201,7 +201,7 @@ const ADVANCED_ID = "external-advanced";
  * 和别的设置一样先暂存，由设置页右上角的"保存"一起存；保存时检查格式。只用在之后的接入和重新授权上
  */
 function ClientIdSetting() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useServerSettings();
   const update = useUpdateSettings();
   const inputId = useId();
@@ -249,6 +249,14 @@ function ClientIdSetting() {
           setDraft({ own: checked, id });
         }}
       />
+      <a
+        href={outlookDocs(i18n.language, "ownApp")}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(linkClass, "w-fit text-xs")}
+      >
+        {t("external.ownDocs")}
+      </a>
       {own ? (
         <div className="grid gap-1.5">
           <label htmlFor={inputId} className="font-medium text-sm">
