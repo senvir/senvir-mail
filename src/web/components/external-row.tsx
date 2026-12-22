@@ -16,45 +16,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
+import { reasonKey, STATUS_KEYS } from "@/lib/external-options";
 import { formatFullTime, formatListTime, splitAddress } from "@/lib/format";
 import {
   type Category,
   type ExternalAccount,
   useCheckExternalAccount,
   useExternalAction,
-  useExternalTotals,
   useUpdateExternalMemo,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-
-export type ReasonKey =
-  | "external.reason.invalid_grant"
-  | "external.reason.interaction_required"
-  | "external.reason.network"
-  | "external.reason.rate_limited"
-  | "external.reason.http"
-  | "external.reason.unknown"
-  | "external.reason.not_found";
-
-/** 服务端存的是原因代码，界面按语言翻成白话；不认识的代码当通用原因 */
-const REASON_KEYS: Record<string, ReasonKey | undefined> = {
-  invalid_grant: "external.reason.invalid_grant",
-  interaction_required: "external.reason.interaction_required",
-  network: "external.reason.network",
-  rate_limited: "external.reason.rate_limited",
-  http: "external.reason.http",
-  unknown: "external.reason.unknown",
-  not_found: "external.reason.not_found",
-};
-export const reasonKey = (reason: string | null): ReasonKey =>
-  (reason ? REASON_KEYS[reason] : undefined) ?? "external.reason.unknown";
-
-export const STATUS_KEYS = {
-  ok: "external.status.ok",
-  reauth: "external.status.reauth",
-  paused: "external.status.paused",
-  error: "external.status.error",
-} as const;
 
 /**
  * 设置页「外部邮箱」列表里的一行：地址、分类、状态、最近新信、封数；出问题的号把原因写在这一行里，
@@ -63,12 +34,15 @@ export const STATUS_KEYS = {
  */
 export function ExternalRow({
   account,
+  messages,
   categories,
   onReauth,
   picked,
   onPick,
 }: {
   account: ExternalAccount;
+  /** 这个号收进来几封信；还没数出来是 undefined，这一项先不显示 */
+  messages: number | undefined;
   categories: readonly Category[];
   onReauth: () => void;
   picked: boolean;
@@ -78,8 +52,6 @@ export function ExternalRow({
   const check = useCheckExternalAccount();
   const saveMemo = useUpdateExternalMemo();
   const action = useExternalAction();
-  // 封数单独取（要把信都数一遍），还没数出来时这一项先不显示
-  const messages = useExternalTotals().data?.get(account.id);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [dialog, setDialog] = useState<"move" | "remove" | null>(null);
   const [local, domain] = splitAddress(account.address);
@@ -158,14 +130,10 @@ export function ExternalRow({
           {paused ? (
             <span>{t("external.pausedMeta")}</span>
           ) : (
-            <span
-              title={
-                account.lastMailAt ? formatFullTime(new Date(account.lastMailAt).getTime(), i18n.language) : undefined
-              }
-            >
+            <span title={account.lastMailAt ? formatFullTime(account.lastMailAt, i18n.language) : undefined}>
               {account.lastMailAt
                 ? t("external.lastMail", {
-                    time: formatListTime(new Date(account.lastMailAt).getTime(), i18n.language, t("time.yesterday")),
+                    time: formatListTime(account.lastMailAt, i18n.language, t("time.yesterday")),
                   })
                 : t("external.noMailYet")}
             </span>
@@ -251,13 +219,13 @@ export function ExternalRow({
       </DropdownMenu>
       {dialog === "move" ? (
         <MoveExternalDialog
-          account={account}
+          accounts={[account]}
           categories={categories}
           onClose={() => setDialog(null)}
           onMoved={() => setNotice({ error: false, text: t("external.movedDone") })}
         />
       ) : null}
-      {dialog === "remove" ? <DeleteExternalDialog account={account} onClose={() => setDialog(null)} /> : null}
+      {dialog === "remove" ? <DeleteExternalDialog accounts={[account]} onClose={() => setDialog(null)} /> : null}
     </li>
   );
 }

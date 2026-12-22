@@ -1,4 +1,39 @@
+import type { TFunction } from "i18next";
+
 import type { ExternalAccount } from "@/lib/queries";
+
+type ReasonKey =
+  | "external.reason.invalid_grant"
+  | "external.reason.interaction_required"
+  | "external.reason.network"
+  | "external.reason.rate_limited"
+  | "external.reason.http"
+  | "external.reason.unknown"
+  | "external.reason.not_found";
+
+/** 服务端存的是原因代码，界面按语言翻成白话；不认识的代码当通用原因 */
+const REASON_KEYS: Record<string, ReasonKey | undefined> = {
+  invalid_grant: "external.reason.invalid_grant",
+  interaction_required: "external.reason.interaction_required",
+  network: "external.reason.network",
+  rate_limited: "external.reason.rate_limited",
+  http: "external.reason.http",
+  unknown: "external.reason.unknown",
+  not_found: "external.reason.not_found",
+};
+export const reasonKey = (reason: string | null): ReasonKey =>
+  (reason ? REASON_KEYS[reason] : undefined) ?? "external.reason.unknown";
+
+export const STATUS_KEYS = {
+  ok: "external.status.ok",
+  reauth: "external.status.reauth",
+  paused: "external.status.paused",
+  error: "external.status.error",
+} as const;
+
+/** 状态不正常的号，鼠标放上去（或头部标记旁）看的说明：暂停的说已暂停，其余是出问题的原因 */
+export const statusNote = (t: TFunction, status: ExternalAccount["status"], reason: string | null) =>
+  status === "paused" ? t("external.pausedMeta") : t(reasonKey(reason));
 
 /** 收件箱头部下拉里「外部邮箱」那一组的一项 */
 export interface ExternalOption {

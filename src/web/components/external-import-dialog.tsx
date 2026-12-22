@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { Loader2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,8 +16,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { errorCode } from "@/lib/api";
-import { type BadRow, parseImport } from "@/lib/external-import";
-import { importExternalLine, keys, useCategories } from "@/lib/queries";
+import { type BadRow, type ImportRow, parseImport } from "@/lib/external-import";
+import { importExternalLine, refreshAfterConnect, useCategories } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { EXTERNAL_IMPORT_MAX, INBOX_CATEGORY_ID } from "../../shared/rules";
 
@@ -47,7 +48,6 @@ interface LineResult {
 
 type Run = {
   total: number;
-  done: number;
   results: LineResult[];
   finished: boolean;
   stopped: boolean;
@@ -108,14 +108,9 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   );
 
   const tooMany = preview.rows.length > EXTERNAL_IMPORT_MAX;
-  const badResults = (bad: readonly BadRow[]): LineResult[] =>
-    bad.map((item) => ({ line: item.line, address: "", status: "skipped", bad: item }));
 
   /** 导一行：返回这一行的结果，和微软说请求太多时要等几秒（没说是 undefined） */
-  const send = async (
-    row: { line: number; address: string; clientId: string; token: string },
-    category: number,
-  ): Promise<{ result: LineResult; retryAfterSec?: number }> => {
+  const send = async (row: ImportRow, category: number): Promise<{ result: LineResult; retryAfterSec?: number }> => {
     try {
       const answer = await importExternalLine({
         address: row.address,
@@ -170,7 +165,6 @@ function ImportForm({ onClose }: { onClose: () => void }) {
     const show = (extra: Partial<Run> = {}) =>
       setRun({
         total: rows.length,
-        done: results.length,
         results: [...results],
         finished: false,
         stopped: false,
@@ -211,25 +205,13 @@ function ImportForm({ onClose }: { onClose: () => void }) {
       for (const row of rows.slice(results.length)) {
         results.push({ line: row.line, address: row.address, status: "skipped", reason: "stopped" });
       }
-      results.push(...badResults(bad));
+      for (const item of bad) results.push({ line: item.line, address: "", status: "skipped", bad: item });
       show({ finished: true, stopped, rateStopped });
-      for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
-        void qc.invalidateQueries({ queryKey });
-      }
+      refreshAfterConnect(qc);
     }
   };
 
   if (run) return <RunView run={run} onStop={halt} onClose={onClose} onAgain={() => setRun(null)} />;
-
-  const badText = (item: BadRow) => {
-    const reason =
-      item.reason === "fields"
-        ? t("external.import.bad.fields", { count: item.detail })
-        : item.reason === "duplicate"
-          ? t("external.import.bad.duplicate", { line: item.detail })
-          : t(`external.import.bad.${item.reason}`);
-    return t("external.import.badLine", { line: item.line, reason });
-  };
 
   return (
     <form
@@ -278,7 +260,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
           {preview.bad.length > 0 ? (
             <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-destructive text-xs leading-5">
               {preview.bad.map((item) => (
-                <li key={item.line}>{badText(item)}</li>
+                <li key={item.line}>{t("external.import.badLine", { line: item.line, reason: badReason(t, item) })}</li>
               ))}
             </ul>
           ) : null}
@@ -302,7 +284,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          {t("external.cancel")}
+          {t("common.cancel")}
         </Button>
         <Button type="submit" disabled={preview.rows.length === 0 || tooMany}>
           {t("external.import.start", { count: preview.rows.length })}
@@ -311,6 +293,14 @@ function ImportForm({ onClose }: { onClose: () => void }) {
     </form>
   );
 }
+
+/** 一行格式不对的原因，写成一句话 */
+const badReason = (t: TFunction, bad: BadRow) =>
+  bad.reason === "fields"
+    ? t("external.import.bad.fields", { count: bad.detail })
+    : bad.reason === "duplicate"
+      ? t("external.import.bad.duplicate", { line: bad.detail })
+      : t(`external.import.bad.${bad.reason}`);
 
 /** 导入进行中和导完以后：进度条（进行中）、汇总（导完后）、逐行的结果 */
 function RunView({
@@ -329,21 +319,15 @@ function RunView({
   const skipped = (reason: string) =>
     run.results.filter((item) => item.status === "skipped" && !item.bad && item.reason === reason).length;
   const badCount = run.results.filter((item) => item.bad).length;
-  const pct = run.total === 0 ? 100 : Math.round((run.done / run.total) * 100);
+  const done = run.results.length;
+  const pct = run.total === 0 ? 100 : Math.round((done / run.total) * 100);
   const title = run.finished
     ? t(run.stopped ? "external.import.stoppedTitle" : "external.import.doneTitle")
     : t("external.import.title");
 
-  const badReason = (bad: BadRow) =>
-    bad.reason === "fields"
-      ? t("external.import.bad.fields", { count: bad.detail })
-      : bad.reason === "duplicate"
-        ? t("external.import.bad.duplicate", { line: bad.detail })
-        : t(`external.import.bad.${bad.reason}`);
-
   /** 这一行结果下面的说明（可能不止一句） */
   const notes = (item: LineResult): string[] => {
-    if (item.bad) return [badReason(item.bad)];
+    if (item.bad) return [badReason(t, item.bad)];
     const lines: string[] = [];
     if (item.status === "updated") {
       lines.push(t(item.paused ? "external.import.updatedPausedNote" : "external.import.updatedNote"));
@@ -385,15 +369,15 @@ function RunView({
           <p role="status" className="flex items-center gap-2 text-sm">
             <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
             {run.waiting === null
-              ? t("external.import.running", { done: run.done, total: run.total })
+              ? t("external.import.running", { done, total: run.total })
               : t("external.import.rateWaiting", { seconds: run.waiting })}
           </p>
           <div
             role="progressbar"
-            aria-label={t("external.import.running", { done: run.done, total: run.total })}
+            aria-label={t("external.import.running", { done, total: run.total })}
             aria-valuemin={0}
             aria-valuemax={run.total}
-            aria-valuenow={run.done}
+            aria-valuenow={done}
             className="h-1.5 overflow-hidden rounded-full bg-muted"
           >
             <div

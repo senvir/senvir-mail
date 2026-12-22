@@ -5,11 +5,10 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type AddressOption, AddressSwitcher, UnreadMark } from "@/components/address-switcher";
-import { reasonKey } from "@/components/external-row";
 import { IconAction } from "@/components/icon-action";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
-import { type ExternalOption, externalOptions } from "@/lib/external-options";
+import { type ExternalOption, externalOptions, statusNote } from "@/lib/external-options";
 import type { Category, Mailbox } from "@/lib/queries";
 import { useCounts, useExternalAccounts, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -42,7 +41,7 @@ function toExternalOption(o: ExternalOption, t: TFunction): AddressOption {
       <>
         {o.status === "ok" ? null : (
           <span
-            title={o.status === "paused" ? t("external.pausedMeta") : t(reasonKey(o.reason))}
+            title={statusNote(t, o.status, o.reason)}
             className={cn(
               "shrink-0 rounded-sm px-1 text-[11px] leading-4",
               o.status === "reauth" ? "bg-destructive text-white" : "bg-foreground/8 text-muted-foreground",

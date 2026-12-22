@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 
 import { CopyIcon } from "@/components/copy";
 import { ConnectDialog } from "@/components/external-dialogs";
-import { reasonKey, STATUS_KEYS } from "@/components/external-row";
 import { IconAction } from "@/components/icon-action";
 import { HEADER_COPY, HeadingTag, ListHeading } from "@/components/list-heading";
 import { MailView } from "@/components/mail/mail-view";
@@ -15,6 +14,7 @@ import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { CategoryPicker } from "@/components/view-pickers";
 import { fallbackErrorKey } from "@/lib/api";
+import { STATUS_KEYS, statusNote } from "@/lib/external-options";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
 import { useCategories, useExternalAccounts, useForwardTargets, useMailboxes } from "@/lib/queries";
 
@@ -71,7 +71,7 @@ function MailboxPage() {
                 ) : (
                   <HeadingTag
                     label={t(STATUS_KEYS[account.status])}
-                    note={account.status === "paused" ? t("external.pausedMeta") : t(reasonKey(account.statusReason))}
+                    note={statusNote(t, account.status, account.statusReason)}
                     alert={account.status === "reauth"}
                   />
                 )

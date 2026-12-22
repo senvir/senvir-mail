@@ -169,8 +169,6 @@ export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
 export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
 export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
 export type ExternalReceiving = Awaited<ReturnType<typeof fetchExternalReceiving>>;
-export type ExternalDeviceStart = Awaited<ReturnType<typeof startExternalDevice>>;
-export type ExternalCheckResult = Awaited<ReturnType<typeof checkExternalAccount>>;
 
 export function useAuthState() {
   return useQuery({ queryKey: keys.auth, queryFn: fetchAuth, staleTime: 60_000 });
@@ -285,6 +283,13 @@ export function refreshExternalData(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: keys.counts }),
     qc.invalidateQueries({ queryKey: keys.externalAccounts }),
   ]);
+}
+
+/** 接入或导入了号：外部邮箱列表、每个号的封数、分类和红点上的数字都重拉 */
+export function refreshAfterConnect(qc: QueryClient) {
+  for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
+    void qc.invalidateQueries({ queryKey });
+  }
 }
 
 /** 未认领的地址建成正式邮箱 */
@@ -693,8 +698,7 @@ export const startExternalDevice = () => call(api.external.device.$post());
 export const pollExternalDevice = (sessionId: string, categoryId: number) =>
   call(api.external.device[":id"].poll.$post({ param: { id: sessionId }, json: { categoryId } }));
 
-export const checkExternalAccount = (id: number) =>
-  call(api.external[":id"].check.$post({ param: { id: String(id) } }));
+const checkExternalAccount = (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } }));
 
 /** 立即检查一个号；查完新信可能已经收进来了，邮件列表和各处未读都重拉 */
 export function useCheckExternalAccount() {

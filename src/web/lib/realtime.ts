@@ -49,11 +49,10 @@ export function usePollInterval(): number | false {
 function parseEvent(data: unknown): RealtimeEvent | null {
   if (typeof data !== "string") return null;
   try {
-    const event = JSON.parse(data) as Partial<MailEvent> | { type?: string } | null;
+    const event = JSON.parse(data) as { type?: unknown; addressId?: unknown; id?: unknown } | null;
     if (event?.type === "external") return { type: "external" };
-    const mail = event as Partial<MailEvent> | null;
-    return mail?.type === "mail" && typeof mail.addressId === "number" && typeof mail.id === "number"
-      ? { type: "mail", addressId: mail.addressId, id: mail.id }
+    return event?.type === "mail" && typeof event.addressId === "number" && typeof event.id === "number"
+      ? { type: "mail", addressId: event.addressId, id: event.id }
       : null;
   } catch {
     return null;

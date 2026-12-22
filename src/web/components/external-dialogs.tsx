@@ -25,13 +25,14 @@ import {
   finishExternalUrl,
   keys,
   pollExternalDevice,
+  refreshAfterConnect,
   startExternalDevice,
   startExternalUrl,
   useCategories,
   useExternalAction,
   useExternalBatch,
 } from "@/lib/queries";
-import { INBOX_CATEGORY_ID } from "../../shared/rules";
+import { CLIENT_PROBLEMS, INBOX_CATEGORY_ID } from "../../shared/rules";
 
 /** 微软的授权管理页：删除号之后，要彻底断开得去这里移除授权 */
 const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
@@ -65,7 +66,7 @@ const CONNECT_ERROR_KEYS = {
 } as const;
 
 /** 应用编号出问题的几种：说明里指向「高级」，旁边带一个直接打开它的按钮 */
-const APP_PROBLEMS = new Set(["app_not_found", "public_client_off", "app_unsupported", "app_problem"]);
+const APP_PROBLEMS: readonly string[] = CLIENT_PROBLEMS;
 
 type ConnectErrorKey =
   | (typeof CONNECT_ERROR_KEYS)[keyof typeof CONNECT_ERROR_KEYS]
@@ -82,7 +83,7 @@ interface ConnectError {
 
 function connectError(code: string): ConnectError {
   const key = (CONNECT_ERROR_KEYS as Record<string, ConnectErrorKey | undefined>)[code] ?? "external.errorGeneric";
-  return { key, advanced: APP_PROBLEMS.has(code) };
+  return { key, advanced: APP_PROBLEMS.includes(code) };
 }
 
 /** 向微软要码（要授权网址）没成：编号有问题单独说，微软连不上说"没要到码"，其余按通用错误 */
@@ -211,9 +212,7 @@ function ConnectForm({
         paused: result.paused,
         categoryId: categoryRef.current,
       });
-      for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
-        void qc.invalidateQueries({ queryKey });
-      }
+      refreshAfterConnect(qc);
     },
     [qc],
   );
@@ -272,7 +271,7 @@ function ConnectForm({
   );
   const cancelButton = (
     <Button type="button" variant="outline" onClick={onClose}>
-      {t("external.cancel")}
+      {t("common.cancel")}
     </Button>
   );
   const title = (() => {
@@ -298,6 +297,15 @@ function ConnectForm({
     const categoryName = category ? categoryLabel(category, t("nav.inbox")) : t("nav.inbox");
     // 重新授权时登录的可能不是要修的那个号：说清楚发生了什么，那个号还要不要再来一遍
     const sameAccount = !target || phase.accountId === target.id;
+    const fresh = !phase.reauthorized && !target;
+    const doneBody = () => {
+      // 暂停是用户自己选的：重新授权只换了令牌，号还停着
+      if (phase.paused) return t("external.doneReauthPausedBody");
+      if (!target)
+        return phase.reauthorized ? t("external.doneReauthBody") : t("external.doneBody", { category: categoryName });
+      if (sameAccount) return t("external.doneReauthBody");
+      return t(phase.reauthorized ? "external.doneOtherUpdated" : "external.doneOtherNew", { target: target.address });
+    };
     return (
       <div className="grid gap-4">
         {header}
@@ -305,25 +313,10 @@ function ConnectForm({
           <Check aria-hidden="true" className="size-5 shrink-0" />
           <b className="min-w-0 break-all">{phase.address}</b>
         </p>
-        <p className="text-sm">
-          {phase.paused
-            ? // 暂停是用户自己选的：重新授权只换了令牌，号还停着
-              t("external.doneReauthPausedBody")
-            : target
-              ? sameAccount
-                ? t("external.doneReauthBody")
-                : t(phase.reauthorized ? "external.doneOtherUpdated" : "external.doneOtherNew", {
-                    target: target.address,
-                  })
-              : phase.reauthorized
-                ? t("external.doneReauthBody")
-                : t("external.doneBody", { category: categoryName })}
-        </p>
-        {phase.reauthorized || target ? null : (
-          <p className="text-muted-foreground text-sm">{t("external.doneHint")}</p>
-        )}
+        <p className="text-sm">{doneBody()}</p>
+        {fresh ? <p className="text-muted-foreground text-sm">{t("external.doneHint")}</p> : null}
         <DialogFooter>
-          {phase.reauthorized || target ? null : (
+          {fresh ? (
             <Button
               type="button"
               variant="outline"
@@ -334,7 +327,7 @@ function ConnectForm({
             >
               {t("external.addAnother")}
             </Button>
-          )}
+          ) : null}
           <Button type="button" onClick={onClose}>
             {t("external.done")}
           </Button>
@@ -561,35 +554,69 @@ function ConnectForm({
   );
 }
 
-/** 删除一个号：先说清楚会一起删几封信，并提示去微软账号里移除授权 */
-export function DeleteExternalDialog({ account, onClose }: { account: ExternalAccount; onClose: () => void }) {
+/** 删除时说的话：一个号和勾选多个号各一套 */
+const DELETE_COPY = {
+  one: {
+    body: "external.deleteBody",
+    empty: "external.deleteBodyEmpty",
+    hint: "external.deleteHint",
+    hintOwn: "external.deleteHintOwn",
+  },
+  many: {
+    body: "external.deleteManyBody",
+    empty: "external.deleteManyBodyEmpty",
+    hint: "external.deleteManyHint",
+    hintOwn: "external.deleteManyHintOwn",
+  },
+} as const;
+
+/**
+ * 删除一个号，或勾选的多个号：先说清楚一共会删几封信，并提示去微软账号里移除授权。
+ * 一个号走单个接口，多个走批量接口（两边微软那边的善后方式不同）
+ */
+export function DeleteExternalDialog({
+  accounts,
+  onClose,
+}: {
+  accounts: readonly ExternalAccount[];
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const { remove } = useExternalAction();
+  const batch = useExternalBatch();
   const [error, setError] = useState<string | null>(null);
+  const ids = accounts.map((account) => account.id);
+  const only = accounts.length === 1 ? accounts[0] : undefined;
+  const copy = only ? DELETE_COPY.one : DELETE_COPY.many;
   const stats = useQuery({
-    queryKey: [...keys.externalAccounts, account.id, "stats"],
-    queryFn: () => fetchExternalStats(account.id),
+    queryKey: [...keys.externalAccounts, "stats", ids.join(",")],
+    queryFn: () => (only ? fetchExternalStats(only.id) : fetchExternalStatsMany(ids)),
     staleTime: 0,
     gcTime: 0,
   });
   const count = stats.data?.messages;
+  const done = { onSuccess: onClose, onError: (cause: unknown) => setError(t(fallbackErrorKey(cause))) };
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="break-all">{t("external.deleteTitle", { address: account.address })}</DialogTitle>
+          <DialogTitle className={only ? "break-all" : undefined}>
+            {only
+              ? t("external.deleteTitle", { address: only.address })
+              : t("external.deleteManyTitle", { count: accounts.length })}
+          </DialogTitle>
           <DialogDescription>
             {count === undefined
               ? stats.isError
                 ? t("common.failed")
                 : t("external.deleteCounting")
               : count > 0
-                ? t("external.deleteBody", { count })
-                : t("external.deleteBodyEmpty")}
+                ? t(copy.body, { count })
+                : t(copy.empty)}
           </DialogDescription>
         </DialogHeader>
         <p className="text-muted-foreground text-sm">
-          {t(account.ownApp ? "external.deleteHintOwn" : "external.deleteHint")}{" "}
+          {t(accounts.some((account) => account.ownApp) ? copy.hintOwn : copy.hint)}{" "}
           <a href={MICROSOFT_APPS_URL} target="_blank" rel="noreferrer" className={linkClass}>
             {t("external.deleteHow")}
           </a>
@@ -597,21 +624,25 @@ export function DeleteExternalDialog({ account, onClose }: { account: ExternalAc
         <ErrorText>{error}</ErrorText>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            {t("external.cancel")}
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
             variant="destructive"
-            disabled={count === undefined || remove.isPending}
+            disabled={count === undefined || remove.isPending || batch.isPending}
             onClick={() => {
               setError(null);
-              remove.mutate(account.id, {
-                onSuccess: onClose,
-                onError: (cause) => setError(t(fallbackErrorKey(cause))),
-              });
+              if (only) remove.mutate(only.id, done);
+              else batch.mutate({ action: "remove", ids }, done);
             }}
           >
-            {count ? t("external.deleteAction", { count }) : t("external.deleteActionEmpty")}
+            {only
+              ? count
+                ? t("external.deleteAction", { count })
+                : t("external.deleteActionEmpty")
+              : count
+                ? t("external.deleteManyAction", { count: accounts.length, mails: count })
+                : t("external.deleteManyActionEmpty", { count: accounts.length })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -619,23 +650,27 @@ export function DeleteExternalDialog({ account, onClose }: { account: ExternalAc
   );
 }
 
-/** 改分类：已经收进来的信跟着一起移过去 */
+/** 改分类（一个号，或勾选的多个号）：已经收进来的信跟着一起移过去 */
 export function MoveExternalDialog({
-  account,
+  accounts,
   categories,
   onClose,
   onMoved,
 }: {
-  account: ExternalAccount;
+  accounts: readonly ExternalAccount[];
   categories: readonly Category[];
   onClose: () => void;
-  onMoved: () => void;
+  /** 改好一个号以后叫一声（勾选多个号时不叫） */
+  onMoved?: () => void;
 }) {
   const { t } = useTranslation();
   const { move } = useExternalAction();
+  const batch = useExternalBatch();
   const id = useId();
-  const [categoryId, setCategoryId] = useState(account.categoryId ?? INBOX_CATEGORY_ID);
+  const only = accounts.length === 1 ? accounts[0] : undefined;
+  const [categoryId, setCategoryId] = useState(only?.categoryId ?? INBOX_CATEGORY_ID);
   const [error, setError] = useState<string | null>(null);
+  const onError = (cause: unknown) => setError(t(fallbackErrorKey(cause)));
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
@@ -643,173 +678,57 @@ export function MoveExternalDialog({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (categoryId === account.categoryId) return onClose();
+            if (only && categoryId === only.categoryId) return onClose();
             setError(null);
-            move.mutate(
-              { id: account.id, categoryId },
-              {
-                onSuccess: () => {
-                  onMoved();
-                  onClose();
+            if (only) {
+              move.mutate(
+                { id: only.id, categoryId },
+                {
+                  onSuccess: () => {
+                    onMoved?.();
+                    onClose();
+                  },
+                  onError,
                 },
-                onError: (cause) => setError(t(fallbackErrorKey(cause))),
-              },
-            );
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle className="break-all">{t("external.moveTitle", { address: account.address })}</DialogTitle>
-            <DialogDescription>{t("external.moveHint")}</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-1.5">
-            <label htmlFor={id} className="font-medium text-sm">
-              {t("mailbox.category")}
-            </label>
-            <CategorySelect
-              id={id}
-              value={categoryId}
-              onChange={setCategoryId}
-              categories={categories}
-              ariaLabel={t("mailbox.category")}
-            />
-          </div>
-          <ErrorText>{error}</ErrorText>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t("external.cancel")}
-            </Button>
-            <Button type="submit" disabled={move.isPending}>
-              {t("external.moveAction")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** 勾选多个号一起改分类：已经收进来的信跟着一起移过去 */
-export function MoveExternalManyDialog({
-  accounts,
-  categories,
-  onClose,
-}: {
-  accounts: readonly ExternalAccount[];
-  categories: readonly Category[];
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const batch = useExternalBatch();
-  const id = useId();
-  const [categoryId, setCategoryId] = useState(INBOX_CATEGORY_ID);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setError(null);
-            batch.mutate(
-              { action: "move", ids: accounts.map((account) => account.id), categoryId },
-              { onSuccess: onClose, onError: (cause) => setError(t(fallbackErrorKey(cause))) },
-            );
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{t("external.moveManyTitle", { count: accounts.length })}</DialogTitle>
-            <DialogDescription>{t("external.moveHint")}</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-1.5">
-            <label htmlFor={id} className="font-medium text-sm">
-              {t("mailbox.category")}
-            </label>
-            <CategorySelect
-              id={id}
-              value={categoryId}
-              onChange={setCategoryId}
-              categories={categories}
-              ariaLabel={t("mailbox.category")}
-            />
-          </div>
-          <ErrorText>{error}</ErrorText>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t("external.cancel")}
-            </Button>
-            <Button type="submit" disabled={batch.isPending}>
-              {t("external.moveAction")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** 勾选多个号一起删除：先说清楚一共会删几封信，并提示去微软账号里移除授权 */
-export function DeleteExternalManyDialog({
-  accounts,
-  onClose,
-}: {
-  accounts: readonly ExternalAccount[];
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const batch = useExternalBatch();
-  const [error, setError] = useState<string | null>(null);
-  const ids = accounts.map((account) => account.id);
-  const stats = useQuery({
-    queryKey: [...keys.externalAccounts, "stats", ids.join(",")],
-    queryFn: () => fetchExternalStatsMany(ids),
-    staleTime: 0,
-    gcTime: 0,
-  });
-  const count = stats.data?.messages;
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("external.deleteManyTitle", { count: accounts.length })}</DialogTitle>
-          <DialogDescription>
-            {count === undefined
-              ? stats.isError
-                ? t("common.failed")
-                : t("external.deleteCounting")
-              : count > 0
-                ? t("external.deleteManyBody", { count })
-                : t("external.deleteManyBodyEmpty")}
-          </DialogDescription>
-        </DialogHeader>
-        <p className="text-muted-foreground text-sm">
-          {t(accounts.some((account) => account.ownApp) ? "external.deleteManyHintOwn" : "external.deleteManyHint")}{" "}
-          <a href={MICROSOFT_APPS_URL} target="_blank" rel="noreferrer" className={linkClass}>
-            {t("external.deleteHow")}
-          </a>
-        </p>
-        <ErrorText>{error}</ErrorText>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            {t("external.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={count === undefined || batch.isPending}
-            onClick={() => {
-              setError(null);
-              batch.mutate(
-                { action: "remove", ids },
-                { onSuccess: onClose, onError: (cause) => setError(t(fallbackErrorKey(cause))) },
               );
-            }}
-          >
-            {count
-              ? t("external.deleteManyAction", { count: accounts.length, mails: count })
-              : t("external.deleteManyActionEmpty", { count: accounts.length })}
-          </Button>
-        </DialogFooter>
+            } else {
+              batch.mutate(
+                { action: "move", ids: accounts.map((account) => account.id), categoryId },
+                { onSuccess: onClose, onError },
+              );
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle className={only ? "break-all" : undefined}>
+              {only
+                ? t("external.moveTitle", { address: only.address })
+                : t("external.moveManyTitle", { count: accounts.length })}
+            </DialogTitle>
+            <DialogDescription>{t("external.moveHint")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <label htmlFor={id} className="font-medium text-sm">
+              {t("mailbox.category")}
+            </label>
+            <CategorySelect
+              id={id}
+              value={categoryId}
+              onChange={setCategoryId}
+              categories={categories}
+              ariaLabel={t("mailbox.category")}
+            />
+          </div>
+          <ErrorText>{error}</ErrorText>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={move.isPending || batch.isPending}>
+              {t("external.moveAction")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

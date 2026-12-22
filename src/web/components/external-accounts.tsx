@@ -2,12 +2,7 @@ import { FolderInput, Pause, Play, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  DeleteExternalDialog,
-  DeleteExternalManyDialog,
-  MoveExternalDialog,
-  MoveExternalManyDialog,
-} from "@/components/external-dialogs";
+import { DeleteExternalDialog, MoveExternalDialog } from "@/components/external-dialogs";
 import { ExternalRow } from "@/components/external-row";
 import { BatchButton, PickBar, usePicked } from "@/components/manage/pick-bar";
 import { SearchField } from "@/components/page";
@@ -15,7 +10,7 @@ import { ToggleGroup } from "@/components/toggle-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
-import { type Category, type ExternalAccount, useExternalBatch } from "@/lib/queries";
+import { type Category, type ExternalAccount, useExternalBatch, useExternalTotals } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | ExternalAccount["status"];
@@ -37,6 +32,8 @@ export function ExternalAccounts({
 }) {
   const { t } = useTranslation();
   const batch = useExternalBatch();
+  // 每个号收进来几封信：整页取一次，还没数出来时各行先不显示
+  const totals = useExternalTotals().data;
   const [status, setStatus] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -64,10 +61,8 @@ export function ExternalAccounts({
   const picks = usePicked(items, batch.reset);
   const picked = picks.pickedItems;
 
-  const run = (action: "pause" | "resume", from: (account: ExternalAccount) => boolean) => {
-    const ids = picked.filter(from).map((account) => account.id);
-    if (ids.length > 0) batch.mutate({ action, ids });
-  };
+  const pausable = picked.filter((account) => account.status !== "paused");
+  const resumable = picked.filter((account) => account.status === "paused");
 
   const options = [
     { value: "all" as const, label: <Count name={t("external.filter.all")} count={accounts.length} /> },
@@ -88,18 +83,18 @@ export function ExternalAccounts({
           error={batch.error ? t(fallbackErrorKey(batch.error)) : null}
           actions={
             <>
-              {picked.some((account) => account.status !== "paused") ? (
+              {pausable.length > 0 ? (
                 <BatchButton
                   icon={<Pause />}
                   label={t("external.pause")}
-                  onClick={() => run("pause", (account) => account.status !== "paused")}
+                  onClick={() => batch.mutate({ action: "pause", ids: pausable.map((account) => account.id) })}
                 />
               ) : null}
-              {picked.some((account) => account.status === "paused") ? (
+              {resumable.length > 0 ? (
                 <BatchButton
                   icon={<Play />}
                   label={t("external.resume")}
-                  onClick={() => run("resume", (account) => account.status === "paused")}
+                  onClick={() => batch.mutate({ action: "resume", ids: resumable.map((account) => account.id) })}
                 />
               ) : null}
               <BatchButton
@@ -139,6 +134,7 @@ export function ExternalAccounts({
               <ExternalRow
                 key={account.id}
                 account={account}
+                messages={totals?.get(account.id)}
                 categories={categories}
                 onReauth={() => onReauth(account)}
                 picked={picks.has(account.id)}
@@ -148,21 +144,15 @@ export function ExternalAccounts({
           </ul>
         )}
       </div>
-      {moving?.length === 1 ? (
+      {moving ? (
         <MoveExternalDialog
-          account={moving[0] as ExternalAccount}
+          accounts={moving}
           categories={categories}
           onClose={() => setMoving(null)}
           onMoved={() => picks.clear()}
         />
-      ) : moving ? (
-        <MoveExternalManyDialog accounts={moving} categories={categories} onClose={() => setMoving(null)} />
       ) : null}
-      {deleting?.length === 1 ? (
-        <DeleteExternalDialog account={deleting[0] as ExternalAccount} onClose={() => setDeleting(null)} />
-      ) : deleting ? (
-        <DeleteExternalManyDialog accounts={deleting} onClose={() => setDeleting(null)} />
-      ) : null}
+      {deleting ? <DeleteExternalDialog accounts={deleting} onClose={() => setDeleting(null)} /> : null}
     </div>
   );
 }

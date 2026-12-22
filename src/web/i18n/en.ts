@@ -1126,7 +1126,6 @@ export const en: Messages = {
     doneHint: "The first email is usually Microsoft's “New app connected” notice.",
     done: "Done",
     addAnother: "Add another",
-    cancel: "Cancel",
     starting: "Getting a code from Microsoft…",
     startFailed: "Couldn't get a sign-in code from Microsoft. Try again.",
     retry: "Retry",

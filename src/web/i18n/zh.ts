@@ -1061,7 +1061,6 @@ export const zh = {
     doneHint: "微软的「新应用已连接」提醒信，通常就是收进来的第一封。",
     done: "完成",
     addAnother: "再加一个",
-    cancel: "取消",
     starting: "正在向微软要一个码…",
     startFailed: "没能向微软要到登录码，请再试一次。",
     retry: "重试",

@@ -11,26 +11,17 @@ import { cn } from "@/lib/utils";
 export const ROW_BUTTON =
   "absolute inset-0 cursor-default outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset";
 
-/**
- * 两种邮件行共用的字：发件人、主题、附件说明（第一个文件名，多的写"等 N 个附件"，没有附件是 null），
- * 以及整行按钮给读屏软件念的那句话。
- */
+const TAG = "shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4";
+
 /** 外部邮箱的标记：Outlook，和从 Outlook 垃圾箱收到的「垃圾箱」。列表和读信里都跟在发件人后面 */
 export function MailTags({ outlook, junk }: { outlook: boolean; junk: boolean }) {
   const { t } = useTranslation();
   if (!outlook && !junk) return null;
   return (
     <>
-      {outlook ? (
-        <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
-          {t("inbox.outlookTag")}
-        </span>
-      ) : null}
+      {outlook ? <span className={TAG}>{t("inbox.outlookTag")}</span> : null}
       {junk ? (
-        <span
-          title={t("inbox.junkTagHint")}
-          className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4"
-        >
+        <span title={t("inbox.junkTagHint")} className={TAG}>
           {t("inbox.junkTag")}
         </span>
       ) : null}
@@ -38,6 +29,10 @@ export function MailTags({ outlook, junk }: { outlook: boolean; junk: boolean })
   );
 }
 
+/**
+ * 两种邮件行共用的字：发件人、主题、附件说明（第一个文件名，多的写"等 N 个附件"，没有附件是 null），
+ * 以及整行按钮给读屏软件念的那句话。
+ */
 export function useRowText(
   mail: Pick<MailItem, "fromName" | "fromAddr" | "subject" | "isRead" | "attachment" | "attachmentCount">,
 ) {
