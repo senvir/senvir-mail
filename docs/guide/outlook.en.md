@@ -17,7 +17,7 @@ Once an Outlook personal mailbox (outlook.com, hotmail.com, live.com and so on) 
 
 It can:
 
-- Receive new mail for these accounts, from both the inbox and the junk folder, usually within seconds. Mail that came from the junk folder carries a “Junk” tag, and every such message has a small “Outlook” tag next to the sender.
+- Receive new mail for these accounts, from both the inbox and the junk folder, usually within seconds. Mail that came from the junk folder carries a “Junk” tag. In the inbox, categories and search results, these accounts' mail has a small “Outlook” tag next to the sender; when you view just one account, the whole page is its mail, so the “Outlook” tag is left off (the “Junk” tag still shows).
 - Handle that mail like any other: verification codes and links are detected, you can star it, search it, and have it cleaned up by each category's keep days, and the open API can fetch the latest code for the address.
 - Work without you registering an app with Microsoft or adding a card.
 
@@ -97,7 +97,7 @@ Each account in the list has a status:
 
 “Needs re-authorization” alerts you: a red dot appears on the “Settings” icon in the sidebar (hover to see how many accounts), and a number appears next to the “External mailboxes” tab. With many accounts, click “Needs re-authorization” in the summary above the list to show only those; you can also search by address or filter by category. “Error” and “Paused” don't alert.
 
-**Re-authorize**: click “Re-authorize” on the row (when you view just that account in the inbox, the header also has a red key button) and go through the same code sign-in as when connecting, using the same Microsoft account. When it's done, the status returns to normal and the category stays the same. Mail missed while the account was disconnected is picked up for the last 24 hours only; anything older isn't.
+**Re-authorize**: click “Re-authorize” on the row (when you view just that account in the inbox, the header also has a red key button) and go through the same code sign-in as when connecting, using the same Microsoft account. When it's done, the status returns to normal and the category stays the same. Mail missed while the account was disconnected is picked up however long it was disconnected, as long as Microsoft's sync position for the account is still valid (it carries on from where the last check stopped). Only when that position is no longer valid (Microsoft doesn't recognise it any more), or for an account's very first check, is it limited to the last 24 hours, and anything older isn't picked up.
 
 - If you sign in with a different account, it's added as a new one, and the original stays “Needs re-authorization”.
 - If it says Microsoft needs to verify the account, first sign in to that Microsoft account on Microsoft's side and complete the verification, then click “Re-authorize”.
