@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
-import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
+import { type MailEvent, type RealtimeEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
 
 /**
  * 实时推送的页面这一头：和服务器保持一条 WebSocket 连接，来新邮件时服务器推一条"某个地址来信了"。
@@ -46,12 +46,14 @@ export function usePollInterval(): number | false {
   return useLive() ? false : POLL_WHEN_OFFLINE_MS;
 }
 
-function parseEvent(data: unknown): MailEvent | null {
+function parseEvent(data: unknown): RealtimeEvent | null {
   if (typeof data !== "string") return null;
   try {
-    const event = JSON.parse(data) as Partial<MailEvent> | null;
-    return event?.type === "mail" && typeof event.addressId === "number" && typeof event.id === "number"
-      ? { type: "mail", addressId: event.addressId, id: event.id }
+    const event = JSON.parse(data) as Partial<MailEvent> | { type?: string } | null;
+    if (event?.type === "external") return { type: "external" };
+    const mail = event as Partial<MailEvent> | null;
+    return mail?.type === "mail" && typeof mail.addressId === "number" && typeof mail.id === "number"
+      ? { type: "mail", addressId: mail.addressId, id: mail.id }
       : null;
   } catch {
     return null;
@@ -61,11 +63,12 @@ function parseEvent(data: unknown): MailEvent | null {
 /**
  * 保持实时连接。
  * - onMail：来新邮件了。短时间来很多封时会合并，参数是这段时间里所有来信的地址。
+ * - onExternal：外部邮箱有号的状态变了（要重新授权了、暂停了…），重新拉红点、页签数字和外部邮箱列表。
  * - onResume：断过之后重新连上了。断着的时候可能漏了消息，这时要把列表重新拉一次。
  */
 export function useRealtime(
   enabled: boolean,
-  handlers: { onMail: (addressIds: number[]) => void; onResume: () => void },
+  handlers: { onMail: (addressIds: number[]) => void; onExternal: () => void; onResume: () => void },
 ) {
   const latest = useRef(handlers);
   latest.current = handlers;
@@ -151,7 +154,8 @@ export function useRealtime(
           return;
         }
         const event = parseEvent(message.data);
-        if (event) onEvent(event);
+        if (event?.type === "mail") onEvent(event);
+        else if (event?.type === "external") latest.current.onExternal();
       };
       ws.onclose = () => drop(ws);
       ws.onerror = () => drop(ws);

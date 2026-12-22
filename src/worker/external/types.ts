@@ -73,7 +73,7 @@ export interface ExternalSubscription {
  * 适配器出的错：
  * - invalid_grant：授权失效（改了密码、在微软那边撤销了授权），要重新授权；
  * - unauthorized：访问令牌被拒，换个新的再试；
- * - resync：增量位置失效了，从接入时间重新查；
+ * - resync：增量位置失效了，这个文件夹从上一次同步的时间往前一点重新查；
  * - network / rate_limited / server：临时的问题，下次再试（server 是对方 5xx；
  *   rate_limited 是 429 和 503，带着对方要求等多久）；
  * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了；
@@ -141,13 +141,16 @@ export interface ExternalAdapter {
   ): Promise<Exclude<DevicePollResult, { status: "pending" | "expired" }>>;
   /**
    * 查新信：从 state 接着往后查，只返回 since 之后收到的信。没查过就从 since 开始查第一遍。
-   * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）
+   * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）。
+   * 某个文件夹的增量位置对方不认了（resync）：只重置这个文件夹，从 resyncSince（给了才用，不给就是 since）重新查，
+   * 另一个文件夹照常接着查；重复收到的信靠邮件编号去重
    */
   fetchNewMessages(
     accessToken: string,
     state: ExternalSyncState,
     since: Date,
     take?: () => boolean,
+    resyncSince?: Date,
   ): Promise<ExternalChanges>;
   /** 取原信：返回原始的 .eml 内容 */
   fetchRawMessage(accessToken: string, id: string): Promise<Response>;

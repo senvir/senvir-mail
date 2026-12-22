@@ -1115,6 +1115,8 @@ export const en: Messages = {
     doneBody:
       "From now on, new mail it receives (including junk) appears in “{{category}}”. Older mail isn't imported.",
     doneReauthBody: "The account is back to normal and new mail will be fetched as usual.",
+    doneReauthPausedBody:
+      "Authorization updated. This account is still paused: select “Resume receiving” to fetch new mail.",
     doneHint: "The first email is usually Microsoft's “New app connected” notice.",
     done: "Done",
     addAnother: "Add another",

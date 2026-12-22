@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Email } from "postal-mime";
 
-import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
+import { type RealtimeEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
 import { attachmentContent, fullBody, parseMail, parseRaw } from "./mail/parse";
@@ -76,7 +76,7 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
-  private broadcast(tags: readonly string[], event: MailEvent): void {
+  private broadcast(tags: readonly string[], event: RealtimeEvent): void {
     const text = JSON.stringify(event);
     for (const tag of tags) {
       for (const ws of this.ctx.getWebSockets(tag)) {
@@ -87,6 +87,11 @@ export class RealtimeHub extends DurableObject<Env> {
         }
       }
     }
+  }
+
+  /** 外部邮箱有号的状态变了：通知开着的页面重新拉红点、页签数字和列表 */
+  announceExternal(): void {
+    this.broadcast([ADMIN_TAG], { type: "external" });
   }
 
   /**

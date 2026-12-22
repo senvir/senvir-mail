@@ -275,6 +275,14 @@ export function refreshMailData(qc: QueryClient) {
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
 }
 
+/** 外部邮箱有号的状态变了：重新拉红点和页签上的数字（计数）、外部邮箱列表、推送状态。不动邮件列表 */
+export function refreshExternalData(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.counts }),
+    qc.invalidateQueries({ queryKey: keys.externalAccounts }),
+  ]);
+}
+
 /** 未认领的地址建成正式邮箱 */
 export function useClaimAddress() {
   const qc = useQueryClient();

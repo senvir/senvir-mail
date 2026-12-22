@@ -89,7 +89,7 @@ type Phase =
   | { name: "expired"; userCode: string }
   | { name: "url"; session: UrlSession; text: string; busy: boolean; error: ConnectError | null; expired: boolean }
   | { name: "error"; error: ConnectError }
-  | { name: "done"; address: string; reauthorized: boolean; accountId: number; categoryId: number };
+  | { name: "done"; address: string; reauthorized: boolean; accountId: number; paused: boolean; categoryId: number };
 
 /**
  * 接入 Outlook 号的弹窗：输码登录（默认），输码用不了时换复制网址；传了 target 就是给这个号重新授权。
@@ -184,6 +184,7 @@ function ConnectForm({
         address: result.address,
         reauthorized: result.reauthorized,
         accountId: result.accountId,
+        paused: result.paused,
         categoryId: categoryRef.current,
       });
       for (const queryKey of [keys.externalAccounts, keys.categories, keys.counts]) {
@@ -280,15 +281,18 @@ function ConnectForm({
           <b className="min-w-0 break-all">{phase.address}</b>
         </p>
         <p className="text-sm">
-          {target
-            ? sameAccount
-              ? t("external.doneReauthBody")
-              : t(phase.reauthorized ? "external.doneOtherUpdated" : "external.doneOtherNew", {
-                  target: target.address,
-                })
-            : phase.reauthorized
-              ? t("external.doneReauthBody")
-              : t("external.doneBody", { category: categoryName })}
+          {phase.paused
+            ? // 暂停是用户自己选的：重新授权只换了令牌，号还停着
+              t("external.doneReauthPausedBody")
+            : target
+              ? sameAccount
+                ? t("external.doneReauthBody")
+                : t(phase.reauthorized ? "external.doneOtherUpdated" : "external.doneOtherNew", {
+                    target: target.address,
+                  })
+              : phase.reauthorized
+                ? t("external.doneReauthBody")
+                : t("external.doneBody", { category: categoryName })}
         </p>
         {phase.reauthorized || target ? null : (
           <p className="text-muted-foreground text-sm">{t("external.doneHint")}</p>

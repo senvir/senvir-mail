@@ -299,6 +299,8 @@ export const externalAccounts = sqliteTable(
     backoffUntil: integer("backoff_until", { mode: "timestamp_ms" }),
     /** 从什么时候起收信：恢复收信（暂停期间的信不补）、增量位置失效后从现在起收时更新；null 表示从接入时间起 */
     sinceAt: integer("since_at", { mode: "timestamp_ms" }),
+    /** 上一次把收件箱和垃圾箱都查完（没有因为额度中断）并存下增量位置的时间：某个文件夹的增量位置失效时，从这里往前一点重新收 */
+    syncedAt: integer("synced_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("external_accounts_account_id_idx").on(t.accountId),

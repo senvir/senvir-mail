@@ -35,8 +35,8 @@ const SESSION_PREFIX = "external.session.";
 /** 复制网址授权的会话（授权网址的 PKCE 校验串和 state）：10 分钟内有效 */
 const URL_SESSION_PREFIX = "external.url.";
 const URL_SESSION_MS = 10 * 60_000;
-/** 增量位置失效后"从现在起收"：往前多留一分钟，免得刚好在这一刻前后到的信漏掉 */
-const RESYNC_LOOKBACK_MS = 60_000;
+/** 某个文件夹的增量位置失效后重新收：从上一次同步的时间再往前留这么久的余量（重复的信有 external_id 唯一索引兜着） */
+const RESYNC_MARGIN_MS = 5 * 60_000;
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
 const EXPIRY_SKEW_MS = 60_000;
 /**
@@ -95,8 +95,11 @@ export type DevicePollPublic =
   | { status: "pending"; interval: number }
   | { status: "expired" }
   | { status: "error"; code: string }
-  /** accountId 是账号表里的编号：重新授权时界面靠它认出登录的是不是要修的那个号 */
-  | { status: "done"; address: string; reauthorized: boolean; accountId: number };
+  /**
+   * accountId 是账号表里的编号：重新授权时界面靠它认出登录的是不是要修的那个号；
+   * paused：这个号现在还是暂停的（暂停的号重新授权只换令牌，不替用户恢复收信），界面据此提示去点"恢复收信"
+   */
+  | { status: "done"; address: string; reauthorized: boolean; accountId: number; paused: boolean };
 
 export interface ExternalCheckResult {
   /** 这次收进了几封新信 */
@@ -140,6 +143,15 @@ export class SerialQueues {
     };
     next.then(done, done);
     return next;
+  }
+}
+
+/** 号的状态变了：告诉开着的页面重新拉红点、页签数字和列表。通知不出去不影响收信，也不往日志里带参数 */
+export async function announceExternal(env: Env): Promise<void> {
+  try {
+    await hub(env).announceExternal();
+  } catch {
+    console.error("external: could not announce a change");
   }
 }
 
@@ -301,8 +313,10 @@ async function completeLogin(
       categoryId,
     });
     if ("error" in saved) return { status: "error", code: saved.error };
+    let paused = false;
     if (saved.reauthorized) {
       const account = await getExternalAccount(db, saved.accountId);
+      paused = account?.status === "paused";
       if (account?.subscriptionId) {
         await adapterFor(provider)
           .deleteSubscription(login.tokens.accessToken, account.subscriptionId)
@@ -316,11 +330,18 @@ async function completeLogin(
         pushTriedAt: null,
       });
     }
-    return { status: "done", address: saved.address, reauthorized: saved.reauthorized, accountId: saved.accountId };
+    await announceExternal(env);
+    return {
+      status: "done",
+      address: saved.address,
+      reauthorized: saved.reauthorized,
+      accountId: saved.accountId,
+      paused,
+    };
   };
   if (!queue) return save();
   // 同一个号的保存和检查排同一个队：检查做到一半时重新授权，不会让旧检查最后把新令牌/状态盖掉
-  const existingId = await findExternalAccountId(db, { address: login.address, accountId: login.accountId });
+  const existingId = await findExternalAccountId(db, { address: login.address, accountId: login.accountId, clientId });
   return queue(existingId === null ? `new:${login.address.toLowerCase()}` : accountQueueKey(existingId), save);
 }
 
@@ -529,6 +550,8 @@ export async function checkAccount(
   let lastMailAt = account.lastMailAt;
   const fail = async (status: ExternalStatus, reason: string): Promise<ExternalCheckResult> => {
     await patchExternalAccount(db, accountId, { status, statusReason: reason });
+    // 状态变了（尤其是变成需要重新授权）：让开着的页面马上重新拉红点和列表
+    if (account.status !== status) await announceExternal(env);
     return { added, failed, status, reason, more: false };
   };
 
@@ -545,13 +568,17 @@ export async function checkAccount(
     // 解不开（密钥换了或密文坏了）：只能重新授权
     return fail("reauth", "invalid_grant");
   }
-  let state: ExternalSyncState = { inboxDelta: account.inboxDelta, junkDelta: account.junkDelta };
+  const state: ExternalSyncState = { inboxDelta: account.inboxDelta, junkDelta: account.junkDelta };
   let pendingList = await loadPending(store, accountId);
   let retriedAuth = false;
-  let resynced = false;
   let forceRefresh = options.reauthorize === true || options.refresh === true;
-  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻；增量位置失效后是现在
-  let since = account.sinceAt ?? account.createdAt;
+  // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
+  let softRefresh = options.refresh === true && options.reauthorize !== true;
+  // 从什么时候起收：接入时间；恢复收信后是恢复那一刻
+  const since = account.sinceAt ?? account.createdAt;
+  // 某个文件夹的增量位置失效时，那个文件夹从上一次同步往前一点重新收（不早于上面的起点）
+  const resyncSince = new Date(Math.max(since.getTime(), (account.syncedAt ?? since).getTime() - RESYNC_MARGIN_MS));
+  const checkStartedAt = new Date();
   const keepRaw = bucketOf(env) !== null;
 
   // 待重试的信里已经收过的（上一轮取到一半挂了之类）直接去掉：一条语句查完，不用一封封查
@@ -568,8 +595,14 @@ export async function checkAccount(
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh, budget);
+      try {
+        tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh, budget);
+      } catch (cause) {
+        const transient = cause instanceof ExternalError && (cause.code === "network" || cause.code === "server");
+        if (!(softRefresh && transient && tokens.expiresAt > Date.now() + EXPIRY_SKEW_MS)) throw cause;
+      }
       forceRefresh = false;
+      softRefresh = false;
 
       /** 取原信并入库（调用前已经查过它没收过；真有漏网的，入库时的唯一索引还会挡住） */
       const importOne = async (mail: { id: string; receivedAt: Date; from: string; junk: boolean }) => {
@@ -631,7 +664,7 @@ export async function checkAccount(
 
       // 查新信至少要两个请求（收件箱、垃圾箱各一个）；额度不够就留给下一轮，号的状态和增量位置都不动
       if (budget.left < 2) return await outOfBudget();
-      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, since, budget.take);
+      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, since, budget.take, resyncSince);
       if (changes.incomplete) more = true;
       // 这一批新信里已经收过的（比如在 Outlook 里改了已读又出现在增量里）：一条语句查完，不去取原信
       const seenNew = await seenIds(
@@ -675,9 +708,10 @@ export async function checkAccount(
         statusReason: null,
         lastMailAt,
         backoffUntil: null,
-        // 增量位置失效、从现在起收：把新的起点记下，以后再失效也不会翻出更早的信
-        ...(resynced ? { sinceAt: since } : {}),
+        // 两个文件夹都查完了（没有因为额度中断）：记下这个时间，以后某个文件夹的增量位置失效时从它往前一点重新收
+        ...(changes.incomplete ? {} : { syncedAt: checkStartedAt }),
       });
+      if (account.status !== "ok") await announceExternal(env);
       // 理顺推送订阅：出什么错都不影响这次检查
       await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(() => {
         console.error("external: push setup failed");
@@ -689,13 +723,7 @@ export async function checkAccount(
         if (cause.code === "unauthorized" && !retriedAuth) {
           retriedAuth = true;
           forceRefresh = true;
-          continue;
-        }
-        if (cause.code === "resync" && !resynced) {
-          // 微软那边不再认这个增量位置（断开太久）：断开期间的信补不回来，从现在起收
-          resynced = true;
-          state = { inboxDelta: null, junkDelta: null };
-          since = new Date(Math.max(since.getTime(), Date.now() - RESYNC_LOOKBACK_MS));
+          softRefresh = false;
           continue;
         }
         if (cause.code === "invalid_grant") {
@@ -712,7 +740,7 @@ export async function checkAccount(
           );
           return { added, failed, status: "error", reason: "rate_limited", more: false, retryAfterMs: wait };
         }
-        if (cause.code === "server" || cause.code === "http" || cause.code === "not_found") {
+        if (cause.code === "server" || cause.code === "http" || cause.code === "not_found" || cause.code === "resync") {
           return fail("error", "http");
         }
       }

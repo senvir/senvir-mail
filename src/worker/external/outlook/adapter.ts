@@ -129,6 +129,8 @@ function loginDone(body: TokenBody): DevicePollResult {
           ? claims.upn
           : null;
   if (!tokens || !address?.includes("@")) return { status: "error", code: "login_failed" };
+  // 账号 ID：优先用 oid；授权页不多加一行（不申请 profile）时 id_token 里没有 oid，只好用 sub。
+  // sub 对每个应用编号都不一样，所以认号时只在应用编号相同的前提下比较（见 findExternalAccountId）
   const accountId = typeof claims.oid === "string" ? claims.oid : typeof claims.sub === "string" ? claims.sub : null;
   return { status: "done", tokens, address: address.toLowerCase(), accountId };
 }
@@ -376,6 +378,7 @@ export const outlookAdapter: ExternalAdapter = {
     state: ExternalSyncState,
     since: Date,
     take: () => boolean = () => true,
+    resyncSince: Date = since,
   ): Promise<ExternalChanges> {
     let inboxDelta = state.inboxDelta;
     let junkDelta = state.junkDelta;
@@ -383,8 +386,11 @@ export const outlookAdapter: ExternalAdapter = {
     const messages: ExternalMailRef[] = [];
     for (const folder of FOLDERS) {
       const known = folder.key === "inbox" ? state.inboxDelta : state.junkDelta;
+      let folderSince = since;
       let url: string | undefined = known ?? initialDeltaUrl(folder.path, since);
+      let resynced = false;
       let nextDelta: string | null = null;
+      const found: ExternalMailRef[] = [];
       while (url) {
         // 请求额度用完：把还没翻的下一页地址当作增量位置存下，下一轮接着翻
         if (!take()) {
@@ -392,12 +398,26 @@ export const outlookAdapter: ExternalAdapter = {
           incomplete = true;
           break;
         }
-        const body = (await (await graphGet(url, accessToken)).json()) as DeltaBody;
-        collect(body.value, folder.key, since, messages);
+        let body: DeltaBody;
+        try {
+          body = (await (await graphGet(url, accessToken)).json()) as DeltaBody;
+        } catch (cause) {
+          // 对方不认这个文件夹的增量位置了：只重置它，从指定的时间重新查，另一个文件夹不受影响
+          if (cause instanceof ExternalError && cause.code === "resync" && !resynced) {
+            resynced = true;
+            folderSince = resyncSince;
+            url = initialDeltaUrl(folder.path, folderSince);
+            found.length = 0;
+            continue;
+          }
+          throw cause;
+        }
+        collect(body.value, folder.key, folderSince, found);
         if (body["@odata.deltaLink"]) nextDelta = body["@odata.deltaLink"];
         url = body["@odata.nextLink"];
       }
       if (!nextDelta) throw new ExternalError("http", "delta link missing");
+      messages.push(...found);
       if (folder.key === "inbox") inboxDelta = nextDelta;
       else junkDelta = nextDelta;
     }

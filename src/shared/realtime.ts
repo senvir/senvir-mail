@@ -15,3 +15,10 @@ export interface MailEvent {
   addressId: number;
   id: number;
 }
+
+/** 服务器推给页面的消息：外部邮箱有号的状态变了（要重新授权了、暂停了、恢复了、删了…）。不带内容，页面自己重新拉计数和列表 */
+export interface ExternalEvent {
+  type: "external";
+}
+
+export type RealtimeEvent = MailEvent | ExternalEvent;

@@ -14,6 +14,7 @@ import { QueryCounter, RequestBudget } from "./external/types";
 import { REJECT_UNKNOWN } from "./mail/recipient";
 import { hub } from "./realtime";
 import { originOf } from "./routes/external";
+import { sweepRawOrphans } from "./storage";
 import { type Client, clearData, client, envWith, fakeEmail, PASSWORD, rawMail, spyDb } from "./test/helpers";
 
 // 微软的接口全部用假 fetch 答（只在测试里）。令牌和账号地址不打印。
@@ -916,7 +917,7 @@ describe("立即检查", () => {
     expect(ms.rawCalls.filter((id) => id === "later-1")).toHaveLength(2);
   });
 
-  it("增量位置失效（410 或 syncStateNotFound）后从接入时间重新查", async () => {
+  it("增量位置失效（410 或 syncStateNotFound）后，这个文件夹重新查（刚接入时就是从接入时间起）", async () => {
     await connect(admin);
     const account = (await accountsOf(admin))[0];
     const stored = await dbAccount();
@@ -2189,10 +2190,16 @@ describe("状态判断和提醒", () => {
     });
     expect(await countsOf()).toBe(1);
 
-    // 重新授权恢复；再遇到网络错误：状态是出错，排好下一次检查，红点和数字都不出
+    // 重新授权恢复；再遇到网络错误：状态是出错，排好下一次检查，红点和数字都不出。
+    // （手里的访问令牌还有一分钟以上时会退回用它收信，见后面那条；这里让它快过期，没法再用）
     ms.onRefresh = null;
     await connect(admin);
     expect(await countsOf()).toBe(0);
+    ms.onRefresh = () => ({
+      status: 200,
+      body: { access_token: "short", refresh_token: "short-r", expires_in: 30 },
+    });
+    await checkRoute(account.id);
     ms.onRefresh = () => {
       throw new TypeError("fetch failed");
     };
@@ -2243,6 +2250,7 @@ describe("重新授权", () => {
       address: "person@outlook.com",
       reauthorized: true,
       accountId: account.id,
+      paused: false,
     });
     expect(await listRow()).toMatchObject({ status: "ok", statusReason: null, categoryId: account.categoryId });
     expect(await accountsOf(admin)).toHaveLength(1);
@@ -2262,39 +2270,110 @@ describe("重新授权", () => {
     expect((await listRow()).messages).toBe(1);
   });
 
-  it("增量位置已经失效（410）：从现在起收，断开期间更早的信不补，也不翻出接入之前的信", async () => {
+  it("重新授权后增量位置已经失效（410）：断开期间的信从上一次同步往前一点补回来，接入之前的信不收", async () => {
     await connect(admin);
     const account = await listRow();
     ms.onDelta = emptyDeltaAt(1);
     await checkRoute(account.id);
-    // 接入已经是几天前的事
-    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
-      .bind(Date.now() - 3 * 86_400_000)
+    // 接入是三天前的事，上一次同步是三小时前
+    const synced = Date.now() - 3 * 3_600_000;
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?, synced_at = ?")
+      .bind(Date.now() - 3 * 86_400_000, synced)
       .run();
     revoke();
     await checkRoute(account.id);
     ms.onRefresh = null;
     await connect(admin);
 
+    ms.onDelta = (url) => {
+      if (url === deltaLink("inbox", 1)) return { status: 410, body: {} };
+      return url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 2))
+        : deltaResponse(
+            [
+              deltaItem("gap", new Date(synced + 3_600_000)),
+              deltaItem("before-last-sync", new Date(synced - 3_600_000)),
+              deltaItem("fresh", new Date()),
+            ],
+            deltaLink("inbox", 2),
+          );
+    };
+    ms.onRaw = () => new Response(rawMail({ subject: "补信", text: "验证码 654321", from: "Site <no@site.test>" }));
+    expect((await service.runDue()).added).toBe(2);
+    expect([...ms.rawCalls].sort()).toEqual(["fresh", "gap"]);
+  });
+
+  it("只有一个文件夹的增量位置失效：只重置它，从上一次同步往前一点重新收；另一个文件夹接着上次的位置查", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = emptyDeltaAt(1);
+    await checkRoute(account.id);
+    const synced = Date.now() - 2 * 3_600_000;
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?, synced_at = ?")
+      .bind(Date.now() - 3 * 86_400_000, synced)
+      .run();
+
     const urls: string[] = [];
     ms.onDelta = (url) => {
       urls.push(url);
-      if (url === deltaLink("inbox", 1)) return { status: 410, body: {} };
-      const old = deltaItem("old", new Date(Date.now() - 10 * 60_000));
-      const fresh = deltaItem("fresh", new Date());
-      return url.includes("/junkemail/")
-        ? deltaResponse([], deltaLink("junkemail", 2))
-        : deltaResponse([old, fresh], deltaLink("inbox", 2));
+      if (url === deltaLink("junkemail", 1)) return { status: 410, body: {} };
+      if (url === deltaLink("inbox", 1)) {
+        return deltaResponse([deltaItem("inbox-new", new Date())], deltaLink("inbox", 2));
+      }
+      return deltaResponse(
+        [
+          deltaItem("junk-gap", new Date(synced + 30 * 60_000)),
+          deltaItem("junk-in-margin", new Date(synced - 60_000)),
+          deltaItem("junk-old", new Date(synced - 3_600_000)),
+        ],
+        deltaLink("junkemail", 2),
+      );
     };
-    ms.onRaw = () => new Response(rawMail({ subject: "新信", text: "验证码 654321", from: "Site <no@site.test>" }));
-    expect((await service.runDue()).added).toBe(1);
-    expect(ms.rawCalls).toEqual(["fresh"]);
-    // 重新查的起点是"一分钟前"，不是三天前的接入时间
-    const initial = urls.find((url) => url.includes("$filter="));
-    const since = Date.parse(decodeURIComponent(initial ?? "").match(/receivedDateTime ge (\S+)/)?.[1] ?? "");
-    expect(Math.abs(since - (Date.now() - 60_000))).toBeLessThan(15_000);
-    const stored = await env.DB.prepare("SELECT since_at FROM external_accounts").first<{ since_at: number | null }>();
-    expect(Math.abs((stored?.since_at ?? 0) - since)).toBeLessThan(2000);
+    ms.onRaw = () => new Response(rawMail({ subject: "补信", text: "验证码 135790", from: "Site <no@site.test>" }));
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ added: 3, status: "ok" });
+    expect([...ms.rawCalls].sort()).toEqual(["inbox-new", "junk-gap", "junk-in-margin"]);
+    // 收件箱接着上次的位置查，没有重置；垃圾箱重置了，起点是上一次同步往前五分钟
+    expect(urls.filter((url) => url.includes("/inbox/"))).toEqual([deltaLink("inbox", 1)]);
+    const filter = urls.find((url) => url.includes("/junkemail/") && url.includes("$filter="));
+    const from = Date.parse(decodeURIComponent(filter ?? "").match(/receivedDateTime ge (\S+)/)?.[1] ?? "");
+    expect(Math.abs(from - (synced - 5 * 60_000))).toBeLessThan(2000);
+    const stored = await env.DB.prepare("SELECT inbox_delta, junk_delta FROM external_accounts").first<{
+      inbox_delta: string;
+      junk_delta: string;
+    }>();
+    expect(stored).toEqual({ inbox_delta: deltaLink("inbox", 2), junk_delta: deltaLink("junkemail", 2) });
+    // 已经收过的信再碰上也不会收两份
+    ms.onDelta = (url) => {
+      if (url === deltaLink("junkemail", 2)) return { status: 410, body: {} };
+      return url.includes("/junkemail/")
+        ? deltaResponse([deltaItem("junk-gap", new Date())], deltaLink("junkemail", 3))
+        : deltaResponse([], deltaLink("inbox", 3));
+    };
+    ms.rawCalls.length = 0;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ added: 0, status: "ok" });
+    expect(ms.rawCalls).toEqual([]);
+  });
+
+  it("恢复收信后增量位置失效：重新收的起点不早于恢复那一刻，暂停期间的信还是不补", async () => {
+    await connectSubscribed();
+    const account = await listRow();
+    await admin.send("POST", `/external/${account.id}/pause`);
+    await admin.send("POST", `/external/${account.id}/resume`);
+    ms.onDelta = emptyDeltaAt(1);
+    await service.runDue(Date.now() + 1000);
+    const stored = await env.DB.prepare("SELECT since_at FROM external_accounts").first<{ since_at: number }>();
+    await env.DB.prepare("UPDATE external_accounts SET synced_at = ?")
+      .bind(Date.now() - 3_600_000)
+      .run();
+    const urls: string[] = [];
+    ms.onDelta = (url) => {
+      urls.push(url);
+      return url === deltaLink("inbox", 1) ? { status: 410, body: {} } : emptyDeltaAt(2)(url);
+    };
+    await checkRoute(account.id);
+    const filter = urls.find((url) => url.includes("/inbox/") && url.includes("$filter="));
+    const from = Date.parse(decodeURIComponent(filter ?? "").match(/receivedDateTime ge (\S+)/)?.[1] ?? "");
+    expect(from).toBeGreaterThanOrEqual(stored?.since_at ?? Infinity);
   });
 
   it("登录的是别的号：当作新加一个号（放进同一个分类），原来的号还是需要重新授权", async () => {
@@ -2344,7 +2423,8 @@ describe("重新授权", () => {
     ms.onDelta = (url) => emptyDelta(url);
     expect((await admin.send("POST", `/external/${account.id}/pause`)).status).toBe(200);
     const { polled } = await connect(admin);
-    expect(polled).toMatchObject({ status: "done", reauthorized: true });
+    // 弹窗要知道号还停着，提示去点"恢复收信"，不能说"已恢复正常"
+    expect(polled).toMatchObject({ status: "done", reauthorized: true, paused: true });
     expect(await listRow()).toMatchObject({ status: "paused", statusReason: null });
     expect((await accountRow())?.next_check_at).toBeNull();
   });
@@ -2899,5 +2979,183 @@ describe("ExternalHub 外壳：暂停、恢复、删除、复制网址", () => {
     expect(await stub.remove(saved.accountId)).toEqual({ deleted: 0 });
     expect(await stub.remove(saved.accountId)).toBeNull();
     expect(await accountRow()).toBeNull();
+  });
+});
+
+// ───────────────────────────── 第三步评审后的修改 ─────────────────────────────
+
+describe("立即检查先换令牌遇到暂时性错误", () => {
+  it("网络错误或对方 5xx：手里的访问令牌还没过期就接着用它收信，不标成出错；明确失效才是需要重新授权", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+
+    ms.onRefresh = () => {
+      throw new TypeError("fetch failed");
+    };
+    ms.graphCalls.length = 0;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", reason: null });
+    expect(ms.refreshCalls).toEqual(["rt-1"]);
+    expect(ms.graphCalls.length).toBeGreaterThan(0);
+    expect(ms.graphCalls.every((call) => call.auth === "Bearer at-1")).toBe(true);
+
+    ms.onRefresh = () => ({ status: 500, body: {} });
+    ms.graphCalls.length = 0;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "ok", reason: null });
+    expect(ms.graphCalls.every((call) => call.auth === "Bearer at-1")).toBe(true);
+    expect(await listRow()).toMatchObject({ status: "ok", statusReason: null });
+    expect(await countsOf()).toBe(0);
+
+    // 微软明确说授权失效：照旧要重新授权
+    revoke();
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "reauth", reason: "invalid_grant" });
+  });
+
+  it("手里的访问令牌快过期时没法再用：换令牌碰上网络错误才算出错；对方说请求太多照旧按它说的等", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    ms.onRefresh = () => ({ status: 200, body: { access_token: "short", refresh_token: "short-r", expires_in: 30 } });
+    await checkRoute(account.id);
+    ms.onRefresh = () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ status: "error", reason: "network" });
+    // 对方说请求太多（429）：不退回缓存，也不算出错，按它说的等
+    await env.DB.prepare("UPDATE external_accounts SET status = 'ok', status_reason = NULL").run();
+    ms.onRefresh = () => ({ status: 429, body: {}, headers: { "retry-after": "120" } });
+    ms.graphCalls.length = 0;
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ reason: "rate_limited" });
+    expect(ms.graphCalls).toHaveLength(0);
+  });
+
+  it("自动检查（不是手动立即检查）不强制换令牌，所以也没有退回缓存这回事", async () => {
+    await connect(admin);
+    ms.onDelta = (url) => emptyDelta(url);
+    ms.refreshCalls.length = 0;
+    expect((await service.runDue()).accounts).toBe(1);
+    expect(ms.refreshCalls).toHaveLength(0);
+  });
+});
+
+describe("暂停的号重新授权、状态实时推送、账号 ID、删除后的原文", () => {
+  it("号的状态变了（变成需要重新授权）时给开着的页面推一条实时消息；状态没变不推", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) => emptyDelta(url);
+    const res = await admin.call("/realtime", {
+      headers: { Upgrade: "websocket", Origin: "https://mail.test", "Sec-WebSocket-Protocol": "sm.v1" },
+    });
+    expect(res.status).toBe(101);
+    const socket = res.webSocket;
+    if (!socket) throw new Error("no websocket");
+    socket.accept();
+    const messages: string[] = [];
+    socket.addEventListener("message", (event) => {
+      messages.push(String(event.data));
+    });
+
+    await checkRoute(account.id);
+    await sleep(60);
+    expect(messages).toEqual([]);
+
+    revoke();
+    await checkRoute(account.id);
+    await vi.waitFor(() => expect(messages).toEqual([JSON.stringify({ type: "external" })]));
+
+    // 重新授权、暂停、恢复、删除也会推
+    ms.onRefresh = null;
+    await connect(admin);
+    await vi.waitFor(() => expect(messages).toHaveLength(2));
+    await admin.send("POST", `/external/${account.id}/pause`);
+    await vi.waitFor(() => expect(messages).toHaveLength(3));
+    socket.close();
+  });
+
+  it("账号 ID 只在应用编号相同时才用来认号：别的应用编号下碰巧一样的 ID 不会认错；同一个地址换了编号照旧按地址认", async () => {
+    const OWN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    await connect(admin, { email: "a@outlook.com", oid: "same-id" });
+    await admin.send("PATCH", "/settings", { external: { clientId: OWN } });
+    // 另一个人用自己的编号登录，ID 碰巧一样：是另一个号
+    const other = await connect(admin, { email: "b@outlook.com", oid: "same-id" });
+    expect(other.polled).toMatchObject({ status: "done", address: "b@outlook.com", reauthorized: false });
+    expect(await accountsOf(admin)).toHaveLength(2);
+    // 同一个地址换了编号再授权：ID 对不上，按地址认出来，记住新的编号和新的 ID
+    const again = await connect(admin, { email: "a@outlook.com", oid: "a-under-own-app" });
+    expect(again.polled).toMatchObject({ status: "done", address: "a@outlook.com", reauthorized: true });
+    expect(await accountsOf(admin)).toHaveLength(2);
+    const stored = await env.DB.prepare(
+      "SELECT e.account_id, e.client_id FROM external_accounts e JOIN addresses a ON a.id = e.address_id WHERE a.address = 'a@outlook.com'",
+    ).first<{ account_id: string; client_id: string }>();
+    expect(stored).toEqual({ account_id: "a-under-own-app", client_id: OWN });
+  });
+
+  it("删除后，信在附件存储里的原文记进 raw_orphans，清理之后文件也没了", async () => {
+    await connect(admin);
+    const account = await listRow();
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], deltaLink("junkemail", 1))
+        : deltaResponse([deltaItem("m-1", new Date()), deltaItem("m-2", new Date())], deltaLink("inbox", 1));
+    ms.onRaw = (id) => new Response(rawMail({ subject: `信 ${id}`, text: "验证码 778899", from: "S <no@site.test>" }));
+    expect(await (await checkRoute(account.id)).json()).toMatchObject({ added: 2 });
+    const keys = (
+      await env.DB.prepare("SELECT r2_key FROM messages WHERE r2_key IS NOT NULL").all<{ r2_key: string }>()
+    ).results
+      .map((row) => row.r2_key)
+      .sort();
+    expect(keys).toHaveLength(2);
+    expect(await env.MAIL_BUCKET?.get(keys[0] as string)).not.toBeNull();
+
+    // 直接调服务（不经过路由，免得路由顺手把原文清了）：删完留下了待清理的名单
+    expect(await service.remove(account.id)).toEqual({ deleted: 2 });
+    const orphans = async () =>
+      (await env.DB.prepare("SELECT key FROM raw_orphans").all<{ key: string }>()).results.map((row) => row.key).sort();
+    expect(await orphans()).toEqual(keys);
+    expect(await sweepRawOrphans(env, getDb(env))).toBe(2);
+    expect(await orphans()).toEqual([]);
+    expect(await env.MAIL_BUCKET?.get(keys[0] as string)).toBeNull();
+  });
+
+  it("检查正在进行时重新授权：令牌排在检查后面写，不会被旧检查换来的令牌盖掉", async () => {
+    await connect(admin);
+    const account = await listRow();
+    let release = () => {};
+    ms.onDeltaGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const delta = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    ms.onDeltaStart = reached;
+    ms.onDelta = (url) => emptyDelta(url);
+
+    // 立即检查先换了令牌（存下 refresh-r1），然后卡在查新信上
+    const checking = checkRoute(account.id).then((res) => res.json());
+    await delta;
+    // 这时同一个号重新输码登录（输码登录拿到的是 rt-1）：保存要排在检查后面
+    ms.poll = "ok";
+    const start = await (await admin.send("POST", "/external/device")).json<StartBody>();
+    let saved = false;
+    const polling = admin
+      .send("POST", `/external/device/${start.sessionId}/poll`, { categoryId: INBOX_CATEGORY_ID })
+      .then((res) => {
+        saved = true;
+        return res.json();
+      });
+    await sleep(80);
+    expect(saved).toBe(false);
+
+    ms.onDeltaGate = null;
+    ms.onDeltaStart = null;
+    release();
+    expect(await checking).toMatchObject({ status: "ok" });
+    expect(await polling).toMatchObject({ status: "done", reauthorized: true });
+
+    // 库里最后存的是重新授权拿到的那一份：下一次立即检查换令牌用的是 rt-1，不是旧检查换来的 refresh-r1
+    ms.refreshCalls.length = 0;
+    await checkRoute(account.id);
+    expect(ms.refreshCalls).toEqual(["rt-1"]);
   });
 });

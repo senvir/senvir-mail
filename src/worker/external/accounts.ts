@@ -68,16 +68,18 @@ export type SaveExternalAccountResult =
 /**
  * 这个接入身份对应的已有账号编号：先按微软账号 ID 认，没有账号 ID（或者还没存过）时再按地址认。
  * 用别名登录同一个号时，只有账号 ID 认得出它。
+ * 账号 ID 只在应用编号相同时才比：授权没带 oid 时存的是 sub，而 sub 对每个应用编号都不一样，
+ * 换了应用编号以后同一个号的 sub 对不上，就退回按地址认（遗留：换了编号又用别名登录，会多出一个号）。
  */
 export async function findExternalAccountId(
   db: Db,
-  identity: { address: string; accountId: string | null },
+  identity: { address: string; accountId: string | null; clientId: string },
 ): Promise<number | null> {
   if (identity.accountId) {
     const byId = await db
       .select({ id: externalAccounts.id })
       .from(externalAccounts)
-      .where(eq(externalAccounts.accountId, identity.accountId))
+      .where(and(eq(externalAccounts.accountId, identity.accountId), eq(externalAccounts.clientId, identity.clientId)))
       .get();
     if (byId) return byId.id;
   }
@@ -92,7 +94,7 @@ export async function findExternalAccountId(
 }
 
 /**
- * 接入或重新授权：同一个号（按微软账号 ID 认，没有时按地址认）再接一次只是更新它的令牌和状态，不会多出一个号。
+ * 接入或重新授权：同一个号（按微软账号 ID 认，应用编号不同或没有账号 ID 时按地址认）再接一次只是更新它的令牌和状态，不会多出一个号。
  * 已经接过的号保留原来的分类和地址。
  */
 export async function saveExternalAccount(db: Db, input: SaveExternalAccountInput): Promise<SaveExternalAccountResult> {
@@ -103,7 +105,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
       .select({ id: externalAccounts.id, addressId: externalAccounts.addressId, address: addresses.address })
       .from(externalAccounts)
       .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
-      .where(eq(externalAccounts.accountId, identity))
+      .where(and(eq(externalAccounts.accountId, identity), eq(externalAccounts.clientId, input.clientId)))
       .get();
     if (existing) {
       await db.update(externalAccounts).set(reauthSet(input)).where(eq(externalAccounts.id, existing.id));
@@ -221,6 +223,7 @@ export function getExternalAccount(db: Db, accountId: number) {
       statusReason: externalAccounts.statusReason,
       createdAt: externalAccounts.createdAt,
       sinceAt: externalAccounts.sinceAt,
+      syncedAt: externalAccounts.syncedAt,
       lastMailAt: externalAccounts.lastMailAt,
       subscriptionId: externalAccounts.subscriptionId,
       subscriptionExpiresAt: externalAccounts.subscriptionExpiresAt,
@@ -252,6 +255,7 @@ export interface ExternalAccountPatch {
   pushTriedAt?: Date | null;
   backoffUntil?: Date | null;
   sinceAt?: Date | null;
+  syncedAt?: Date | null;
 }
 
 export async function patchExternalAccount(db: Db, accountId: number, patch: ExternalAccountPatch): Promise<void> {

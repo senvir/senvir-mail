@@ -1051,6 +1051,7 @@ export const zh = {
     doneReauthTitle: "已重新授权",
     doneBody: "从现在起，它收到的新信（包括进了垃圾邮件的）会出现在「{{category}}」里。接入之前的旧信不导入。",
     doneReauthBody: "状态已恢复正常，之后的新信照常收进来。",
+    doneReauthPausedBody: "授权已更新，这个号仍是暂停状态，要收信请点「恢复收信」。",
     doneHint: "微软的「新应用已连接」提醒信，通常就是收进来的第一封。",
     done: "完成",
     addAnother: "再加一个",

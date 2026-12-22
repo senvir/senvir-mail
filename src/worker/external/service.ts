@@ -7,6 +7,7 @@ import { externalAccounts } from "../db/schema";
 import { deleteExternalAddress, externalMessageCount, getExternalAccount, patchExternalAccount } from "./accounts";
 import {
   accountQueueKey,
+  announceExternal,
   CHECK_QUERIES,
   checkAccount,
   type DevicePollPublic,
@@ -199,6 +200,7 @@ export class ExternalService {
         pushReason: null,
         pushTriedAt: null,
       });
+      await announceExternal(this.env);
       return true;
     });
   }
@@ -219,8 +221,10 @@ export class ExternalService {
         inboxDelta: null,
         junkDelta: null,
         sinceAt: new Date(),
+        syncedAt: null,
         nextCheckAt: new Date(),
       });
+      await announceExternal(this.env);
       await this.rearm(EVENT_GAP_MS);
       return true;
     });
@@ -238,6 +242,7 @@ export class ExternalService {
       await deleteExternalAddress(db, account.addressId);
       await this.store.delete(pendingKey(accountId));
       this.waiting.delete(accountId);
+      await announceExternal(this.env);
       return { deleted };
     });
   }
