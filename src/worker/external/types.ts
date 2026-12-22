@@ -59,9 +59,18 @@ export interface ExternalChanges {
  * - invalid_grant：授权失效（改了密码、在微软那边撤销了授权），要重新授权；
  * - unauthorized：访问令牌被拒，换个新的再试；
  * - resync：增量位置失效了，从接入时间重新查；
- * - network / rate_limited / http：临时的问题，下次再试
+ * - network / rate_limited / server：临时的问题，下次再试（server 是对方 5xx）；
+ * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了
  */
-export type ExternalErrorCode = "invalid_grant" | "unauthorized" | "resync" | "network" | "rate_limited" | "http";
+export type ExternalErrorCode =
+  | "invalid_grant"
+  | "unauthorized"
+  | "resync"
+  | "network"
+  | "rate_limited"
+  | "server"
+  | "not_found"
+  | "http";
 
 export class ExternalError extends Error {
   constructor(

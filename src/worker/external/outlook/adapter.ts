@@ -64,6 +64,8 @@ async function postToken(params: URLSearchParams): Promise<{ status: number; bod
   } catch {
     throw new ExternalError("network");
   }
+  // 微软那边 5xx：暂时不可用，下次再试
+  if (res.status >= 500) throw new ExternalError("server");
   const body = (await res.json().catch(() => ({}))) as TokenBody;
   return { status: res.status, body };
 }
@@ -109,8 +111,11 @@ async function graphGet(url: string, accessToken: string): Promise<Response> {
   const status = res.status;
   const body = await res.text().catch(() => "");
   if (status === 401) throw new ExternalError("unauthorized");
-  if (status === 429 || status === 503) throw new ExternalError("rate_limited");
+  if (status === 429) throw new ExternalError("rate_limited");
+  // 所有 5xx 都是暂时性问题：这一轮不前进，下次再试
+  if (status >= 500) throw new ExternalError("server");
   if (status === 410 || /syncStateNotFound|ResyncRequired/i.test(body)) throw new ExternalError("resync");
+  if (status === 404) throw new ExternalError("not_found");
   throw new ExternalError("http", `graph ${status}`);
 }
 
@@ -146,6 +151,7 @@ export const outlookAdapter: ExternalAdapter = {
     } catch {
       throw new ExternalError("network");
     }
+    if (res.status >= 500) throw new ExternalError("server");
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || typeof body.device_code !== "string" || typeof body.user_code !== "string") {
       throw new ExternalError("http", `devicecode ${res.status}`);
@@ -211,7 +217,7 @@ export const outlookAdapter: ExternalAdapter = {
     if (code === "invalid_grant" || code === "interaction_required" || code === "consent_required") {
       throw new ExternalError("invalid_grant", code);
     }
-    if (status === 429 || status === 503) throw new ExternalError("rate_limited");
+    if (status === 429) throw new ExternalError("rate_limited");
     throw new ExternalError("http", `token ${status} ${code}`);
   },
 

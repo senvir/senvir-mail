@@ -579,31 +579,78 @@ describe("立即检查", () => {
     expect((await accountsOf(admin))[0]).toMatchObject({ status: "reauth", statusReason: "invalid_grant" });
   });
 
-  it("一封信失败只跳过这一封并记数，delta 位置照常保存，后面的信不受影响", async () => {
+  it("Graph 5xx 是暂时性错误：这一轮不前进 delta 位置，下次检查再试", async () => {
     await connect(admin);
     const account = (await accountsOf(admin))[0];
     const stored = await dbAccount();
     const t0 = (stored?.created_at ?? 0) + 1000;
+    const inboxLink = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1";
+    const junkLink = "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1";
+    const goodRaw = () =>
+      new Response(rawMail({ subject: "恢复了", text: "验证码 888888", from: "Site <no-reply@site.test>" }));
+    const inboxOk = (url: string) => {
+      if (url.includes("/junkemail/")) return deltaResponse([], junkLink);
+      return deltaResponse([deltaItem("srv-1", new Date(t0))], inboxLink);
+    };
+    ms.onDelta = inboxOk;
+
+    for (const status of [500, 502, 504]) {
+      ms.onRaw = () => new Response("boom", { status });
+      const res = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
+      expect(res).toEqual({ added: 0, failed: 0, status: "error", reason: "http" });
+      const delta = await env.DB.prepare("SELECT inbox_delta FROM external_accounts").first<{
+        inbox_delta: string | null;
+      }>();
+      expect(delta?.inbox_delta).toBeNull();
+    }
+    // 增量接口本身 502 也一样不前进
+    ms.onDelta = (url) => (url.includes("/junkemail/") ? deltaResponse([], junkLink) : { status: 502, body: {} });
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "error",
+      reason: "http",
+    });
+
+    // 微软恢复后，下次检查从原来的位置重新查，把这封信收进来
+    ms.onDelta = inboxOk;
+    ms.onRaw = () => goodRaw();
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 1,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    const delta = await env.DB.prepare("SELECT inbox_delta FROM external_accounts").first<{
+      inbox_delta: string | null;
+    }>();
+    expect(delta?.inbox_delta).toBe(inboxLink);
+  });
+
+  it("暂时失败的信记进待重试，下次检查先补收，成功后从列表移除", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    const inboxLink = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1";
+    const junkLink = "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1";
     ms.onDelta = (url) =>
       url.includes("/junkemail/")
-        ? deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1")
-        : deltaResponse(
-            [
-              deltaItem("bad-http", new Date(t0)),
-              deltaItem("bad-parse", new Date(t0 + 1)),
-              deltaItem("good-1", new Date(t0 + 2)),
-            ],
-            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1",
-          );
+        ? deltaResponse([], junkLink)
+        : deltaResponse([deltaItem("retry-1", new Date(t0)), deltaItem("good-1", new Date(t0 + 1))], inboxLink);
     const huge = `Subject: hi\r\nX-Padding: ${"a".repeat(2.2 * 1024 * 1024)}\r\n\r\nbody`;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     ms.onRaw = (id) => {
-      if (id === "bad-http") return new Response("nope", { status: 500 });
-      if (id === "bad-parse") return new Response(huge);
+      if (id === "retry-1") return new Response(huge);
       return new Response(rawMail({ subject: "好信", text: "验证码 333333", from: "Site <no-reply@site.test>" }));
     };
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const first = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
-    expect(first).toEqual({ added: 1, failed: 2, status: "ok", reason: null });
+    expect(first).toEqual({ added: 1, failed: 0, status: "ok", reason: null });
+    // delta 位置照常前进，后面的信不受影响
+    const delta = await env.DB.prepare("SELECT inbox_delta FROM external_accounts").first<{
+      inbox_delta: string | null;
+    }>();
+    expect(delta?.inbox_delta).toBe(inboxLink);
     // 日志里不记地址、令牌和信的内容
     const logged = errors.mock.calls
       .flat()
@@ -611,11 +658,8 @@ describe("立即检查", () => {
       .join("\n");
     expect(logged).not.toContain("person@outlook.com");
     expect(logged).not.toContain("at-1");
-    expect(logged).not.toContain("好信");
-    const subjects = await env.DB.prepare("SELECT subject FROM messages").all<{ subject: string }>();
-    expect(subjects.results.map((row) => row.subject)).toEqual(["好信"]);
 
-    // 下次检查从新存下来的增量位置接着查，不会被前面失败的信卡住
+    // 下次检查：先重试列表里的信（这次成功了），再查 delta 里的新信
     ms.onDelta = (url) => {
       if (url.includes("/junkemail/")) {
         return deltaResponse(
@@ -625,17 +669,171 @@ describe("立即检查", () => {
       }
       if (url.includes("i-1")) {
         return deltaResponse(
-          [deltaItem("good-2", new Date(t0 + 3))],
+          [deltaItem("new-1", new Date(t0 + 2))],
           "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-2",
         );
       }
-      return deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-3");
+      return deltaResponse([], inboxLink);
     };
-    ms.onRaw = () =>
-      new Response(rawMail({ subject: "第二封", text: "验证码 444444", from: "Site <no-reply@site.test>" }));
+    const rawCalls: string[] = [];
+    ms.onRaw = (id) => {
+      rawCalls.push(id);
+      return new Response(rawMail({ subject: id, text: "验证码 444444", from: "Site <no-reply@site.test>" }));
+    };
     const second = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
-    expect(second).toEqual({ added: 1, failed: 0, status: "ok", reason: null });
-    expect(ms.graphCalls.some((call) => call.url.includes("i-1"))).toBe(true);
+    expect(second).toEqual({ added: 2, failed: 0, status: "ok", reason: null });
+    expect(rawCalls[0]).toBe("retry-1");
+    expect(rawCalls).toContain("new-1");
+    const rows = await env.DB.prepare("SELECT external_id FROM messages").all<{ external_id: string }>();
+    expect(rows.results.map((row) => row.external_id).sort()).toEqual(["good-1", "new-1", "retry-1"]);
+
+    // 再查一次：已经成功的信不再重试
+    rawCalls.length = 0;
+    ms.onDelta = (url) =>
+      deltaResponse(
+        [],
+        url.includes("/junkemail/")
+          ? "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-3"
+          : "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-3",
+      );
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(rawCalls).toEqual([]);
+  });
+
+  it("暂时失败的信重试满 5 次还失败才放弃，算进失败数", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    let round = 1;
+    ms.onDelta = (url) => {
+      if (url.includes("/junkemail/")) {
+        return deltaResponse(
+          [],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j",
+        );
+      }
+      if (url.includes("$filter=receivedDateTime")) {
+        return deltaResponse(
+          [deltaItem("bad-1", new Date(t0))],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1",
+        );
+      }
+      round += 1;
+      return deltaResponse(
+        [],
+        `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-${round}`,
+      );
+    };
+    ms.onRaw = () => new Response("bad", { status: 400 });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const check = async () => (await admin.send("POST", `/external/${account?.id}/check`)).json();
+
+    // 第一次失败：进待重试列表，还不算放弃
+    expect(await check()).toEqual({ added: 0, failed: 0, status: "ok", reason: null });
+    expect(ms.rawCalls).toHaveLength(1);
+    // 重试 1 到 4 次：还在列表里
+    for (let i = 0; i < 4; i++) {
+      expect(await check()).toEqual({ added: 0, failed: 0, status: "ok", reason: null });
+    }
+    expect(ms.rawCalls).toHaveLength(5);
+    // 第 5 次重试还失败：放弃，算进失败数
+    expect(await check()).toEqual({ added: 0, failed: 1, status: "ok", reason: null });
+    expect(ms.rawCalls).toHaveLength(6);
+    // 之后不再重试
+    expect(await check()).toEqual({ added: 0, failed: 0, status: "ok", reason: null });
+    expect(ms.rawCalls).toHaveLength(6);
+    const logged = errors.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join("\n");
+    expect(logged).not.toContain("person@outlook.com");
+    expect(logged).not.toContain("at-1");
+  });
+
+  it("取信返回 404 直接放弃，不进待重试也不算失败", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1")
+        : deltaResponse(
+            [deltaItem("gone-1", new Date(t0)), deltaItem("good-1", new Date(t0 + 1))],
+            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1",
+          );
+    ms.onRaw = (id) =>
+      id === "gone-1"
+        ? new Response("missing", { status: 404 })
+        : new Response(rawMail({ subject: "好信", text: "验证码 999999", from: "Site <no-reply@site.test>" }));
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 1,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(ms.rawCalls.filter((id) => id === "gone-1")).toHaveLength(1);
+
+    ms.onDelta = (url) =>
+      deltaResponse(
+        [],
+        url.includes("/junkemail/")
+          ? "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-2"
+          : "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-2",
+      );
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(ms.rawCalls.filter((id) => id === "gone-1")).toHaveLength(1);
+
+    // 待重试里的信之后变成 404：也直接拿掉，不再重试也不计失败
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-3")
+        : url.includes("i-2")
+          ? deltaResponse(
+              [deltaItem("later-1", new Date(t0 + 2))],
+              "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-3",
+            )
+          : deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-4");
+    ms.onRaw = () => new Response("bad", { status: 403 });
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    ms.onDelta = (url) =>
+      deltaResponse(
+        [],
+        url.includes("/junkemail/")
+          ? "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-4"
+          : "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-4",
+      );
+    ms.onRaw = () => new Response("missing", { status: 404 });
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(ms.rawCalls.filter((id) => id === "later-1")).toHaveLength(2);
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(ms.rawCalls.filter((id) => id === "later-1")).toHaveLength(2);
   });
 
   it("增量位置失效（410 或 syncStateNotFound）后从接入时间重新查", async () => {

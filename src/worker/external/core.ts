@@ -231,18 +231,65 @@ async function accessTokenFor(
   return refreshed;
 }
 
+/** 某封暂时没收进来的信：存在 DO 存储里，之后每次检查先重试它 */
+interface PendingMail {
+  id: string;
+  /** 对方收到这封信的时间（毫秒时间戳） */
+  receivedAt: number;
+  from: string;
+  junk: boolean;
+  /** 已经失败了几次：第一次失败算 1，之后每次重试失败加 1 */
+  failures: number;
+}
+
+const PENDING_PREFIX = "external.pending.";
+/** 第一次失败之后再重试这么多次，还失败就放弃（一共试 MAX_RETRIES + 1 次） */
+const MAX_RETRIES = 5;
+
+const pendingKey = (accountId: number) => `${PENDING_PREFIX}${accountId}`;
+
+async function loadPending(store: ExternalStore, accountId: number): Promise<PendingMail[]> {
+  return (await store.get<PendingMail[]>(pendingKey(accountId))) ?? [];
+}
+
+async function savePending(store: ExternalStore, accountId: number, pending: PendingMail[]): Promise<void> {
+  if (pending.length === 0) await store.delete(pendingKey(accountId));
+  else await store.put(pendingKey(accountId), pending);
+}
+
+/** 这些错说明这一轮检查本身没做成（令牌、网络、限流、对方 5xx、同步位置失效），要交给外层重试，不能当这封信坏了 */
+function isTransient(cause: unknown): boolean {
+  return (
+    cause instanceof ExternalError &&
+    (cause.code === "unauthorized" ||
+      cause.code === "resync" ||
+      cause.code === "network" ||
+      cause.code === "rate_limited" ||
+      cause.code === "invalid_grant" ||
+      cause.code === "server")
+  );
+}
+
 /**
  * 检查一个号：收它收件箱和垃圾箱里接入之后的新信，收进 SenvirMail。
  * 同一个号同时只会有一个检查在跑（排队在 hub.ts 里做）；失败时记下状态和原因，不往外抛。
+ *
+ * 一封信的失败分三种：
+ * - 对方 5xx、网络、限流：这一轮不前进（不存新的增量位置），下次检查再试；
+ * - 404（信已经被删或移走）：直接放弃；
+ * - 其余（解析失败、入库失败、别的 4xx）：记进这个号在 DO 存储里的待重试列表，增量位置照常前进，
+ *   之后每次检查先重试；重试满 MAX_RETRIES 次还失败才放弃，算进失败数。
  */
 export async function checkAccount(store: ExternalStore, env: Env, accountId: number): Promise<ExternalCheckResult> {
   const db = getDb(env);
   const account = await getExternalAccount(db, accountId);
   if (!account) return { added: 0, failed: 0, status: "error", reason: "not_found" };
   const adapter = adapterFor(account.provider);
+  let added = 0;
+  let failed = 0;
   const fail = async (status: ExternalStatus, reason: string): Promise<ExternalCheckResult> => {
     await patchExternalAccount(db, accountId, { status, statusReason: reason });
-    return { added: 0, failed: 0, status, reason };
+    return { added, failed, status, reason };
   };
 
   let tokens: ExternalTokens;
@@ -253,63 +300,100 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
     return fail("reauth", "invalid_grant");
   }
   let state: ExternalSyncState = { inboxDelta: account.inboxDelta, junkDelta: account.junkDelta };
+  let pendingList = await loadPending(store, accountId);
   let retriedAuth = false;
   let resynced = false;
   let forceRefresh = false;
   let lastMailAt = account.lastMailAt;
+  const keepRaw = bucketOf(env) !== null;
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh);
       forceRefresh = false;
-      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt);
-      const keepRaw = bucketOf(env) !== null;
-      let added = 0;
-      let failed = 0;
-      for (const mail of changes.messages) {
-        // 一封信解析或入库失败只跳过这一封、记个数，不让整个号卡在这封信上：delta 位置照常往前存
+
+      /** 取原信并入库；已经收过的算成功（重试时可能重复拿到） */
+      const importOne = async (mail: { id: string; receivedAt: Date; from: string; junk: boolean }) => {
+        const seen = await db.select({ id: messages.id }).from(messages).where(eq(messages.externalId, mail.id)).get();
+        if (seen) return;
+        const raw = await adapter.fetchRawMessage(tokens.accessToken, mail.id);
+        const row = await hub(env).ingest(
+          {
+            addressId: account.addressId,
+            to: account.address,
+            from: mail.from,
+            rawSize: Number(raw.headers.get("content-length")) || 0,
+            keepRaw,
+            receivedAt: mail.receivedAt,
+            externalId: mail.id,
+            fromJunk: mail.junk,
+          },
+          raw.body as ReadableStream<Uint8Array>,
+        );
+        if (row.id !== null) {
+          added += 1;
+          if (!lastMailAt || mail.receivedAt.getTime() > lastMailAt.getTime()) lastMailAt = mail.receivedAt;
+        }
+      };
+
+      // 先重试之前没进来的信
+      for (const item of [...pendingList]) {
         try {
-          // 已经收过的（改动过标记的旧信、上次中途失败重试时重复拿到的）不再取原信
-          const seen = await db
-            .select({ id: messages.id })
-            .from(messages)
-            .where(eq(messages.externalId, mail.id))
-            .get();
-          if (seen) continue;
-          const raw = await adapter.fetchRawMessage(tokens.accessToken, mail.id);
-          const row = await hub(env).ingest(
-            {
-              addressId: account.addressId,
-              to: account.address,
-              from: mail.from,
-              rawSize: Number(raw.headers.get("content-length")) || 0,
-              keepRaw,
-              receivedAt: mail.receivedAt,
-              externalId: mail.id,
-              fromJunk: mail.junk,
-            },
-            raw.body as ReadableStream<Uint8Array>,
-          );
-          if (row.id !== null) {
-            added += 1;
-            if (!lastMailAt || mail.receivedAt.getTime() > lastMailAt.getTime()) lastMailAt = mail.receivedAt;
-          }
+          await importOne({
+            id: item.id,
+            receivedAt: new Date(item.receivedAt),
+            from: item.from,
+            junk: item.junk,
+          });
+          pendingList = pendingList.filter((entry) => entry.id !== item.id);
+          await savePending(store, accountId, pendingList);
         } catch (cause) {
-          // 令牌/权限、网络、限流、同步位置失效要交给外层重试或重新同步；其余（这封信取不到、解析不了、存不进）跳过
-          if (
-            cause instanceof ExternalError &&
-            (cause.code === "unauthorized" ||
-              cause.code === "resync" ||
-              cause.code === "network" ||
-              cause.code === "rate_limited" ||
-              cause.code === "invalid_grant")
-          ) {
-            throw cause;
+          if (cause instanceof ExternalError && cause.code === "not_found") {
+            // 信已经被删或移走：直接放弃，不进失败数
+            pendingList = pendingList.filter((entry) => entry.id !== item.id);
+            await savePending(store, accountId, pendingList);
+            continue;
           }
-          failed += 1;
+          if (isTransient(cause)) throw cause;
+          const failures = item.failures + 1;
+          if (failures > MAX_RETRIES) {
+            failed += 1;
+            pendingList = pendingList.filter((entry) => entry.id !== item.id);
+          } else {
+            pendingList = pendingList.map((entry) => (entry.id === item.id ? { ...entry, failures } : entry));
+          }
+          await savePending(store, accountId, pendingList);
         }
       }
-      if (failed > 0) console.error(`external: skipped ${failed} message(s) that failed to import`);
+
+      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt);
+      for (const mail of changes.messages) {
+        try {
+          await importOne(mail);
+        } catch (cause) {
+          if (cause instanceof ExternalError && cause.code === "not_found") {
+            // 信已经被删或移走：直接放弃
+            continue;
+          }
+          if (isTransient(cause)) throw cause;
+          // 先记进待重试列表，不丢也不卡住后面的信
+          if (!pendingList.some((entry) => entry.id === mail.id)) {
+            pendingList = [
+              ...pendingList,
+              {
+                id: mail.id,
+                receivedAt: mail.receivedAt.getTime(),
+                from: mail.from,
+                junk: mail.junk,
+                failures: 1,
+              },
+            ];
+            await savePending(store, accountId, pendingList);
+          }
+        }
+      }
+
+      if (failed > 0) console.error(`external: gave up on ${failed} message(s) after retries`);
       await patchExternalAccount(db, accountId, {
         inboxDelta: changes.state.inboxDelta,
         junkDelta: changes.state.junkDelta,
@@ -333,7 +417,9 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
         if (cause.code === "invalid_grant") return fail("reauth", "invalid_grant");
         if (cause.code === "network") return fail("error", "network");
         if (cause.code === "rate_limited") return fail("error", "rate_limited");
-        if (cause.code === "http") return fail("error", "http");
+        if (cause.code === "server" || cause.code === "http" || cause.code === "not_found") {
+          return fail("error", "http");
+        }
       }
       // 不记错误对象：数据库错误里可能带着地址或令牌密文
       console.error("external: check failed unexpectedly");
