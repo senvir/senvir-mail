@@ -72,12 +72,10 @@ function retryAfterMs(res: Response): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
-async function postToken(
-  params: URLSearchParams,
-): Promise<{ status: number; body: TokenBody; retryAfterMs: number | undefined }> {
-  let res: Response;
+/** 向微软的授权服务发一个表单请求；连不上翻成 network */
+async function postForm(path: "/token" | "/devicecode", params: URLSearchParams): Promise<Response> {
   try {
-    res = await fetch(`${AUTHORITY}/token`, {
+    return await fetch(`${AUTHORITY}${path}`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: params,
@@ -86,6 +84,12 @@ async function postToken(
   } catch {
     throw new ExternalError("network");
   }
+}
+
+async function postToken(
+  params: URLSearchParams,
+): Promise<{ status: number; body: TokenBody; retryAfterMs: number | undefined }> {
+  const res = await postForm("/token", params);
   // 503 是"忙，请稍后"，按它说的时间等；其余 5xx：暂时不可用，下次再试
   if (res.status === 503) throw new ExternalError("rate_limited", undefined, retryAfterMs(res));
   if (res.status >= 500) throw new ExternalError("server");
@@ -284,17 +288,7 @@ export const outlookAdapter: ExternalAdapter = {
   provider: "outlook",
 
   async startDeviceLogin(clientId: string): Promise<DeviceLoginCode> {
-    let res: Response;
-    try {
-      res = await fetch(`${AUTHORITY}/devicecode`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ client_id: clientId, scope: SCOPE }),
-        signal: timeout(),
-      });
-    } catch {
-      throw new ExternalError("network");
-    }
+    const res = await postForm("/devicecode", new URLSearchParams({ client_id: clientId, scope: SCOPE }));
     if (res.status >= 500) throw new ExternalError("server");
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || typeof body.device_code !== "string" || typeof body.user_code !== "string") {

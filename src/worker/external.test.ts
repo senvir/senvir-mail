@@ -215,15 +215,24 @@ const freshMicrosoft = (): FakeMicrosoft => {
 class MemoryStore implements ExternalStore {
   private map = new Map<string, unknown>();
   puts: string[] = [];
+  /** 一共写进去多少字节（按 JSON 算）：看有没有"每动一下就整份重写" */
+  bytes = 0;
   async get<T>(key: string) {
     return this.map.get(key) as T | undefined;
   }
   async put<T>(key: string, value: T) {
+    // Durable Object 单个值最多 128 KiB：超了真的会抛错，假存储也一样
+    const size = JSON.stringify(value).length;
+    if (size > 128 * 1024) throw new RangeError("value too large");
+    this.bytes += size;
     this.puts.push(key);
     this.map.set(key, value);
   }
   async delete(keys: string | string[]) {
-    for (const key of Array.isArray(keys) ? keys : [keys]) this.map.delete(key);
+    const list = Array.isArray(keys) ? keys : [keys];
+    // 一次最多删 128 个键，Durable Object 也是这样
+    if (list.length > 128) throw new RangeError("too many keys");
+    for (const key of list) this.map.delete(key);
   }
   async list<T>({ prefix, limit }: { prefix: string; limit?: number }) {
     return new Map(
@@ -1736,8 +1745,7 @@ describe("定时兜底检查", () => {
     expect(new Set(ms.rawCalls).size).toBe(total);
     expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(total);
     // 没收完的那一轮，马上（几秒后）再排一轮，不是等一个间隔
-    const pending = await store.get<unknown[]>(`external.pending.${(await accountRow())?.id}`);
-    expect(pending).toBeUndefined();
+    expect([...(await store.list({ prefix: "external.pending." })).keys()]).toEqual([]);
   });
 
   it("请求额度连查新信的两个请求都不够时：不动号的状态和增量位置，标记没做完", async () => {
@@ -3963,5 +3971,228 @@ describe("ExternalHub 外壳：批量暂停、恢复、删除", () => {
     expect(await statuses()).toEqual(["ok", "ok", "ok"]);
     expect(await stub.removeMany([ids[0] as number, ids[1] as number, 999_999])).toEqual({ accounts: 2, deleted: 0 });
     expect(await statuses()).toEqual(["ok"]);
+  });
+});
+
+describe("评审后的修改", () => {
+  const backoffs = async () =>
+    (
+      await env.DB.prepare("SELECT backoff_until AS b FROM external_accounts ORDER BY id").all<{ b: number | null }>()
+    ).results.map((row) => row.b);
+  const setBackoff = () =>
+    env.DB.prepare("UPDATE external_accounts SET backoff_until = ?")
+      .bind(Date.now() + 3_600_000)
+      .run();
+  const pendingKeys = async () => [...(await store.list({ prefix: "external.pending." })).keys()];
+
+  it("重新授权、恢复收信（单个和批量）都会清掉旧的限流退避，不用再等它过期", async () => {
+    await connect(admin);
+    const [id] = await accountIds();
+
+    await setBackoff();
+    await connect(admin);
+    expect(await backoffs()).toEqual([null]);
+
+    await admin.send("POST", `/external/${id}/pause`);
+    await setBackoff();
+    expect((await admin.send("POST", `/external/${id}/resume`)).status).toBe(200);
+    expect(await backoffs()).toEqual([null]);
+
+    await admin.send("POST", "/external/batch", { action: "pause", ids: [id] });
+    await setBackoff();
+    expect(await (await admin.send("POST", "/external/batch", { action: "resume", ids: [id] })).json()).toEqual({
+      done: 1,
+    });
+    expect(await backoffs()).toEqual([null]);
+  });
+
+  it("额度用完后大量没取的信：待重试一封一个键，写入量跟信数成正比，每个值都远小于 128 KiB，下一轮按顺序接着取", async () => {
+    await connect(admin);
+    const [id] = await accountIds();
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
+      .bind(Date.now() - 60_000)
+      .run();
+    const total = 600;
+    const at = Date.now() + 1000;
+    // 微软真实的信编号有一百多个字符
+    const mailId = (i: number) => `AAMkA-${String(i).padStart(4, "0")}-${"x".repeat(150)}=`;
+    ms.onDelta = (url) =>
+      url.includes("/junkemail")
+        ? emptyDelta(url)
+        : deltaResponse(
+            Array.from({ length: total }, (_, i) => deltaItem(mailId(i), new Date(at + i))),
+            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=many",
+          );
+    ms.onRaw = (mail) =>
+      new Response(rawMail({ from: "Site <no-reply@site.test>", subject: mail.slice(0, 12), text: "hi" }));
+
+    const first = await checkAccount(store, env, id as number, { budget: new RequestBudget(45) });
+    expect(first.more).toBe(true);
+    expect(first.failed).toBe(0);
+    const keys = await pendingKeys();
+    expect(keys).toHaveLength(total - first.added);
+    expect(keys.length).toBeGreaterThan(500);
+    // 键都挂在这个号的前缀下，一封一个；总写入量大约就是这些信的大小之和，不是每封都把整份重写一遍
+    for (const key of keys) expect(key.startsWith(`external.pending.${id}.`)).toBe(true);
+    const onePending = JSON.stringify(await store.get(keys[0] as string)).length;
+    expect(store.bytes).toBeLessThan(keys.length * onePending * 2 + 100_000);
+    expect(store.puts.filter((key) => key.startsWith("external.pending.")).length).toBe(keys.length);
+
+    // 下一轮：先按收信时间顺序取待重试的信，取到的才从存储里拿掉，没取的原样留着、不重写
+    const putsBefore = store.puts.length;
+    ms.rawCalls.length = 0;
+    ms.onDelta = (url) => emptyDelta(url);
+    const second = await checkAccount(store, env, id as number, { budget: new RequestBudget(45) });
+    expect(second.added).toBeGreaterThan(0);
+    const fetched = [...ms.rawCalls];
+    expect(fetched).toEqual(keys.slice(0, fetched.length).map((key) => key.slice(`external.pending.${id}.`.length)));
+    expect(await pendingKeys()).toEqual(keys.slice(fetched.length));
+    expect(store.puts.length).toBe(putsBefore);
+
+    // 删号时待重试的信一起清掉（键比一次能删的 128 个多，要分批）
+    expect((await admin.send("DELETE", `/external/${id}`)).status).toBe(200);
+    expect(await pendingKeys()).toEqual([]);
+  });
+
+  it("批量删号也清掉待重试的信", async () => {
+    await connect(admin);
+    const [id] = await accountIds();
+    await store.put(`external.pending.${id}.some-mail`, {
+      id: "some-mail",
+      receivedAt: 1,
+      from: "a@b.c",
+      junk: false,
+      failures: 1,
+    });
+    await store.put(`external.pending.${(id as number) + 1}.other`, { id: "other" });
+    await admin.send("POST", "/external/batch", { action: "remove", ids: [id] });
+    // 别的号的（这里编号随便写的）不动
+    expect(await pendingKeys()).toEqual([`external.pending.${(id as number) + 1}.other`]);
+  });
+
+  describe("微软说要重新授权订阅", () => {
+    const reauthCalls = () => ms.subCalls.filter((call) => call.path.endsWith("/reauthorize"));
+
+    it("授权真的办成了才删标记；对方暂时出错时留着，下一轮再办", async () => {
+      await connectSubscribed();
+      const id = (await accountRow())?.id as number;
+      const key = `external.reauth.${id}`;
+      await service.notify([{ accountId: id, kind: "reauthorizationRequired" }]);
+      expect(await store.get(key)).toBe(true);
+
+      let failing = true;
+      ms.onSubscription = (call) =>
+        call.path.endsWith("/reauthorize") ? { status: failing ? 503 : 200, body: {} } : { status: 204 };
+      ms.onDelta = (url) => emptyDelta(url);
+
+      await service.runDue(Date.now() + 1000);
+      expect(reauthCalls()).toHaveLength(1);
+      expect(await store.get(key)).toBe(true);
+
+      failing = false;
+      await service.runDue(Date.now() + 86_400_000);
+      expect(reauthCalls()).toHaveLength(2);
+      expect(await store.get(key)).toBeUndefined();
+
+      // 办成之后不再重复
+      await service.runDue(Date.now() + 2 * 86_400_000);
+      expect(reauthCalls()).toHaveLength(2);
+    });
+
+    it("这一轮额度已经用完、没轮到重新授权时：不报办成；额度够了才报", async () => {
+      await connectSubscribed();
+      const id = (await accountRow())?.id as number;
+      ms.onDelta = (url) => emptyDelta(url);
+      let done = 0;
+      const onReauthorized = async () => {
+        done += 1;
+      };
+
+      // 换令牌 1 个、收件箱和垃圾箱 2 个，3 个请求就把额度用完了
+      await checkAccount(store, env, id, { budget: new RequestBudget(3), reauthorize: true, onReauthorized });
+      expect(done).toBe(0);
+      expect(reauthCalls()).toHaveLength(0);
+
+      await checkAccount(store, env, id, { budget: new RequestBudget(4), reauthorize: true, onReauthorized });
+      expect(done).toBe(1);
+      expect(reauthCalls()).toHaveLength(1);
+    });
+
+    it("微软检查整个失败（这里是网络不通）时标记也留着", async () => {
+      await connectSubscribed();
+      const id = (await accountRow())?.id as number;
+      const key = `external.reauth.${id}`;
+      await service.notify([{ accountId: id, kind: "reauthorizationRequired" }]);
+      ms.onRefresh = () => {
+        throw new TypeError("fetch failed");
+      };
+      await service.runDue(Date.now() + 1000);
+      expect(await store.get(key)).toBe(true);
+    });
+  });
+
+  describe("批量暂停", () => {
+    it("等的时候在途的检查把号改回正常、被第二次压下去的也算：个数和广播按两次合起来去重", async () => {
+      await connectSubscribed();
+      const [id] = await accountIds();
+      // 这个号已经是暂停的，所以第一次暂停不返回它
+      await env.DB.prepare("UPDATE external_accounts SET status = 'paused', next_check_at = NULL").run();
+      let announced = 0;
+      const fakeRealtime = {
+        idFromName: () => "hub",
+        get: () => ({
+          announceExternal: () => {
+            announced += 1;
+          },
+        }),
+      } as unknown as DurableObjectNamespace;
+      const counted = new ExternalService(
+        store,
+        envWith({ REALTIME: fakeRealtime as Env["REALTIME"] }),
+        async () => {},
+      );
+      // 等在途的检查做完时，它把号写回了正常
+      vi.spyOn(counted as unknown as { settle(ids: readonly number[]): Promise<unknown> }, "settle").mockImplementation(
+        async () => {
+          await env.DB.prepare("UPDATE external_accounts SET status = 'ok'").run();
+        },
+      );
+
+      expect(await counted.pauseMany([id as number])).toBe(1);
+      expect(announced).toBe(1);
+      expect((await env.DB.prepare("SELECT status FROM external_accounts").first<{ status: string }>())?.status).toBe(
+        "paused",
+      );
+      // 它有订阅，善后的活也记上了
+      expect([...(await store.list({ prefix: "external.release." })).keys()]).toHaveLength(1);
+    });
+  });
+
+  describe("微软的通知", () => {
+    it("一次通知条数再多也不截断：排在 500 条之后的重新授权通知照样处理，按订阅查账号只有一条语句", async () => {
+      const { clientState } = await connectSubscribed();
+      const account = await accountRow();
+      const watch = watchNotify();
+      const spy = spyDb();
+      const hooks = client("198.51.100.7", {}, envWith({ EXTERNAL: hubEnv.EXTERNAL, DB: spy.DB }));
+      const noise = Array.from({ length: 1200 }, (_, i) => ({
+        subscriptionId: `sub-noise-${i}`,
+        clientState: "x",
+        changeType: "created",
+      }));
+      const res = await hooks.call(
+        "/open/hooks/outlook",
+        hookBody([
+          ...noise,
+          { subscriptionId: account?.subscription_id, clientState, lifecycleEvent: "reauthorizationRequired" },
+        ]),
+      );
+      expect(res.status).toBe(202);
+      await Promise.all(watch.spy.mock.results.map((result) => result.value));
+      expect(watch.spy.mock.calls[0]?.[0]).toEqual([{ accountId: account?.id, kind: "reauthorizationRequired" }]);
+      const lookups = spy.calls.filter((call) => /from "external_accounts"/i.test(call.sql));
+      expect(lookups).toHaveLength(1);
+      expect(lookups[0]?.params).toHaveLength(1);
+    });
   });
 });

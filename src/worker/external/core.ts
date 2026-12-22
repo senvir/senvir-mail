@@ -134,6 +134,8 @@ interface CheckOptions {
   refresh?: boolean;
   /** 微软通知说要重新授权：强制换新令牌，并把这个号的订阅重新授权 */
   reauthorize?: boolean;
+  /** 重新授权真的办完了（或者已经没有订阅要授权了）才调；额度不够、对方暂时出错没办成时不调，调用方得留着这件事 */
+  onReauthorized?: () => Promise<unknown>;
   /** 这一轮的 D1 查询额度（env 里的数据库已经按它记数了）；不给就不限 */
   queries?: QueryCounter;
 }
@@ -603,16 +605,76 @@ interface PendingMail {
 const PENDING_PREFIX = "external.pending.";
 /** 第一次失败之后再重试这么多次，还失败就放弃（一共试 MAX_RETRIES + 1 次） */
 const MAX_RETRIES = 5;
+/** Durable Object 一次最多删 128 个键 */
+const STORE_DELETE_MAX = 128;
 
-export const pendingKey = (accountId: number) => `${PENDING_PREFIX}${accountId}`;
+/** 一个号的待重试信存成一封一个键：攒多了也不会撞上 Durable Object 单个值 128 KiB 的上限 */
+const pendingPrefix = (accountId: number) => `${PENDING_PREFIX}${accountId}.`;
 
-async function loadPending(store: ExternalStore, accountId: number): Promise<PendingMail[]> {
-  return (await store.get<PendingMail[]>(pendingKey(accountId))) ?? [];
+async function deleteKeys(store: ExternalStore, keys: readonly string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += STORE_DELETE_MAX) await store.delete(keys.slice(i, i + STORE_DELETE_MAX));
 }
 
-async function savePending(store: ExternalStore, accountId: number, pending: PendingMail[]): Promise<void> {
-  if (pending.length === 0) await store.delete(pendingKey(accountId));
-  else await store.put(pendingKey(accountId), pending);
+/** 清掉这些号的待重试信（号删除时用） */
+export async function clearPending(store: ExternalStore, accountIds: readonly number[]): Promise<void> {
+  for (const id of accountIds) await deleteKeys(store, [...(await store.list({ prefix: pendingPrefix(id) })).keys()]);
+}
+
+/**
+ * 一个号的待重试信：检查开始时读进内存，过程中只改内存，flush 时把改动一次写回存储（一封一个键），
+ * 不是每动一封就整份重写。信按收信时间排，重试也按这个顺序
+ */
+class PendingList {
+  private changed = new Set<string>();
+
+  private constructor(
+    private store: ExternalStore,
+    private prefix: string,
+    private mails: Map<string, PendingMail>,
+  ) {}
+
+  static async load(store: ExternalStore, accountId: number): Promise<PendingList> {
+    const prefix = pendingPrefix(accountId);
+    const stored = [...(await store.list<PendingMail>({ prefix })).values()];
+    stored.sort((a, b) => a.receivedAt - b.receivedAt || (a.id < b.id ? -1 : 1));
+    return new PendingList(store, prefix, new Map(stored.map((mail) => [mail.id, mail])));
+  }
+
+  get size(): number {
+    return this.mails.size;
+  }
+
+  has(id: string): boolean {
+    return this.mails.has(id);
+  }
+
+  /** 现在列表里的信（一份拷贝，边遍历边改也行） */
+  all(): PendingMail[] {
+    return [...this.mails.values()];
+  }
+
+  set(mail: PendingMail): void {
+    this.mails.set(mail.id, mail);
+    this.changed.add(mail.id);
+  }
+
+  remove(id: string): void {
+    if (this.mails.delete(id)) this.changed.add(id);
+  }
+
+  async flush(): Promise<void> {
+    const changed = [...this.changed];
+    this.changed.clear();
+    const gone: string[] = [];
+    const writes: Promise<void>[] = [];
+    for (const id of changed) {
+      const mail = this.mails.get(id);
+      if (mail) writes.push(this.store.put(`${this.prefix}${id}`, mail));
+      else gone.push(`${this.prefix}${id}`);
+    }
+    await Promise.all(writes);
+    await deleteKeys(this.store, gone);
+  }
 }
 
 /** 这些错说明这一轮检查本身没做成（令牌、网络、限流、对方 5xx、同步位置失效），要交给外层重试，不能当这封信坏了 */
@@ -695,6 +757,7 @@ export async function checkAccount(
   };
   /** 已经收进来的信的进度先存下（最近新信时间），号的状态不动，马上再排一轮 */
   const outOfBudget = async (): Promise<ExternalCheckResult> => {
+    await pending.flush();
     await saveLastMail();
     return { added, failed, status: account.status, reason: null, more: true };
   };
@@ -707,11 +770,7 @@ export async function checkAccount(
     return fail("reauth", "invalid_grant");
   }
   const state: ExternalSyncState = { inboxDelta: account.inboxDelta, junkDelta: account.junkDelta };
-  let pendingList = await loadPending(store, accountId);
-  const setPending = async (list: PendingMail[]) => {
-    pendingList = list;
-    await savePending(store, accountId, list);
-  };
+  const pending = await PendingList.load(store, accountId);
   let retriedAuth = false;
   let forceRefresh = options.reauthorize === true || options.refresh === true;
   // 手动"立即检查"先换令牌只是为了早点发现授权被撤销：换的时候碰上网络错误、对方 5xx，手里的访问令牌还没过期就接着用它收信
@@ -728,12 +787,12 @@ export async function checkAccount(
   const keepRaw = bucketOf(env) !== null;
 
   // 待重试的信里已经收过的（上一轮取到一半挂了之类）直接去掉：一条语句查完，不用一封封查
-  if (pendingList.length > 0) {
+  if (pending.size > 0) {
     const seen = await seenIds(
       db,
-      pendingList.map((item) => item.id),
+      pending.all().map((item) => item.id),
     );
-    if (seen.size > 0) await setPending(pendingList.filter((item) => !seen.has(item.id)));
+    for (const id of seen) pending.remove(id);
   }
 
   for (;;) {
@@ -771,7 +830,7 @@ export async function checkAccount(
       };
 
       // 先重试之前没进来的信
-      for (const item of [...pendingList]) {
+      for (const item of pending.all()) {
         try {
           await importOne({
             id: item.id,
@@ -779,7 +838,7 @@ export async function checkAccount(
             from: item.from,
             junk: item.junk,
           });
-          await setPending(pendingList.filter((entry) => entry.id !== item.id));
+          pending.remove(item.id);
         } catch (cause) {
           if (cause instanceof ExternalError && cause.code === "budget") {
             // 额度用完了：剩下的原样留着，下一轮接着取
@@ -788,18 +847,15 @@ export async function checkAccount(
           }
           if (cause instanceof ExternalError && cause.code === "not_found") {
             // 信已经被删或移走：直接放弃，不进失败数
-            await setPending(pendingList.filter((entry) => entry.id !== item.id));
+            pending.remove(item.id);
             continue;
           }
           if (isTransient(cause)) throw cause;
           const failures = item.failures + 1;
           const gaveUp = failures > MAX_RETRIES;
           if (gaveUp) failed += 1;
-          await setPending(
-            gaveUp
-              ? pendingList.filter((entry) => entry.id !== item.id)
-              : pendingList.map((entry) => (entry.id === item.id ? { ...entry, failures } : entry)),
-          );
+          if (gaveUp) pending.remove(item.id);
+          else pending.set({ ...item, failures });
         }
       }
 
@@ -825,22 +881,21 @@ export async function checkAccount(
           if (isTransient(cause)) throw cause;
           if (noBudget) more = true;
           // 先记进待重试列表，不丢也不卡住后面的信；额度用完的不算失败，下一轮直接取
-          if (!pendingList.some((entry) => entry.id === mail.id)) {
-            await setPending([
-              ...pendingList,
-              {
-                id: mail.id,
-                receivedAt: mail.receivedAt.getTime(),
-                from: mail.from,
-                junk: mail.junk,
-                failures: noBudget ? 0 : 1,
-              },
-            ]);
+          if (!pending.has(mail.id)) {
+            pending.set({
+              id: mail.id,
+              receivedAt: mail.receivedAt.getTime(),
+              from: mail.from,
+              junk: mail.junk,
+              failures: noBudget ? 0 : 1,
+            });
           }
         }
       }
 
       if (failed > 0) console.error(`external: gave up on ${failed} message(s) after retries`);
+      // 待重试的信先落到存储里，再前进增量位置：反过来的话中途挂了，没收进来的信就再也没人提了
+      await pending.flush();
       await patchExternalAccount(db, accountId, {
         inboxDelta: changes.state.inboxDelta,
         junkDelta: changes.state.junkDelta,
@@ -853,11 +908,17 @@ export async function checkAccount(
       });
       if (account.status !== "ok") await announceExternal(env);
       // 理顺推送订阅：出什么错都不影响这次检查
-      await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(() => {
-        console.error("external: push setup failed");
-      });
+      const settled = await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(
+        () => {
+          console.error("external: push setup failed");
+          return false;
+        },
+      );
+      if (options.reauthorize && settled) await options.onReauthorized?.();
       return { added, failed, status: "ok", reason: null, more };
     } catch (cause) {
+      // 不管这一轮怎么收场，已经攒下的待重试变动都要存住
+      await pending.flush();
       if (cause instanceof ExternalError) {
         if (cause.code === "budget") return outOfBudget();
         if (cause.code === "unauthorized" && !retriedAuth) {

@@ -19,7 +19,7 @@ import {
   setExternalCategoryMany,
   updateExternalAddress,
 } from "../external/accounts";
-import { externalHub } from "../external/hub";
+import { externalHub, type StartError } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
 import { pushSummary } from "../external/push";
 import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
@@ -69,6 +69,20 @@ export function originOf(requestUrl: string, forwardedProto: string | undefined)
 const siteOrigin = (c: Context) => originOf(c.req.url, c.req.header("x-forwarded-proto"));
 
 /**
+ * 登录第一步（输码、复制网址一样）向微软要码或授权网址，用的应用编号是设置里现在填的（没填就是 Thunderbird 的）。
+ * 这是回给页面的那一半：编号有问题回 400（界面指向「高级」），微软暂时连不上回 502；成功的回包带上是不是用了自己的编号
+ */
+async function startAuth<P extends PromiseLike<object>>(c: Context<AppEnv>, run: (clientId: string) => P) {
+  const clientId = await readClientId(c.var.db);
+  const started = await run(clientId);
+  if ("error" in started) {
+    const { error } = started as Extract<typeof started, StartError>;
+    return c.json({ error }, error === "microsoft_unavailable" ? 502 : 400);
+  }
+  return c.json({ ...(started as Exclude<typeof started, StartError>), ownApp: clientId !== OUTLOOK_CLIENT_ID });
+}
+
+/**
  * 设置页「外部邮箱」：已接入的号列表、输码登录和复制网址授权、立即检查、改备注和分类、暂停、恢复、删除。
  * 这里不碰令牌、也不直接请求微软：都交给 ExternalHub（见 external/hub.ts）。
  */
@@ -93,15 +107,8 @@ export const externalRoutes = new Hono<AppEnv>()
     return c.json({ push: await pushSummary(c.var.db, origin), lastRun });
   })
 
-  /** 输码登录第一步：向微软要个码，回给页面显示。用的应用编号是设置里现在填的（没填就是 Thunderbird 的） */
-  .post("/device", async (c) => {
-    const clientId = await readClientId(c.var.db);
-    const started = await externalHub(c.env).deviceStart("outlook", clientId);
-    // 编号有问题回 400（界面指向「高级」），微软暂时连不上回 502
-    if ("error" in started)
-      return c.json({ error: started.error }, started.error === "microsoft_unavailable" ? 502 : 400);
-    return c.json({ ...started, ownApp: clientId !== OUTLOOK_CLIENT_ID });
-  })
+  /** 输码登录第一步：向微软要个码，回给页面显示 */
+  .post("/device", (c) => startAuth(c, (clientId) => externalHub(c.env).deviceStart("outlook", clientId)))
 
   /** 输码登录第二步：页面隔几秒问一次；登录好了就在这一步建好账号（同一个号算重新授权） */
   .post("/device/:id/poll", jsonBody(categoryBody), async (c) => {
@@ -113,13 +120,7 @@ export const externalRoutes = new Hono<AppEnv>()
   })
 
   /** 复制网址授权第一步（输码用不了时的后备）：生成授权网址，回给页面让用户打开 */
-  .post("/url", async (c) => {
-    const clientId = await readClientId(c.var.db);
-    const started = await externalHub(c.env).urlStart("outlook", clientId);
-    if ("error" in started)
-      return c.json({ error: started.error }, started.error === "microsoft_unavailable" ? 502 : 400);
-    return c.json({ ...started, ownApp: clientId !== OUTLOOK_CLIENT_ID });
-  })
+  .post("/url", (c) => startAuth(c, (clientId) => externalHub(c.env).urlStart("outlook", clientId)))
 
   /** 复制网址授权第二步：用户登录后把浏览器地址栏里的整段网址粘回来，在这里换令牌、建号 */
   .post(

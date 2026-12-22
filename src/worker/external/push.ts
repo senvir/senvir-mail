@@ -80,6 +80,8 @@ async function diagnose(origin: string, provider: ExternalProvider, budget: Requ
  * - 快到期（或刚重新授权）：续；微软那边已经没了就重建；
  * - reauthorize：对方说要重新授权，没快到期时用刚换的新令牌 reauthorize，快到期时续一下（续也算重新授权）。
  * 出了任何临时性的错都不往外抛、不改状态，下次检查再来。
+ * 返回 false 只有一种情况：订阅在，要做的续订或重新授权没做成（请求额度不够、对方暂时出错），得留着下次再来；
+ * 其余（做成了、没有订阅可授权、推送本来就用不了）都是 true。
  */
 export async function syncPush(
   store: ExternalStore,
@@ -90,10 +92,10 @@ export async function syncPush(
   budget: RequestBudget,
   reauthorize: boolean,
   now = Date.now(),
-): Promise<void> {
-  if (!adapter.canPush()) return;
+): Promise<boolean> {
+  if (!adapter.canPush()) return true;
   const origin = await store.get<string>(ORIGIN_KEY);
-  if (!origin) return;
+  if (!origin) return true;
   const db = getDb(env);
   const patch = (changes: Parameters<typeof patchExternalAccount>[2]) => patchExternalAccount(db, account.id, changes);
   const token = tokens.accessToken;
@@ -113,21 +115,21 @@ export async function syncPush(
     if (account.pushReason !== problem || account.pushOrigin !== origin) {
       await patch({ pushReason: problem, pushOrigin: origin });
     }
-    return;
+    return true;
   }
   if (subscriptionId && account.pushOrigin !== origin) await drop();
 
   if (subscriptionId) {
     const renew = (account.subscriptionExpiresAt?.getTime() ?? 0) - now < RENEW_LEAD_MS;
-    if (!renew && !reauthorize) return;
-    if (!budget.take()) return;
+    if (!renew && !reauthorize) return true;
+    if (!budget.take()) return false;
     try {
       if (renew) await patch({ subscriptionExpiresAt: await adapter.renewSubscription(token, subscriptionId) });
       else await adapter.reauthorizeSubscription(token, subscriptionId);
-      return;
+      return true;
     } catch (cause) {
       if (!(cause instanceof ExternalError)) throw cause;
-      if (isTransient(cause)) return;
+      if (isTransient(cause)) return false;
       // 对方那边已经没有这条订阅（或者不认了）：丢掉，往下重建
       await patch(NO_SUBSCRIPTION);
       subscriptionId = null;
@@ -141,9 +143,9 @@ export async function syncPush(
     account.pushTriedAt &&
     now - account.pushTriedAt.getTime() < RETRY_MS
   ) {
-    return;
+    return true;
   }
-  if (!budget.take()) return;
+  if (!budget.take()) return true;
   const clientState = randomToken(24);
   try {
     const created = await adapter.createSubscription(token, {
@@ -161,10 +163,11 @@ export async function syncPush(
     });
   } catch (cause) {
     if (!(cause instanceof ExternalError)) throw cause;
-    if (isTransient(cause)) return;
+    if (isTransient(cause)) return true;
     const reason = await diagnose(origin, adapter.provider, budget);
     await patch({ pushReason: reason, pushOrigin: origin, pushTriedAt: new Date(now) });
   }
+  return true;
 }
 
 interface PushSummary {

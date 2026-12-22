@@ -66,6 +66,8 @@ const reauthSet = (input: Pick<SaveExternalAccountInput, "clientId" | "tokenCiph
   clientId: input.clientId,
   tokenCipher: input.tokenCipher,
   statusReason: null,
+  // 换了新令牌、马上要查：旧的限流退避不能再拦着
+  backoffUntil: null,
   status: sql<ExternalStatus>`CASE WHEN ${externalAccounts.status} = 'paused' THEN 'paused' ELSE 'ok' END`,
   nextCheckAt: sql<Date | null>`CASE WHEN ${externalAccounts.status} = 'paused' THEN NULL ELSE ${input.nextCheckAt?.getTime() ?? Date.now()} END`,
 });
@@ -331,6 +333,7 @@ export async function resumeExternalAccounts(db: Db, ids: readonly number[], spr
       junkDelta: null,
       sinceAt: new Date(now),
       syncedAt: null,
+      backoffUntil: null,
       nextCheckAt: sql`cast(${now} as integer) + (abs(random()) % ${sql.raw(String(Math.max(1, Math.floor(spreadMs))))})`,
     })
     .where(and(idIn(externalAccounts.id, ids), eq(externalAccounts.status, "paused")))

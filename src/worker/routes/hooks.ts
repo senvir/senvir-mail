@@ -7,9 +7,12 @@ import { externalHub } from "../external/hub";
 import type { PushEvent } from "../external/service";
 import type { AppEnv } from "./common";
 
-/** 微软一次通知最多这么大、最多这么多条：再大的肯定不是它发的 */
+/**
+ * 微软一次通知最多这么大：再大的肯定不是它发的。条数不另设上限、也不截断：
+ * 截掉的尾巴里可能有「要重新授权」「订阅被撤」，拒收的话微软会重发同一批，永远收不进来。
+ * 条数由大小间接限住；按订阅查账号只有一条语句（编号都放在一个参数里），不会超 D1 的限制
+ */
 const BODY_MAX = 512 * 1024;
-const ITEMS_MAX = 500;
 /** 建订阅时 clientState 最长 128 个字符 */
 const CLIENT_STATE_MAX = 128;
 /** 验证码最长这么长：微软给的是几十个字符 */
@@ -45,9 +48,7 @@ export const hookRoutes = new Hono<AppEnv>().post(
     try {
       const body = JSON.parse(await c.req.text()) as { value?: unknown };
       if (!Array.isArray(body.value)) return c.body(null, 400);
-      items = body.value
-        .slice(0, ITEMS_MAX)
-        .filter((item): item is RawNotification => !!item && typeof item === "object");
+      items = body.value.filter((item): item is RawNotification => !!item && typeof item === "object");
     } catch {
       return c.body(null, 400);
     }

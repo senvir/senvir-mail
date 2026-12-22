@@ -21,6 +21,7 @@ import {
   announceExternal,
   CHECK_QUERIES,
   checkAccount,
+  clearPending,
   type DevicePollPublic,
   type DeviceStartPublic,
   devicePoll,
@@ -34,7 +35,6 @@ import {
   MAX_OUTBOUND,
   MAX_QUERIES,
   type OrphanSubscription,
-  pendingKey,
   releaseOrphan,
   releaseSubscription,
   SerialQueues,
@@ -57,7 +57,7 @@ import { countQueries, QueryCounter, RequestBudget } from "./types";
 /** 设置里"兜底检查间隔（分钟）"存在这个键下 */
 export const EXTERNAL_INTERVAL_KEY = "external.interval";
 const RUNS_KEY = "external.runs";
-/** 微软说"要重新授权订阅"的号：下一次检查时强制换新令牌并重新授权订阅，用过就删（一个号一个键） */
+/** 微软说"要重新授权订阅"的号：下一次检查时强制换新令牌并重新授权订阅，重新授权办成了才删（一个号一个键） */
 const REAUTH_PREFIX = "external.reauth.";
 const reauthKey = (accountId: number) => `${REAUTH_PREFIX}${accountId}`;
 
@@ -242,6 +242,7 @@ export class ExternalService {
         sinceAt: new Date(),
         syncedAt: null,
         nextCheckAt: new Date(),
+        backoffUntil: null,
       });
       await announceExternal(this.env);
       await this.rearm(EVENT_GAP_MS);
@@ -259,7 +260,8 @@ export class ExternalService {
       const deleted = await externalMessageCountMany(db, [accountId]);
       await releaseSubscription(this.store, quota.env, account, quota.budget);
       await deleteExternalAddress(db, account.addressId);
-      await this.store.delete([pendingKey(accountId), reauthKey(accountId)]);
+      await clearPending(this.store, [accountId]);
+      await this.store.delete(reauthKey(accountId));
       await announceExternal(this.env);
       return { deleted };
     });
@@ -286,14 +288,17 @@ export class ExternalService {
     const db = getDb(this.env);
     const paused = await pauseExternalAccounts(db, ids);
     await this.settle(ids);
+    // 等的时候在途的检查可能把号又改回正常，第二次压下去的也算这次暂停的：广播和个数都按两次合起来去重算
     const again = await pauseExternalAccounts(db, ids);
-    const subscribed = new Set([...paused, ...again].filter((row) => row.subscriptionId).map((row) => row.id));
+    const all = [...paused, ...again];
+    const subscribed = new Set(all.filter((row) => row.subscriptionId).map((row) => row.id));
     for (const accountId of subscribed) {
       await this.store.put<ReleaseJob>(`${RELEASE_PREFIX}account.${accountId}`, { kind: "account", accountId });
     }
-    if (paused.length > 0) await announceExternal(this.env);
+    const count = new Set(all.map((row) => row.id)).size;
+    if (count > 0) await announceExternal(this.env);
     await this.rearm(RUN_GAP_MS);
-    return paused.length;
+    return count;
   }
 
   /** 批量恢复：从恢复那一刻起收；第一次检查（顺便重建订阅）在两分钟里随机错开，一批号不会同时去建订阅 */
@@ -326,9 +331,10 @@ export class ExternalService {
       });
     }
     const accounts = await deleteExternalAddresses(db, ids);
-    // 一次最多删 128 个键，每个号两个
-    for (let i = 0; i < ids.length; i += 50) {
-      await this.store.delete(ids.slice(i, i + 50).flatMap((id) => [pendingKey(id), reauthKey(id)]));
+    await clearPending(this.store, ids);
+    // 一次最多删 128 个键
+    for (let i = 0; i < ids.length; i += 128) {
+      await this.store.delete(ids.slice(i, i + 128).map(reauthKey));
     }
     if (accounts > 0) await announceExternal(this.env);
     await this.rearm(RUN_GAP_MS);
@@ -473,10 +479,13 @@ export class ExternalService {
       if (!quota.enough) break;
       record.ids.push(id);
       try {
-        // 微软说过要重新授权订阅的号：这一次换新令牌并重新授权，记的这一笔用掉就删
+        // 微软说过要重新授权订阅的号：这一次换新令牌并重新授权；记的这一笔等授权真的办成了才删，
+        // 额度不够跳过、对方暂时出错没办成时留着，下一轮再来
         const reauthorize = reauth.has(reauthKey(id));
-        if (reauthorize) await this.store.delete(reauthKey(id));
-        const result = await this.run(id, quota, { reauthorize });
+        const result = await this.run(id, quota, {
+          reauthorize,
+          onReauthorized: () => this.store.delete(reauthKey(id)),
+        });
         record.added += result.added;
         // 微软说请求太多、推迟再查的不算失败
         if (result.status !== "ok" && result.reason !== "rate_limited") record.failedIds.push(id);
@@ -519,7 +528,7 @@ export class ExternalService {
   private async run(
     accountId: number,
     quota: Quota,
-    options: { reauthorize?: boolean; refresh?: boolean } = {},
+    options: { reauthorize?: boolean; onReauthorized?: () => Promise<unknown>; refresh?: boolean } = {},
   ): Promise<ExternalCheckResult> {
     return this.queues.run(accountQueueKey(accountId), async () => {
       // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
@@ -529,6 +538,7 @@ export class ExternalService {
           budget: quota.budget,
           queries: quota.queries,
           reauthorize: options.reauthorize,
+          onReauthorized: options.onReauthorized,
           refresh: options.refresh,
         });
         return result;
