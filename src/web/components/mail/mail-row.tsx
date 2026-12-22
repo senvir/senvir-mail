@@ -167,7 +167,8 @@ export function MailRow({
           <span className={cn("min-w-0 truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}>
             {from}
           </span>
-          <MailTags outlook={mail.addressKind === "external"} junk={mail.fromJunk} />
+          {/* 只看一个邮箱时（showTo 为 false），整页都是同一个号，不再给每封信标 Outlook；垃圾箱照标 */}
+          <MailTags outlook={showTo && mail.addressKind === "external"} junk={mail.fromJunk} />
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {files ? <AttachmentMark files={files} onOpen={activate} /> : null}
             <time
