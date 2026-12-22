@@ -151,8 +151,13 @@ function ExternalRow({ account, categories }: { account: ExternalAccount; catego
       onSuccess: (result) => {
         if (result.status === "ok") {
           setNotice({
-            error: false,
-            text: result.added > 0 ? t("external.checkedAdded", { count: result.added }) : t("external.checkedNone"),
+            error: result.failed > 0,
+            text:
+              result.failed > 0
+                ? t("external.checkedPartial", { added: result.added, failed: result.failed })
+                : result.added > 0
+                  ? t("external.checkedAdded", { count: result.added })
+                  : t("external.checkedNone"),
           });
         } else {
           setNotice({

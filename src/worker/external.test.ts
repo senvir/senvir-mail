@@ -2,9 +2,18 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INBOX_CATEGORY_ID } from "../shared/rules";
 import { handleEmail } from "./email";
-import { checkAccount, devicePoll, deviceStart, type ExternalStore } from "./external/core";
+import {
+  accountQueueKey,
+  checkAccount,
+  devicePoll,
+  deviceStart,
+  type ExternalStore,
+  ensureTokenKey,
+  SerialQueues,
+} from "./external/core";
 import type { ExternalHub } from "./external/hub";
 import { REJECT_UNKNOWN } from "./mail/recipient";
+import { hub } from "./realtime";
 import { type Client, clearData, client, envWith, fakeEmail, PASSWORD, rawMail } from "./test/helpers";
 
 // 微软的接口全部用假 fetch 答（只在测试里）。令牌和账号地址不打印。
@@ -21,6 +30,7 @@ interface FakeMicrosoft {
   /** 设备码轮询时微软怎么答 */
   poll: "pending" | "slow_down" | "expired" | "denied" | "ok";
   email: string;
+  oid: string;
   devicecodeCalls: number;
   tokenCalls: URLSearchParams[];
   refreshCalls: string[];
@@ -29,6 +39,9 @@ interface FakeMicrosoft {
   onRefresh: ((refreshToken: string) => { status: number; body: unknown }) | null;
   onDelta: ((url: string, auth: string | null) => { status?: number; body: unknown }) | null;
   onRaw: ((id: string) => Response) | null;
+  /** 让 delta 请求卡在这里：用来测同一个号的检查和重新授权谁先谁后 */
+  onDeltaGate: Promise<void> | null;
+  onDeltaStart: (() => void) | null;
   handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
@@ -36,6 +49,7 @@ const freshMicrosoft = (): FakeMicrosoft => {
   const ms: FakeMicrosoft = {
     poll: "pending",
     email: "person@outlook.com",
+    oid: "oid-1",
     devicecodeCalls: 0,
     tokenCalls: [],
     refreshCalls: [],
@@ -44,6 +58,8 @@ const freshMicrosoft = (): FakeMicrosoft => {
     onRefresh: null,
     onDelta: null,
     onRaw: null,
+    onDeltaGate: null,
+    onDeltaStart: null,
     async handle(input, init) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -73,7 +89,7 @@ const freshMicrosoft = (): FakeMicrosoft => {
               expires_in: 3600,
               token_type: "Bearer",
               scope: "Mail.Read",
-              id_token: idToken(ms.email),
+              id_token: idToken(ms.email, ms.oid),
             });
           }
           if (params.get("grant_type") === "refresh_token") {
@@ -98,6 +114,8 @@ const freshMicrosoft = (): FakeMicrosoft => {
           return ms.onRaw ? ms.onRaw(id) : new Response("missing", { status: 404 });
         }
         if (url.pathname.includes("/messages/delta")) {
+          ms.onDeltaStart?.();
+          if (ms.onDeltaGate) await ms.onDeltaGate;
           const answer = ms.onDelta?.(url.href, headers.get("authorization"));
           if (!answer) return Response.json({ error: { code: "notConfigured" } }, { status: 500 });
           return Response.json(answer.body, { status: answer.status ?? 200 });
@@ -112,10 +130,12 @@ const freshMicrosoft = (): FakeMicrosoft => {
 /** 内存里假装 Durable Object 的存储：每个测试一套新的钥匙和登录会话 */
 class MemoryStore implements ExternalStore {
   private map = new Map<string, unknown>();
+  puts: string[] = [];
   async get<T>(key: string) {
     return this.map.get(key) as T | undefined;
   }
   async put<T>(key: string, value: T) {
+    this.puts.push(key);
     this.map.set(key, value);
   }
   async delete(keys: string | string[]) {
@@ -129,18 +149,15 @@ class MemoryStore implements ExternalStore {
 /** 测试里替掉真正的 ExternalHub（它跑在另一个隔离环境里，测试里的假 fetch 进不去）：逻辑和排队都一样 */
 class MemoryHub {
   private store = new MemoryStore();
-  private queues = new Map<number, Promise<unknown>>();
+  private queues = new SerialQueues();
   deviceStart(provider: "outlook", clientId: string) {
     return deviceStart(this.store, provider, clientId);
   }
   devicePoll(sessionId: string, categoryId: number) {
-    return devicePoll(this.store, env, sessionId, categoryId);
+    return devicePoll(this.store, env, sessionId, categoryId, (key, run) => this.queues.run(key, run));
   }
   check(accountId: number) {
-    const previous = this.queues.get(accountId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(() => checkAccount(this.store, env, accountId));
-    this.queues.set(accountId, next);
-    return next;
+    return this.queues.run(accountQueueKey(accountId), () => checkAccount(this.store, env, accountId));
   }
 }
 
@@ -174,9 +191,10 @@ interface StartBody {
 }
 
 /** 走一遍输码登录把号接上 */
-async function connect(admin: Client, opts: { categoryId?: number; email?: string } = {}) {
+async function connect(admin: Client, opts: { categoryId?: number; email?: string; oid?: string } = {}) {
   ms.poll = "ok";
   if (opts.email) ms.email = opts.email;
+  if (opts.oid) ms.oid = opts.oid;
   const start = await admin.send("POST", "/external/device");
   expect(start.status).toBe(200);
   const started = await start.json<StartBody>();
@@ -343,6 +361,38 @@ describe("输码登录", () => {
     ).first<{ n: number }>();
     expect(addressCount?.n).toBe(1);
   });
+
+  it("按微软账号 ID 认号：用别名登录同一个号算重新授权；没有账号 ID 的按地址认", async () => {
+    await connect(admin, { email: "person@outlook.com" });
+    const first = (await accountsOf(admin))[0];
+    const stored = await env.DB.prepare("SELECT account_id FROM external_accounts").first<{
+      account_id: string | null;
+    }>();
+    expect(stored?.account_id).toBe("oid-1");
+
+    // 同一个微软账号（oid 相同）用别名登录：不会多出一个号，地址还是原来的
+    const { polled } = await connect(admin, { email: "alias@outlook.com" });
+    expect(polled).toMatchObject({ status: "done", address: "person@outlook.com", reauthorized: true });
+    const accounts = await accountsOf(admin);
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.id).toBe(first?.id);
+    const alias = await env.DB.prepare(
+      "SELECT count(*) AS n FROM addresses WHERE address = 'alias@outlook.com'",
+    ).first<{
+      n: number;
+    }>();
+    expect(alias?.n).toBe(0);
+
+    // 没有存过账号 ID 的号（比如批量导入的）：按地址认出来，并补上这次拿到的账号 ID
+    await env.DB.prepare("UPDATE external_accounts SET account_id = NULL").run();
+    const again = await connect(admin, { email: "person@outlook.com", oid: "oid-2" });
+    expect(again.polled).toMatchObject({ status: "done", address: "person@outlook.com", reauthorized: true });
+    expect(await accountsOf(admin)).toHaveLength(1);
+    const updated = await env.DB.prepare("SELECT account_id FROM external_accounts").first<{
+      account_id: string | null;
+    }>();
+    expect(updated?.account_id).toBe("oid-2");
+  });
 });
 
 describe("立即检查", () => {
@@ -381,7 +431,7 @@ describe("立即检查", () => {
 
     const res = await admin.send("POST", `/external/${account?.id}/check`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ added: 2, status: "ok", reason: null });
+    expect(await res.json()).toEqual({ added: 2, failed: 0, status: "ok", reason: null });
 
     const rows = (
       await env.DB.prepare(
@@ -443,7 +493,7 @@ describe("立即检查", () => {
           : "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=inbox-2",
       );
     const again = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
-    expect(again).toEqual({ added: 0, status: "ok", reason: null });
+    expect(again).toEqual({ added: 0, failed: 0, status: "ok", reason: null });
     expect(ms.graphCalls.some((call) => call.url === inboxDelta)).toBe(true);
     expect(ms.graphCalls.some((call) => call.url === junkDelta)).toBe(true);
 
@@ -458,6 +508,7 @@ describe("立即检查", () => {
       );
     expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
       added: 0,
+      failed: 0,
       status: "ok",
       reason: null,
     });
@@ -483,6 +534,7 @@ describe("立即检查", () => {
           };
     expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
       added: 0,
+      failed: 0,
       status: "ok",
       reason: null,
     });
@@ -509,6 +561,7 @@ describe("立即检查", () => {
     };
     expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
       added: 0,
+      failed: 0,
       status: "ok",
       reason: null,
     });
@@ -519,10 +572,242 @@ describe("立即检查", () => {
     ms.onDelta = () => ({ status: 401, body: {} });
     expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
       added: 0,
+      failed: 0,
       status: "reauth",
       reason: "invalid_grant",
     });
     expect((await accountsOf(admin))[0]).toMatchObject({ status: "reauth", statusReason: "invalid_grant" });
+  });
+
+  it("一封信失败只跳过这一封并记数，delta 位置照常保存，后面的信不受影响", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    ms.onDelta = (url) =>
+      url.includes("/junkemail/")
+        ? deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1")
+        : deltaResponse(
+            [
+              deltaItem("bad-http", new Date(t0)),
+              deltaItem("bad-parse", new Date(t0 + 1)),
+              deltaItem("good-1", new Date(t0 + 2)),
+            ],
+            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1",
+          );
+    const huge = `Subject: hi\r\nX-Padding: ${"a".repeat(2.2 * 1024 * 1024)}\r\n\r\nbody`;
+    ms.onRaw = (id) => {
+      if (id === "bad-http") return new Response("nope", { status: 500 });
+      if (id === "bad-parse") return new Response(huge);
+      return new Response(rawMail({ subject: "好信", text: "验证码 333333", from: "Site <no-reply@site.test>" }));
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const first = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
+    expect(first).toEqual({ added: 1, failed: 2, status: "ok", reason: null });
+    // 日志里不记地址、令牌和信的内容
+    const logged = errors.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join("\n");
+    expect(logged).not.toContain("person@outlook.com");
+    expect(logged).not.toContain("at-1");
+    expect(logged).not.toContain("好信");
+    const subjects = await env.DB.prepare("SELECT subject FROM messages").all<{ subject: string }>();
+    expect(subjects.results.map((row) => row.subject)).toEqual(["好信"]);
+
+    // 下次检查从新存下来的增量位置接着查，不会被前面失败的信卡住
+    ms.onDelta = (url) => {
+      if (url.includes("/junkemail/")) {
+        return deltaResponse(
+          [],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-2",
+        );
+      }
+      if (url.includes("i-1")) {
+        return deltaResponse(
+          [deltaItem("good-2", new Date(t0 + 3))],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-2",
+        );
+      }
+      return deltaResponse([], "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-3");
+    };
+    ms.onRaw = () =>
+      new Response(rawMail({ subject: "第二封", text: "验证码 444444", from: "Site <no-reply@site.test>" }));
+    const second = await (await admin.send("POST", `/external/${account?.id}/check`)).json();
+    expect(second).toEqual({ added: 1, failed: 0, status: "ok", reason: null });
+    expect(ms.graphCalls.some((call) => call.url.includes("i-1"))).toBe(true);
+  });
+
+  it("增量位置失效（410 或 syncStateNotFound）后从接入时间重新查", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    const inboxOld = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=old-inbox";
+    const junkOld = "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=old-junk";
+
+    ms.onDelta = (url) => deltaResponse([], url.includes("/junkemail/") ? junkOld : inboxOld);
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 0,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+
+    // 410：清掉增量位置，按接入时间重新查
+    ms.onDelta = (url) => {
+      if (url === inboxOld) return { status: 410, body: {} };
+      if (url.includes("/junkemail/")) {
+        return deltaResponse(
+          [],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-2",
+        );
+      }
+      return deltaResponse(
+        [deltaItem("after-410", new Date(t0))],
+        "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=inbox-2",
+      );
+    };
+    ms.onRaw = () =>
+      new Response(rawMail({ subject: "410 后", text: "验证码 555555", from: "Site <no-reply@site.test>" }));
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 1,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(
+      ms.graphCalls.filter((call) => call.url.includes("/inbox/") && call.url.includes("$filter=receivedDateTime"))
+        .length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // 400 + syncStateNotFound：同样重新查
+    const inbox2 = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=inbox-2";
+    ms.onDelta = (url) => {
+      if (url === inbox2) return { status: 400, body: { error: { code: "syncStateNotFound" } } };
+      if (url.includes("/junkemail/")) {
+        return deltaResponse(
+          [],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-3",
+        );
+      }
+      return deltaResponse(
+        [deltaItem("after-sync-state", new Date(t0))],
+        "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=inbox-3",
+      );
+    };
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 1,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+  });
+
+  it("增量结果有下一页（@odata.nextLink）时接着翻完，再存最后的 deltaLink", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const stored = await dbAccount();
+    const t0 = (stored?.created_at ?? 0) + 1000;
+    const page2 = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$skiptoken=page-2";
+    ms.onDelta = (url) => {
+      if (url.includes("/junkemail/")) {
+        return deltaResponse(
+          [],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages/delta?$deltatoken=j-1",
+        );
+      }
+      if (url === page2) {
+        return deltaResponse(
+          [deltaItem("page-2-mail", new Date(t0 + 1))],
+          "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=i-1",
+        );
+      }
+      return { body: { value: [deltaItem("page-1-mail", new Date(t0))], "@odata.nextLink": page2 } };
+    };
+    ms.onRaw = () =>
+      new Response(rawMail({ subject: "翻页", text: "验证码 666666", from: "Site <no-reply@site.test>" }));
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toEqual({
+      added: 2,
+      failed: 0,
+      status: "ok",
+      reason: null,
+    });
+    expect(ms.graphCalls.some((call) => call.url === page2)).toBe(true);
+    const rows = await env.DB.prepare("SELECT external_id FROM messages ORDER BY received_at").all<{
+      external_id: string;
+    }>();
+    expect(rows.results.map((row) => row.external_id)).toEqual(["page-1-mail", "page-2-mail"]);
+  });
+
+  it("绕过预检查直接入库同一封外部的信：唯一索引挡住，只收一份", async () => {
+    await connect(admin);
+    const account = (await accountsOf(admin))[0];
+    const raw = () =>
+      new Response(rawMail({ subject: "重复", text: "验证码 777777", from: "Site <no-reply@site.test>" }))
+        .body as ReadableStream<Uint8Array>;
+    const meta = {
+      addressId: account?.addressId ?? 0,
+      to: account?.address ?? "",
+      from: "no-reply@site.test",
+      rawSize: 0,
+      keepRaw: false,
+      receivedAt: new Date(),
+      externalId: "dup-1",
+      fromJunk: false,
+    };
+    const first = await hub(env).ingest(meta, raw());
+    const second = await hub(env).ingest(meta, raw());
+    expect(first.id).not.toBeNull();
+    expect(second).toEqual({ id: null });
+    const rows = await env.DB.prepare("SELECT external_id FROM messages").all<{ external_id: string }>();
+    expect(rows.results).toEqual([{ external_id: "dup-1" }]);
+  });
+
+  it("重新授权保存令牌排在这个号的检查后面，不会被旧检查的失败覆盖", async () => {
+    await connect(admin, { email: "person@outlook.com" });
+    const account = (await accountsOf(admin))[0];
+    let releaseDelta = () => {};
+    const deltaGate = new Promise<void>((resolve) => {
+      releaseDelta = resolve;
+    });
+    let deltaStarted = () => {};
+    const reached = new Promise<void>((resolve) => {
+      deltaStarted = resolve;
+    });
+    ms.onDeltaStart = deltaStarted;
+    ms.onDeltaGate = deltaGate;
+    ms.onDelta = () => ({ status: 401, body: {} });
+    ms.onRefresh = () => ({ status: 400, body: { error: "invalid_grant" } });
+
+    const checkPromise = admin
+      .send("POST", `/external/${account?.id}/check`)
+      .then(async (res) => ({ status: res.status, body: await res.json() }));
+    await reached;
+
+    // 检查还卡着的时候，同一个号重新输码登录
+    ms.poll = "ok";
+    ms.email = "person@outlook.com";
+    const started = await (await admin.send("POST", "/external/device")).json<StartBody>();
+    let pollFinished = false;
+    const pollPromise = admin
+      .send("POST", `/external/device/${started.sessionId}/poll`, { categoryId: INBOX_CATEGORY_ID })
+      .then(async (res) => {
+        pollFinished = true;
+        return { status: res.status, body: await res.json() };
+      });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    // 旧检查还没完：新的令牌先不写进去
+    expect(pollFinished).toBe(false);
+
+    ms.onDeltaStart = null;
+    ms.onDeltaGate = null;
+    releaseDelta();
+    const checkResult = await checkPromise;
+    expect(checkResult.body).toEqual({ added: 0, failed: 0, status: "reauth", reason: "invalid_grant" });
+    const pollResult = await pollPromise;
+    expect(pollResult.body).toMatchObject({ status: "done", reauthorized: true });
+    expect((await accountsOf(admin))[0]).toMatchObject({ status: "ok", statusReason: null });
   });
 });
 
@@ -548,7 +833,22 @@ describe("和现有功能的衔接", () => {
           text: id === "m-2" ? "验证码 222222" : "验证码 111111",
         }),
       );
-    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toMatchObject({ added: 2 });
+    expect(await (await admin.send("POST", `/external/${account?.id}/check`)).json()).toMatchObject({
+      added: 2,
+      failed: 0,
+    });
+
+    // 存储页：外部邮箱像普通邮箱一样按地址单独列出，不混进未认领
+    const storage = await (await admin.get("/storage")).json<{
+      top: { kind: string; id: number | null; address: string | null; count: number }[];
+    }>();
+    expect(storage.top).toHaveLength(1);
+    expect(storage.top[0]).toMatchObject({
+      kind: "external",
+      id: account?.addressId,
+      address: "person@outlook.com",
+      count: 2,
+    });
 
     // 开放 API：按这个地址取最新验证码
     const keyRes = await admin.send("POST", "/api-keys", {
@@ -574,12 +874,35 @@ describe("和现有功能的衔接", () => {
     const noDomain = await admin.send("POST", "/mailboxes", { localPart: "hello", memo: "", categoryId: 1 });
     expect(noDomain.status).toBe(404);
     expect(await noDomain.json()).toEqual({ error: "domain_not_found" });
+
+    // 开放 API 也不能在占位域下新建地址：点名占位域、或者不指定域名（默认会挑占位域）都不行
+    const writeRes = await admin.send("POST", "/api-keys", {
+      name: "建号",
+      permission: "write",
+      scope: "all",
+      password: PASSWORD,
+    });
+    expect(writeRes.status).toBe(200);
+    const { key: writeKey } = await writeRes.json<{ key: string }>();
+    const openCreate = (body: unknown) =>
+      admin.call("/open/addresses", {
+        method: "POST",
+        headers: { authorization: `Bearer ${writeKey}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const named = await openCreate({ prefix: "hi", domain: "external.invalid" });
+    expect(named.status).toBe(404);
+    expect(await named.json()).toEqual({ error: "domain_not_found" });
+    const defaulted = await openCreate({ prefix: "hi" });
+    expect(defaulted.status).toBe(404);
+    expect(await defaulted.json()).toEqual({ error: "domain_not_found" });
+    const addressCount = await env.DB.prepare("SELECT count(*) AS n FROM addresses").first<{ n: number }>();
+    expect(addressCount?.n).toBe(1);
     const added = await admin.send("POST", "/domains", { name: "example.com" });
     const domainId = (await added.json<{ domain: { id: number } }>()).domain.id;
     const created = await admin.send("POST", "/mailboxes", { localPart: "hello", domainId, memo: "", categoryId: 1 });
     expect(created.status).toBe(201);
     expect((await created.json<{ mailbox: { address: string } }>()).mailbox.address).toBe("hello@example.com");
-    // 开放 API 不能拿外部邮箱的地址当普通邮箱来新建
     const domains = await (await admin.get("/domains")).json<{ domains: { name: string }[] }>();
     expect(domains.domains.map((d) => d.name)).toEqual(["example.com"]);
   });
@@ -596,5 +919,45 @@ describe("和现有功能的衔接", () => {
     await handleEmail(direct.message, env, {} as ExecutionContext);
     expect(direct.rejectedWith()).toBe(REJECT_UNKNOWN);
     expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(0);
+  });
+});
+
+describe("加密钥匙和出错处理", () => {
+  it("第一次并发加密只用一把钥匙，不会生成两把", async () => {
+    const store = new MemoryStore();
+    await Promise.all([ensureTokenKey(store), ensureTokenKey(store), ensureTokenKey(store)]);
+    expect(store.puts).toHaveLength(1);
+    await ensureTokenKey(store);
+    expect(store.puts).toHaveLength(1);
+  });
+
+  it("DO 抛错时只记一句通用错误、返回通用错误，不把错误原文带出来", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = {
+      idFromName: () => "hub",
+      get: () => ({
+        deviceStart: async () => {
+          throw new Error("LEAK person@outlook.com token-cipher");
+        },
+        devicePoll: async () => {
+          throw new Error("LEAK person@outlook.com token-cipher");
+        },
+        check: async () => {
+          throw new Error("LEAK person@outlook.com token-cipher");
+        },
+      }),
+    } as unknown as DurableObjectNamespace<ExternalHub>;
+    const c = client("203.0.113.9", {}, envWith({ EXTERNAL: broken }));
+    expect((await c.send("POST", "/auth/login", { password: PASSWORD })).status).toBe(200);
+    const res = await c.send("POST", `/external/device/${crypto.randomUUID()}/poll`, { categoryId: 1 });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "internal" });
+    const logged = errors.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join("\n");
+    expect(logged).not.toContain("LEAK");
+    expect(logged).not.toContain("person@outlook.com");
+    expect(logged).toContain("external mailbox request failed");
   });
 });

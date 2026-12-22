@@ -256,30 +256,36 @@ export type ExternalStatus = (typeof EXTERNAL_STATUSES)[number];
  * 这样分类、未读数、开放 API 取验证码、保留天数、删除时级联删信都能直接用。
  * 令牌只存加密后的密文，钥匙在 ExternalHub 自己的存储里（数据库被导出也拿不到令牌）。
  */
-export const externalAccounts = sqliteTable("external_accounts", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  /** 对应的地址（一对一）：addresses 里 kind = external 的那一行 */
-  addressId: integer("address_id")
-    .notNull()
-    .unique()
-    .references(() => addresses.id, { onDelete: "cascade" }),
-  provider: text("provider", { enum: EXTERNAL_PROVIDERS }).notNull(),
-  /** 接入时用的微软应用编号（默认借 Thunderbird 的） */
-  clientId: text("client_id").notNull(),
-  /** 令牌（访问令牌、刷新令牌和到期时间）加密后的密文 */
-  tokenCipher: text("token_cipher").notNull(),
-  /** 收件箱、垃圾箱各自的增量同步位置（Graph 的 deltaLink）；还没同步过是 null */
-  inboxDelta: text("inbox_delta"),
-  junkDelta: text("junk_delta"),
-  status: text("status", { enum: EXTERNAL_STATUSES }).notNull().default("ok"),
-  /** 状态不是正常时的原因代码（界面按语言翻成白话）；正常是 null */
-  statusReason: text("status_reason"),
-  /** 最近一次收进新信的时间（用 Outlook 收到那封信的时间）；还没收到过是 null */
-  lastMailAt: integer("last_mail_at", { mode: "timestamp_ms" }),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$defaultFn(() => new Date()),
-});
+export const externalAccounts = sqliteTable(
+  "external_accounts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** 对应的地址（一对一）：addresses 里 kind = external 的那一行 */
+    addressId: integer("address_id")
+      .notNull()
+      .unique()
+      .references(() => addresses.id, { onDelete: "cascade" }),
+    provider: text("provider", { enum: EXTERNAL_PROVIDERS }).notNull(),
+    /** 微软账号 ID（id_token 里的 oid）：同一个邮箱有别名时靠它认出是同一个号；导入的号没有是 null */
+    accountId: text("account_id"),
+    /** 接入时用的微软应用编号（默认借 Thunderbird 的） */
+    clientId: text("client_id").notNull(),
+    /** 令牌（访问令牌、刷新令牌和到期时间）加密后的密文 */
+    tokenCipher: text("token_cipher").notNull(),
+    /** 收件箱、垃圾箱各自的增量同步位置（Graph 的 deltaLink）；还没同步过是 null */
+    inboxDelta: text("inbox_delta"),
+    junkDelta: text("junk_delta"),
+    status: text("status", { enum: EXTERNAL_STATUSES }).notNull().default("ok"),
+    /** 状态不是正常时的原因代码（界面按语言翻成白话）；正常是 null */
+    statusReason: text("status_reason"),
+    /** 最近一次收进新信的时间（用 Outlook 收到那封信的时间）；还没收到过是 null */
+    lastMailAt: integer("last_mail_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [index("external_accounts_account_id_idx").on(t.accountId)],
+);
 
 /** 登录失败的计数（按 IP），用来限制连续输错密码。 */
 export const loginThrottle = sqliteTable("login_throttle", {

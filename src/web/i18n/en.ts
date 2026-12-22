@@ -1048,6 +1048,7 @@ export const en: Messages = {
     check: "Check now",
     checking: "Checking…",
     checkedAdded: "Checked: {{count}} new emails received",
+    checkedPartial: "Checked: {{added}} new emails received, {{failed}} couldn't be saved",
     checkedNone: "Checked: no new mail",
     checkedFailed: "Check failed: {{reason}}",
     more: "More actions",

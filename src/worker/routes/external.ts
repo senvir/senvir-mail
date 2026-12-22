@@ -17,6 +17,12 @@ const SESSION_ID = /^[0-9a-f-]{36}$/;
  * 这里不碰令牌、也不直接请求微软：都交给 ExternalHub（见 external/hub.ts）。
  */
 export const externalRoutes = new Hono<AppEnv>()
+  // 这个页签的接口出错时只记一句不带参数的通用错误，返回通用错误：
+  // 不记错误对象，数据库错误里可能带着 SQL 参数（账号地址、令牌密文）
+  .onError((_err, c) => {
+    console.error("external mailbox request failed");
+    return c.json({ error: "internal" as const }, 500);
+  })
   .use(requireAuth)
 
   .get("/", async (c) => c.json({ accounts: await listExternalAccounts(c.var.db) }))

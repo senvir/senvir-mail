@@ -29,6 +29,8 @@ export async function externalDomainId(db: Db): Promise<number> {
 export interface SaveExternalAccountInput {
   /** 微软账号的邮箱地址（小写） */
   address: string;
+  /** 微软账号 ID（id_token 的 oid）；拿不到时是 null */
+  accountId: string | null;
   clientId: string;
   /** 加密后的令牌密文（钥匙只在 ExternalHub 里） */
   tokenCipher: string;
@@ -41,11 +43,53 @@ export type SaveExternalAccountResult =
   | { error: "address_conflict" };
 
 /**
- * 接入或重新授权：同一个地址再接一次只是更新它的令牌和状态，不会多出一个号。
- * 已经接过的号保留原来的分类。
+ * 这个接入身份对应的已有账号编号：先按微软账号 ID 认，没有账号 ID（或者还没存过）时再按地址认。
+ * 用别名登录同一个号时，只有账号 ID 认得出它。
+ */
+export async function findExternalAccountId(
+  db: Db,
+  identity: { address: string; accountId: string | null },
+): Promise<number | null> {
+  if (identity.accountId) {
+    const byId = await db
+      .select({ id: externalAccounts.id })
+      .from(externalAccounts)
+      .where(eq(externalAccounts.accountId, identity.accountId))
+      .get();
+    if (byId) return byId.id;
+  }
+  const address = identity.address.trim().toLowerCase();
+  const byAddress = await db
+    .select({ id: externalAccounts.id })
+    .from(externalAccounts)
+    .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
+    .where(and(eq(addresses.address, address), eq(addresses.kind, "external")))
+    .get();
+  return byAddress?.id ?? null;
+}
+
+/**
+ * 接入或重新授权：同一个号（按微软账号 ID 认，没有时按地址认）再接一次只是更新它的令牌和状态，不会多出一个号。
+ * 已经接过的号保留原来的分类和地址。
  */
 export async function saveExternalAccount(db: Db, input: SaveExternalAccountInput): Promise<SaveExternalAccountResult> {
   const address = input.address.trim().toLowerCase();
+  const identity = input.accountId?.trim() || null;
+  if (identity) {
+    const existing = await db
+      .select({ id: externalAccounts.id, addressId: externalAccounts.addressId, address: addresses.address })
+      .from(externalAccounts)
+      .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
+      .where(eq(externalAccounts.accountId, identity))
+      .get();
+    if (existing) {
+      await db
+        .update(externalAccounts)
+        .set({ clientId: input.clientId, tokenCipher: input.tokenCipher, status: "ok", statusReason: null })
+        .where(eq(externalAccounts.id, existing.id));
+      return { addressId: existing.addressId, accountId: existing.id, address: existing.address, reauthorized: true };
+    }
+  }
   const existing = await db
     .select({ id: addresses.id, kind: addresses.kind })
     .from(addresses)
@@ -55,7 +99,13 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
     if (existing.kind !== "external") return { error: "address_conflict" };
     const account = await db
       .update(externalAccounts)
-      .set({ clientId: input.clientId, tokenCipher: input.tokenCipher, status: "ok", statusReason: null })
+      .set({
+        clientId: input.clientId,
+        tokenCipher: input.tokenCipher,
+        status: "ok",
+        statusReason: null,
+        ...(identity ? { accountId: identity } : {}),
+      })
       .where(eq(externalAccounts.addressId, existing.id))
       .returning({ id: externalAccounts.id })
       .get();
@@ -73,7 +123,13 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
   if (!created) return saveExternalAccount(db, input);
   const account = await db
     .insert(externalAccounts)
-    .values({ addressId: created.id, provider: "outlook", clientId: input.clientId, tokenCipher: input.tokenCipher })
+    .values({
+      addressId: created.id,
+      provider: "outlook",
+      accountId: identity,
+      clientId: input.clientId,
+      tokenCipher: input.tokenCipher,
+    })
     .returning({ id: externalAccounts.id })
     .get();
   return { addressId: created.id, accountId: account.id, address, reauthorized: false };

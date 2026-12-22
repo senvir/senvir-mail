@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { CategoryPicker } from "@/components/view-pickers";
 import { fallbackErrorKey } from "@/lib/api";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
-import { useCategories, useForwardTargets, useMailboxes } from "@/lib/queries";
+import { useCategories, useExternalAccounts, useForwardTargets, useMailboxes } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/mailbox/$mailboxId")({
   validateSearch: validateMailSearch,
@@ -29,23 +29,49 @@ function MailboxPage() {
   const navigate = Route.useNavigate();
   const mailboxes = useMailboxes();
   const categories = useCategories();
+  const externalAccounts = useExternalAccounts();
   const targets = useForwardTargets();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const id = Number(mailboxId);
   const mailbox = mailboxes.data?.find((item) => item.id === id);
   const category = categories.data?.find((item) => item.id === mailbox?.categoryId);
+  // 外部邮箱也有这个页面（存储页、以后别处点过来）：只列发给这个号的信，头部显示地址和备注
+  const account = externalAccounts.data?.find((item) => item.addressId === id);
+
+  if (account) {
+    return (
+      <MailView
+        key={account.addressId}
+        scope={{ kind: "mailbox", id: account.addressId }}
+        selectedId={mail ?? null}
+        onSelect={(next, { replace }) => void navigate({ search: mailSearch(next), replace })}
+        title={
+          <ListHeading
+            title={<span className="meta-text min-w-0 truncate font-medium text-sm">{account.address}</span>}
+            memo={account.memo}
+          />
+        }
+        actions={<CopyIcon text={account.address} label={t("inbox.copyAddress")} className={HEADER_COPY} />}
+        empty={<EmptyState icon={Inbox} title={t("inbox.emptyTitle")} body={t("inbox.emptyMailboxBody")} />}
+      />
+    );
+  }
 
   if (!mailbox || !category) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        {mailboxes.data && categories.data ? (
+        {externalAccounts.isPending ? (
+          <Loading />
+        ) : mailboxes.data && categories.data ? (
           <EmptyState icon={MailX} title={t("mailbox.notFoundTitle")} body={t("mailbox.notFoundBody")}>
             <Button asChild variant="outline">
               <Link to="/admin">{t("inbox.title")}</Link>
             </Button>
           </EmptyState>
-        ) : mailboxes.isError || categories.isError ? (
-          <p className="text-muted-foreground text-sm">{t(fallbackErrorKey(mailboxes.error ?? categories.error))}</p>
+        ) : mailboxes.isError || categories.isError || externalAccounts.isError ? (
+          <p className="text-muted-foreground text-sm">
+            {t(fallbackErrorKey(mailboxes.error ?? categories.error ?? externalAccounts.error))}
+          </p>
         ) : (
           <Loading />
         )}

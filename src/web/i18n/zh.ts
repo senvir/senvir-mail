@@ -990,6 +990,7 @@ export const zh = {
     check: "立即检查",
     checking: "正在检查…",
     checkedAdded: "查完了，收进 {{count}} 封新信",
+    checkedPartial: "查完了，收进 {{added}} 封新信，{{failed}} 封没收进",
     checkedNone: "查完了，没有新信",
     checkedFailed: "检查没成功：{{reason}}",
     more: "更多操作",
