@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { OpenApiSettings } from "@/components/api-keys";
 import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
+import { useExternalAlert } from "@/components/external-alert";
+import { ExternalSettings } from "@/components/external-settings";
 import { ErrorText, FieldLabel, linkClass, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
 import { NewMailboxSettings } from "@/components/new-mailbox-settings";
@@ -48,6 +50,7 @@ function SettingsPage() {
   const { t } = useTranslation();
   const tab = toSettingsTab(Route.useParams().tab) ?? SETTINGS_TABS[0];
   const storageAlert = useStorageAlert();
+  const externalAlert = useExternalAlert();
   const newVersion = useHasNewVersion();
   const { registry, dirty, status } = useSettingsSaveRoot();
 
@@ -61,6 +64,7 @@ function SettingsPage() {
         <CloudflareKeySettings />
       </>
     ),
+    external: <ExternalSettings />,
     storage: <StorageSettings />,
     account: <SecuritySettings />,
     api: <OpenApiSettings />,
@@ -116,6 +120,7 @@ function SettingsPage() {
                   className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-foreground-2 text-sm outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[status=active]:bg-accent data-[status=active]:font-medium data-[status=active]:text-foreground"
                 >
                   <span className="min-w-0 flex-1 truncate">{t(`settings.tabs.${id}`)}</span>
+                  {id === "external" && externalAlert ? <AlertBadge alert={externalAlert} /> : null}
                   {id === "storage" && storageAlert ? <AlertBadge alert={storageAlert} /> : null}
                   {id === "general" && newVersion ? <NewVersionChip /> : null}
                 </Link>

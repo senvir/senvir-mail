@@ -4,7 +4,7 @@
 
 - [Why am I not receiving mail?](#why-am-i-not-receiving-mail)
 - [How do I reset the admin password?](#how-do-i-reset-the-admin-password)
-- [How do I forward mail from Gmail or QQ Mail?](#how-do-i-forward-mail-from-gmail-or-qq-mail)
+- [How do I bring in mail from Outlook, Gmail or QQ Mail?](#how-do-i-bring-in-mail-from-outlook-gmail-or-qq-mail)
 - [How can a script fetch verification codes?](#how-can-a-script-fetch-verification-codes)
 - [How do I organize and find mail?](#how-do-i-organize-and-find-mail)
 - [Do I need attachment storage (R2)?](#do-i-need-attachment-storage-r2)
@@ -12,6 +12,7 @@
 - [Can I send mail?](#can-i-send-mail)
 - [Where is my data stored?](#where-is-my-data-stored)
 - [What if someone else set the admin password first?](#what-if-someone-else-set-the-admin-password-first)
+- [What if the GitHub authorization step gets stuck?](#what-if-the-github-authorization-step-gets-stuck)
 - [How do I upgrade?](#how-do-i-upgrade)
 - [How do I uninstall?](#how-do-i-uninstall)
 
@@ -58,9 +59,11 @@ Afterwards, **the first person to open the site can set a new password**, so ope
 
 </details>
 
-## How do I forward mail from Gmail or QQ Mail?
+## How do I bring in mail from Outlook, Gmail or QQ Mail?
 
-SenvirMail cannot sign in to other mailboxes to fetch mail. Instead, set up automatic forwarding in the original mailbox to a mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
+**Outlook** (personal mailboxes such as outlook.com, hotmail.com and live.com) can now be connected directly: sign in and authorize it under “Settings → External mailboxes”, and the new mail it receives appears in SenvirMail with no forwarding needed. See [Connect Outlook](outlook.en.md). If you'd rather not authorize it, you can also set up automatic forwarding in Outlook, in the same way as for QQ Mail and other providers below.
+
+**Gmail, QQ Mail and other providers** can't be connected directly yet, so use automatic forwarding: set it up in the original mailbox to forward to a mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
 
 First, create the receiving mailbox in the admin console, such as `me@<your-domain>`.
 
@@ -131,6 +134,26 @@ A saved Cloudflare token is stored encrypted with your admin password and is nev
 ## What if someone else set the admin password first?
 
 The app runs in your own Cloudflare account, so you can always regain control: reset the password as described in [How do I reset the admin password?](#how-do-i-reset-the-admin-password)
+
+## What if the GitHub authorization step gets stuck?
+
+One-click deployment asks you to authorize Cloudflare's GitHub app (Cloudflare Workers and Pages). It most often gets stuck in one of two ways.
+
+**If GitHub shows a 404 page after you authorize**, the GitHub account has most likely been restricted by GitHub's automated abuse filters. A restricted account is hidden from the public and cannot authorize apps, and GitHub does not always send a notice. To check, sign out of GitHub (or use a private window) and open your profile page, `https://github.com/<username>`; a 404 means the account is restricted. You can:
+
+- Request reinstatement through GitHub's [appeal and reinstatement form](https://support.github.com/contact/reinstatement) ([policy](https://github.com/github/site-policy/blob/main/Policies/acceptable-use-policies/github-appeal-and-reinstatement.md)). GitHub decides how long it takes.
+- Or deploy with another GitHub account in good standing, or a GitLab account.
+
+If your profile page opens normally, uninstall the app and connect again, as described below.
+
+**If clicking to connect takes you straight to the app's settings page on GitHub instead of back to Cloudflare**, the app is already installed on this GitHub account, usually because it was connected to another Cloudflare account earlier. Cloudflare's documentation says [a GitHub account should only point to one Cloudflare account](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/), so the new Cloudflare account cannot connect. You can:
+
+- **Use a different account**, which leaves the other Cloudflare account untouched: deploy with another GitHub account or a GitLab account.
+- **Uninstall the app and connect again**:
+  1. Open [GitHub's installed apps page](https://github.com/settings/installations) (for an organization, `https://github.com/organizations/<organization>/settings/installations`), find Cloudflare Workers and Pages, click “Configure”, scroll to the bottom, and click “Uninstall”.
+  2. Click the deploy button in the README again and authorize in the new Cloudflare account.
+
+  Uninstalling removes Cloudflare's access to every repository in that GitHub account: projects in the other Cloudflare account that were connected through it stop building automatically, while existing deployments keep running. Two Cloudflare accounts generally cannot stay connected to the same GitHub account at the same time.
 
 ## How do I upgrade?
 

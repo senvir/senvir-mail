@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
 import { CategoryDialog } from "@/components/category-dialogs";
+import { useExternalAlert } from "@/components/external-alert";
 import { useGlobalSearch } from "@/components/global-search";
 import { IconAction } from "@/components/icon-action";
 import { ThemeToggle } from "@/components/prefs";
@@ -34,7 +35,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHasNewVersion } from "@/components/update";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
-import { type Category, useCategories, useLogout, useMailboxes, useMoveCategory } from "@/lib/queries";
+import {
+  type Category,
+  useCategories,
+  useExternalAccounts,
+  useLogout,
+  useMailboxes,
+  useMoveCategory,
+} from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const navItemClass =
@@ -136,6 +144,9 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const openSearch = useGlobalSearch();
   const categories = useCategories().data ?? [];
   const mailboxes = useMailboxes().data ?? [];
+  const externalAccounts = useExternalAccounts().data ?? [];
+  // 外部邮箱的未读也算进它所在分类的数字里
+  const counted = [...mailboxes, ...externalAccounts];
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const currentMailboxId = /^\/admin\/mailbox\/(\d+)/.exec(pathname)?.[1];
   const currentMailbox = mailboxes.find((mailbox) => String(mailbox.id) === currentMailboxId);
@@ -203,7 +214,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 params={target.params}
                 icon={category.inbox ? Inbox : Folder}
                 label={label}
-                count={categoryUnread(mailboxes, category.id)}
+                count={categoryUnread(counted, category.id)}
                 active={pathname === target.path}
                 onNavigate={onNavigate}
                 menu={<CategoryMenu label={label} items={items} />}
@@ -284,12 +295,19 @@ function AccountMenu() {
   );
 }
 
-/** 账号右边的设置：只有图标。存储快满（红点）或有新版本（黑点）时右上角带个小圆点，说明在提示里 */
+/**
+ * 账号右边的设置：只有图标。存储快满、有外部邮箱要重新授权（红点）或有新版本（黑点）时右上角带个小圆点，
+ * 说明在悬停的提示里；手机上没有悬停，「外部邮箱」页签旁边的数字补上这一块
+ */
 function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
   const storageAlert = useStorageAlert();
+  const externalAlert = useExternalAlert();
   const newVersion = useHasNewVersion();
-  const note = storageAlert?.label ?? (newVersion ? t("nav.newVersion") : null);
+  const red = storageAlert !== null || externalAlert !== null;
+  const notes = [storageAlert?.label, externalAlert?.label, newVersion ? t("nav.newVersion") : null].filter(
+    (note): note is string => !!note,
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -302,13 +320,13 @@ function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
         >
           <Settings className="size-4 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
           <span className="sr-only">{t("nav.settings")}</span>
-          {note ? (
+          {notes.length > 0 ? (
             <span
               role="img"
-              aria-label={note}
+              aria-label={notes.join(", ")}
               className={cn(
                 "absolute top-2 right-2 size-2 rounded-full ring-2 ring-sidebar",
-                storageAlert ? "bg-destructive" : "bg-foreground",
+                red ? "bg-destructive" : "bg-foreground",
               )}
             />
           ) : null}
@@ -316,7 +334,11 @@ function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={4}>
         <span className="block">{t("nav.settings")}</span>
-        {note ? <span className="block opacity-75">{note}</span> : null}
+        {notes.map((note) => (
+          <span key={note} className="block opacity-75">
+            {note}
+          </span>
+        ))}
       </TooltipContent>
     </Tooltip>
   );

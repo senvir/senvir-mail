@@ -1,5 +1,5 @@
 import { Check, ChevronDown, type LucideIcon, Search } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ export interface AddressOption {
   hint?: string;
   /** 最右边的小标记：未读数、已暂停、最近来信时间 */
   trailing?: ReactNode;
+  /** 属于哪一组：和上一项不同时，前面多一行小标题（同一组的项要挨在一起） */
+  group?: string;
 }
 
 /** 按搜索词查出能切过去的地址。长期邮箱、匿名地址、未认领各接各的列表查询，这个组件不关心数据从哪来。 */
@@ -229,36 +231,43 @@ function SwitchPanel({
           {rows.map((row, index) => {
             const [local, domain] = splitAddress(row.address);
             const isAll = row.id === ALL_ID;
+            const heading = row.group && row.group !== rows[index - 1]?.group ? row.group : null;
             return (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: 键盘操作都在搜索框上（aria-activedescendant），选项本身不进 Tab 顺序
-              <div
-                key={row.id}
-                id={optionId(row.id)}
-                role="option"
-                tabIndex={-1}
-                aria-selected={index === active}
-                title={isAll ? undefined : row.hint ? `${row.address}\n${row.hint}` : row.address}
-                onMouseMove={() => setActiveId(row.id)}
-                onClick={() => onPick(row.id)}
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-100",
-                  index === active && "bg-accent text-accent-foreground",
-                )}
-              >
-                <Check className={cn("size-4 shrink-0 text-muted-foreground", row.id !== currentId && "invisible")} />
-                {isAll ? (
-                  <span className="min-w-0 flex-1 truncate">{all?.label}</span>
-                ) : (
-                  <>
-                    <span className="meta-text min-w-0 truncate">
-                      {local}
-                      <span className="text-muted-foreground">{domain}</span>
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.hint}</span>
-                  </>
-                )}
-                {isAll ? all?.trailing : row.trailing}
-              </div>
+              <Fragment key={row.id}>
+                {heading ? (
+                  <div role="presentation" className="px-2 pt-2 pb-1 text-muted-foreground text-xs">
+                    {heading}
+                  </div>
+                ) : null}
+                {/* biome-ignore lint/a11y/useKeyWithClickEvents: 键盘操作都在搜索框上（aria-activedescendant），选项本身不进 Tab 顺序 */}
+                <div
+                  id={optionId(row.id)}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === active}
+                  title={isAll ? undefined : row.hint ? `${row.address}\n${row.hint}` : row.address}
+                  onMouseMove={() => setActiveId(row.id)}
+                  onClick={() => onPick(row.id)}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm transition-colors duration-100",
+                    index === active && "bg-accent text-accent-foreground",
+                  )}
+                >
+                  <Check className={cn("size-4 shrink-0 text-muted-foreground", row.id !== currentId && "invisible")} />
+                  {isAll ? (
+                    <span className="min-w-0 flex-1 truncate">{all?.label}</span>
+                  ) : (
+                    <>
+                      <span className="meta-text min-w-0 truncate">
+                        {local}
+                        <span className="text-muted-foreground">{domain}</span>
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.hint}</span>
+                    </>
+                  )}
+                  {isAll ? all?.trailing : row.trailing}
+                </div>
+              </Fragment>
             );
           })}
         </div>

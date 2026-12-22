@@ -8,7 +8,9 @@ import { categoryRoutes } from "./routes/categories";
 import { cloudflareRoutes } from "./routes/cloudflare";
 import { type AppEnv, withDb } from "./routes/common";
 import { domainRoutes } from "./routes/domains";
+import { externalRoutes } from "./routes/external";
 import { forwardTargetRoutes } from "./routes/forward-targets";
+import { hookRoutes } from "./routes/hooks";
 import { mailboxRoutes } from "./routes/mailboxes";
 import { messageRoutes } from "./routes/messages";
 import { openRoutes } from "./routes/open";
@@ -31,6 +33,8 @@ app.onError((err, c) => {
 
 const routes = app
   .use(withDb)
+  // 微软的推送通知：不带密钥也不带来源头，靠订阅时的 clientState 核对。要排在 /open 前面，不然会被它的密钥检查拦下
+  .route("/open/hooks", hookRoutes)
   // 给脚本用的开放接口：只认请求头里的密钥，浏览器不会自己带上它，下面的跨站保护在这里没用，
   // 反而会挡掉脚本发的、不带来源头的 POST。路由按注册顺序执行，它排在 csrf() 前面、自己回完响应，csrf() 就轮不到它
   .route("/open", openRoutes)
@@ -45,6 +49,7 @@ const routes = app
   .route("/domains", domainRoutes)
   .route("/categories", categoryRoutes)
   .route("/mailboxes", mailboxRoutes)
+  .route("/external", externalRoutes)
   .route("/messages", messageRoutes)
   .route("/search", searchRoutes)
   .route("/settings", settingsRoutes)

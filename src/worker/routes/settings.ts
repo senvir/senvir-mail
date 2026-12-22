@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -9,6 +9,8 @@ import {
   API_NEW_ADDRESSES_PER_HOUR,
   API_PER_MINUTE,
   CLEANUP_RULES,
+  EXTERNAL_CLIENT_ID_PATTERN,
+  EXTERNAL_INTERVAL,
   FILES_LIMIT_GB,
   SEARCH_SEGMENT,
   SNOOZE_TIMES,
@@ -16,8 +18,11 @@ import {
 } from "../../shared/rules";
 import { type AddressConfig, getAddressConfig, saveAddressConfig } from "../addresses";
 import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
-import { type Db, getSettings, setSettings } from "../db";
+import { type Db, getSettings, realDomain, setSettings } from "../db";
 import { domains } from "../db/schema";
+import { EXTERNAL_CLIENT_ID_KEY, parseClientId } from "../external/accounts";
+import { externalHub } from "../external/hub";
+import { capNextChecks, EXTERNAL_INTERVAL_KEY } from "../external/service";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
@@ -58,6 +63,8 @@ const SETTINGS_KEYS = [
   API_NEW_ADDRESSES_KEY,
   SNOOZE_MORNING_KEY,
   SNOOZE_EVENING_KEY,
+  EXTERNAL_INTERVAL_KEY,
+  EXTERNAL_CLIENT_ID_KEY,
 ] as const;
 
 /** 存着的一个数；没有或者存坏了的用默认值 */
@@ -66,13 +73,17 @@ const storedNumber = (stored: Map<string, unknown>, key: string, fallback: numbe
   return typeof value === "number" ? value : fallback;
 };
 
+/** 存着的应用编号；没填、存坏了都当没填（空字符串） */
+const storedClientId = (value: unknown) => parseClientId(value) ?? "";
+
 /**
  * 给页面看的全部设置。
  * blockRemoteImages：屏蔽邮件里的远程图片，默认开；cleanup：自动清理留在设置页的两条规则各自开没开；
  * trashDays：回收站里的邮件放满几天后清空；filesLimitGb：附件存储给这个程序用多少 GB（只用来显示和提醒）；
  * searchSegment：搜索一次最多往前查多少封邮件；
  * api.perMinute：开放 API 每把密钥每分钟最多几次请求；api.newAddressesPerHour：每把密钥每小时最多新建几个地址；
- * snooze：稍后提醒里"早上""晚些时候"两个常用时间（从零点起的分钟数）
+ * snooze：稍后提醒里"早上""晚些时候"两个常用时间（从零点起的分钟数）；
+ * external.interval：外部邮箱兜底检查的间隔（分钟）；external.clientId：自己注册的微软应用编号，空字符串是用默认的（Thunderbird 的）
  */
 function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
   return {
@@ -89,6 +100,10 @@ function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
     snooze: {
       morning: storedNumber(stored, SNOOZE_MORNING_KEY, SNOOZE_TIMES.fallback.morning),
       evening: storedNumber(stored, SNOOZE_EVENING_KEY, SNOOZE_TIMES.fallback.evening),
+    },
+    external: {
+      interval: storedNumber(stored, EXTERNAL_INTERVAL_KEY, EXTERNAL_INTERVAL.fallback),
+      clientId: storedClientId(stored.get(EXTERNAL_CLIENT_ID_KEY)),
     },
   };
 }
@@ -135,18 +150,33 @@ export const settingsRoutes = new Hono<AppEnv>()
             evening: z.number().int().min(SNOOZE_TIMES.min).max(SNOOZE_TIMES.max).optional(),
           })
           .optional(),
+        external: z
+          .object({
+            interval: z.number().int().min(EXTERNAL_INTERVAL.min).max(EXTERNAL_INTERVAL.max).optional(),
+            // 空字符串是改回用默认的；填了就要是微软应用编号的格式
+            clientId: z
+              .string()
+              .trim()
+              .refine((value) => value === "" || EXTERNAL_CLIENT_ID_PATTERN.test(value))
+              .optional(),
+          })
+          .optional(),
       }),
     ),
     async (c) => {
       const db = c.var.db;
-      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, searchSegment, api, snooze } =
+      const { blockRemoteImages, newMailbox, cleanup, trashDays, filesLimitGb, searchSegment, api, snooze, external } =
         c.req.valid("json");
 
       const [stored, currentConfig] = await Promise.all([getSettings(db, SETTINGS_KEYS), getAddressConfig(db)]);
       let configPatch = newMailbox;
       if (newMailbox) {
         const domainExists = async (id: number) =>
-          (await db.select({ id: domains.id }).from(domains).where(eq(domains.id, id)).get()) !== undefined;
+          (await db
+            .select({ id: domains.id })
+            .from(domains)
+            .where(and(eq(domains.id, id), realDomain))
+            .get()) !== undefined;
         // 明确指定的默认域名必须还在；没指定时，旧的如果指向已经删掉的域名，顺手清掉，别挡住别的保存
         if (newMailbox.defaultDomainId != null) {
           if (!(await domainExists(newMailbox.defaultDomainId)))
@@ -172,7 +202,23 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (api?.newAddressesPerHour !== undefined) entries.push([API_NEW_ADDRESSES_KEY, api.newAddressesPerHour]);
       if (snooze?.morning !== undefined) entries.push([SNOOZE_MORNING_KEY, snooze.morning]);
       if (snooze?.evening !== undefined) entries.push([SNOOZE_EVENING_KEY, snooze.evening]);
+      if (external?.interval !== undefined) entries.push([EXTERNAL_INTERVAL_KEY, external.interval]);
+      if (external?.clientId !== undefined) entries.push([EXTERNAL_CLIENT_ID_KEY, external.clientId.toLowerCase()]);
       await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);
+
+      // 兜底检查间隔改了：已经排好的下次检查按新间隔压回来，再叫醒一次 ExternalHub 重新定闹钟
+      if (external?.interval !== undefined) {
+        await capNextChecks(db, external.interval);
+        c.executionCtx.waitUntil(
+          (async () => {
+            try {
+              await externalHub(c.env).wake();
+            } catch {
+              console.error("external wake failed");
+            }
+          })(),
+        );
+      }
 
       for (const [key, value] of entries) stored.set(key, value);
       return c.json(settingsView(stored, nextConfig));

@@ -16,7 +16,7 @@ import {
   listZones,
   setCatchAllToWorker,
 } from "../cloudflare";
-import type { Db } from "../db";
+import { type Db, EXTERNAL_DOMAIN } from "../db";
 import { domains } from "../db/schema";
 import { hub } from "../realtime";
 import { getSetup } from "../setup";
@@ -123,7 +123,11 @@ export const cloudflareRoutes = new Hono<AppEnv>()
     } catch (cause) {
       return cloudflareFailed(c, cause, key);
     }
-    const added = new Set((await db.select({ name: domains.name }).from(domains)).map((row) => row.name));
+    const added = new Set(
+      (await db.select({ name: domains.name }).from(domains))
+        .filter((row) => row.name !== EXTERNAL_DOMAIN)
+        .map((row) => row.name),
+    );
     return c.json({
       zones: zones
         .map((zone) => ({

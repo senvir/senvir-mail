@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { ListChecks, Plus } from "lucide-react";
+import { ListChecks, Plus, Settings2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,8 +8,10 @@ import { type AddressOption, AddressSwitcher, UnreadMark } from "@/components/ad
 import { IconAction } from "@/components/icon-action";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
+import { type ExternalOption, externalOptions, statusNote } from "@/lib/external-options";
 import type { Category, Mailbox } from "@/lib/queries";
-import { useCounts, useMailboxes } from "@/lib/queries";
+import { useCounts, useExternalAccounts, useMailboxes } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 
 function toOption(m: Mailbox, t: TFunction): AddressOption {
   return {
@@ -29,16 +31,54 @@ function toOption(m: Mailbox, t: TFunction): AddressOption {
   };
 }
 
-/** 分类页和单个邮箱页头部的标题：点开选看这个分类的全部或其中一个邮箱；底部能在这个分类新建邮箱、去邮箱管理 */
-export function CategoryPicker({ category, current }: { category: Category; current: Mailbox | null }) {
+/** 外部邮箱在下拉里的一项：地址、备注，右边是状态（不正常才写）和未读数 */
+function toExternalOption(o: ExternalOption, t: TFunction): AddressOption {
+  return {
+    id: o.id,
+    address: o.address,
+    hint: o.memo,
+    trailing: (
+      <>
+        {o.status === "ok" ? null : (
+          <span
+            title={statusNote(t, o.status, o.reason)}
+            className={cn(
+              "shrink-0 rounded-sm px-1 text-[11px] leading-4",
+              o.status === "reauth" ? "bg-destructive text-white" : "bg-foreground/8 text-muted-foreground",
+            )}
+          >
+            {t(`external.status.${o.status}`)}
+          </span>
+        )}
+        <UnreadMark count={o.unread} label={t("nav.unread", { count: o.unread })} />
+      </>
+    ),
+  };
+}
+
+/**
+ * 分类页和单个邮箱页头部的标题：点开选看这个分类的全部或其中一个邮箱；底部能在这个分类新建邮箱、去邮箱管理。
+ * 这个分类里有外部邮箱时，下拉里多一组「外部邮箱」（带状态），选一个就只看它的信（和普通邮箱一样去单个邮箱页）。
+ * current 是正在看的那一个，普通邮箱和外部邮箱都行
+ */
+export function CategoryPicker({
+  category,
+  current,
+}: {
+  category: Category;
+  current: { id: number; address: string } | null;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const mailboxes = useMailboxes();
+  const externals = useExternalAccounts().data;
   const unclaimed = useCounts().data?.unclaimed ?? 0;
+  // 分类里的邮箱数已经把外部邮箱算进去了
   const count = category.mailboxes;
   const [creating, setCreating] = useState(false);
   const list = mailboxes.data;
-  const unread = categoryUnread(list ?? [], category.id);
+  // "全部"那一行的未读数：外部邮箱的也算进去，和侧栏一样
+  const unread = categoryUnread([...(list ?? []), ...(externals ?? [])], category.id);
   // 先把这个分类的邮箱排好序，输入搜索词时只过滤、不再每次重新排序
   const sorted = useMemo(
     () =>
@@ -50,15 +90,24 @@ export function CategoryPicker({ category, current }: { category: Category; curr
   const options = useCallback(
     (q: string) => {
       const needle = q.toLowerCase();
+      const normal = sorted
+        .filter((m) => !needle || m.address.includes(needle) || m.memo.toLowerCase().includes(needle))
+        .map((m) => toOption(m, t));
+      const external = externalOptions(externals ?? [], category.id, q).map((o) => toExternalOption(o, t));
       return {
-        options: sorted
-          .filter((m) => !needle || m.address.includes(needle) || m.memo.toLowerCase().includes(needle))
-          .map((m) => toOption(m, t)),
+        // 有外部邮箱才分组、加小标题；没有就和以前一样
+        options:
+          external.length === 0
+            ? normal
+            : [
+                ...normal.map((o) => ({ ...o, group: t("nav.mailboxGroup") })),
+                ...external.map((o) => ({ ...o, group: t("nav.externalGroup") })),
+              ],
         more: false,
         pending: mailboxes.isPending,
       };
     },
-    [sorted, t, mailboxes.isPending],
+    [sorted, externals, category.id, t, mailboxes.isPending],
   );
   const toCategory = category.inbox
     ? ({ to: "/admin" } as const)
@@ -95,6 +144,15 @@ export function CategoryPicker({ category, current }: { category: Category; curr
               </span>
             ) : null,
           },
+          ...(externals && externals.length > 0
+            ? [
+                {
+                  icon: Settings2,
+                  label: t("nav.manageExternal"),
+                  onSelect: () => void navigate({ to: "/admin/settings/$tab", params: { tab: "external" } }),
+                },
+              ]
+            : []),
         ]}
       />
       <NewMailboxDialog open={creating} onOpenChange={setCreating} categoryId={category.id} />

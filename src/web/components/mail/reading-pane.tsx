@@ -24,6 +24,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
+import { MailTags } from "@/components/mail/mail-row";
 import { RawActions } from "@/components/mail/raw-actions";
 import { SnoozeDialog } from "@/components/mail/snooze-dialog";
 import { Loading } from "@/components/page-pending";
@@ -268,6 +269,8 @@ export function ReadingPane({
             mail={mail}
             files={adminFiles}
             blockImages={settings.data?.blockRemoteImages ?? true}
+            // 只看一个邮箱时整页都是同一个号，读信时也不标 Outlook
+            outlookTag={scope.kind !== "mailbox"}
           />
         </div>
       ) : detail.isError ? (
@@ -409,11 +412,14 @@ export function MailArticle({
   files,
   blockImages,
   isAdmin = true,
+  outlookTag = true,
 }: {
   mail: MailDetail;
   files: MailFiles;
   blockImages: boolean;
   isAdmin?: boolean;
+  /** 外部邮箱的信要不要标 Outlook */
+  outlookTag?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const subject = mail.subject || t("inbox.noSubject");
@@ -433,9 +439,15 @@ export function MailArticle({
         <header>
           <h1 className="mb-3 break-words font-medium text-[22px] leading-7">{subject}</h1>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] text-foreground-2">
-            <div className="min-w-0 truncate">
-              <span className="mr-2 font-medium text-foreground text-sm">{from}</span>
-              {mail.fromName ? <span className="meta-text text-xs">{mail.fromAddr}</span> : null}
+            {/* 三列：名字、标记、邮箱。标记不缩；名字先用满剩下的宽度，邮箱最后才有地方，所以长邮箱先被截断、长名字截断时标记还在 */}
+            <div className="grid min-w-0 grid-cols-[minmax(0,max-content)_auto_minmax(0,1fr)] items-center">
+              <span className="truncate font-medium text-foreground text-sm">{from}</span>
+              <span className="col-start-2 ml-1.5 flex items-center gap-1.5 empty:hidden">
+                <MailTags outlook={outlookTag && mail.addressKind === "external"} junk={mail.fromJunk} />
+              </span>
+              {mail.fromName ? (
+                <span className="meta-text col-start-3 ml-1.5 min-w-0 truncate text-xs">{mail.fromAddr}</span>
+              ) : null}
             </div>
             {/* 提醒到点回来的信，显示它原本收到的时间，不是提醒的时间 */}
             <time dateTime={new Date(received).toISOString()} className="meta-text text-muted-foreground text-xs">

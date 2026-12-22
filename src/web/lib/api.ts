@@ -19,6 +19,14 @@ export class ApiError extends Error {
 /** 接口报的错误名；不是接口报的错时是空字符串 */
 export const errorCode = (cause: unknown) => (cause instanceof ApiError ? cause.code : "");
 
+/** 重试也不会成功的错误：接口回了 4xx（请求本身有问题；408 超时和 429 限流除外）。网络不通、5xx 过会儿再试可能就好了 */
+export const isPermanentError = (cause: unknown) =>
+  cause instanceof ApiError &&
+  cause.status >= 400 &&
+  cause.status < 500 &&
+  cause.status !== 408 &&
+  cause.status !== 429;
+
 /** 没有专门说法的错误统一用这两句里的一句：连不上服务器，或者没成功。返回的是文案的 key */
 export const fallbackErrorKey = (cause: unknown) =>
   errorCode(cause) === "network" ? ("common.network" as const) : ("common.failed" as const);

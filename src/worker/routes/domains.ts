@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import { DOMAIN_NAME } from "../../shared/rules";
+import { realDomain } from "../db";
 import { addresses, domains, UNKNOWN_POLICIES } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
@@ -19,7 +20,8 @@ export const domainRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   .get("/", async (c) => {
-    const rows = await c.var.db.select(domainColumns).from(domains).orderBy(asc(domains.name));
+    // 外部邮箱挂的占位域不显示
+    const rows = await c.var.db.select(domainColumns).from(domains).where(realDomain).orderBy(asc(domains.name));
     return c.json({ domains: rows });
   })
 

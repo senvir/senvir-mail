@@ -10,14 +10,14 @@ import { addresses, messages } from "../db/schema";
 export const unclaimedMail = (db: Db) =>
   inArray(messages.addressId, db.select({ id: addresses.id }).from(addresses).where(eq(addresses.kind, "unclaimed")));
 
-/** 条件："属于某个分类里邮箱的邮件"（按邮箱所属的分类算，不看单封信） */
+/** 条件："属于某个分类里邮箱的邮件"（按邮箱所属的分类算，不看单封信）。正式邮箱和接进来的外部邮箱都算 */
 export const mailInCategory = (db: Db, categoryId: number) =>
   inArray(
     messages.addressId,
     db
       .select({ id: addresses.id })
       .from(addresses)
-      .where(and(eq(addresses.kind, "mailbox"), eq(addresses.categoryId, categoryId))),
+      .where(and(inArray(addresses.kind, ["mailbox", "external"]), eq(addresses.categoryId, categoryId))),
   );
 
 /** 条件："在归档页里"。又归档又在稍后提醒的，只算提醒中 */
@@ -37,3 +37,12 @@ export const activeMail = and(isNull(messages.archivedAt), isNull(messages.snooz
  */
 export const unreadActiveMail = (t: string) =>
   sql.raw(`${t}.is_read = 0 AND ${t}.deleted_at IS NULL AND ${t}.archived_at IS NULL AND ${t}.snoozed_until IS NULL`);
+
+/**
+ * 一个地址的未读数（放在查 addresses 表的语句里用）。
+ * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
+ * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
+ * （D1 按读了多少行计费）。未读的条件要和索引的定义一模一样，见 unreadActiveMail。
+ * 归档的、稍后提醒中的邮件不算未读：这两个条件也写在索引的定义里，所以它们不会被读到。
+ */
+export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;

@@ -16,7 +16,7 @@
 ## 一、一键部署
 
 1. 点击 [README](../../README.md#部署) 中的 **Deploy to Cloudflare** 按钮，按提示登录 Cloudflare。
-2. 连接 GitHub 或 GitLab 账号。Cloudflare 会在该账号下新建仓库并复制代码；此后向该仓库推送代码会自动触发重新部署（[升级](upgrade.md)时会用到）。首次连接需要在 GitHub 上授权 Cloudflare 的应用；授权后如果页面停在选择仓库的界面，重新点击 README 中的部署按钮即可。
+2. 连接 GitHub 或 GitLab 账号。Cloudflare 会在该账号下新建仓库并复制代码；此后向该仓库推送代码会自动触发重新部署（[升级](upgrade.md)时会用到）。首次连接需要在 GitHub 上授权 Cloudflare 的应用；授权后如果页面停在选择仓库的界面，重新点击 README 中的部署按钮即可；如果授权时显示 404，或直接跳到 GitHub 上该应用的设置页，请参阅[常见问题](faq.md#github-授权这一步卡住怎么办)。
 3. 名称保持默认即可：应用和数据库的名称均为 `senvir-mail`。应用名称可以修改；如已修改，请将下文中的 `senvir-mail` 替换为你设置的名称。页面上的其他选项也保持默认。
 4. 点击页面底部的“部署”（Deploy），等待一至两分钟。
 

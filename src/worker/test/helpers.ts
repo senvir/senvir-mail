@@ -10,6 +10,7 @@ export async function clearData(): Promise<void> {
       "api_key_addresses",
       "api_keys",
       "messages",
+      "external_accounts",
       "addresses",
       "forward_targets",
       "domains",

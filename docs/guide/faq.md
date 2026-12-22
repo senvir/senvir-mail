@@ -4,7 +4,7 @@
 
 - [未收到邮件如何排查？](#未收到邮件如何排查)
 - [如何重置管理员密码？](#如何重置管理员密码)
-- [如何转入 Gmail、QQ 邮箱的邮件？](#如何转入-gmailqq-邮箱的邮件)
+- [如何转入 Outlook、Gmail、QQ 邮箱的邮件？](#如何转入-outlookgmailqq-邮箱的邮件)
 - [如何让脚本自动取验证码？](#如何让脚本自动取验证码)
 - [如何整理和查找邮件？](#如何整理和查找邮件)
 - [是否需要启用附件存储（R2）？](#是否需要启用附件存储r2)
@@ -12,6 +12,7 @@
 - [是否支持发信？](#是否支持发信)
 - [数据存储在哪里？](#数据存储在哪里)
 - [管理员密码被他人抢先设置如何处理？](#管理员密码被他人抢先设置如何处理)
+- [GitHub 授权这一步卡住怎么办？](#github-授权这一步卡住怎么办)
 - [如何升级？](#如何升级)
 - [如何卸载？](#如何卸载)
 
@@ -58,9 +59,11 @@ DELETE FROM login_throttle;
 
 </details>
 
-## 如何转入 Gmail、QQ 邮箱的邮件？
+## 如何转入 Outlook、Gmail、QQ 邮箱的邮件？
 
-SenvirMail 不支持登录其他邮箱拉取邮件。替代方案是在原邮箱中设置自动转发，将邮件转发至在 SenvirMail 中创建的邮箱，此后的新邮件会实时出现在管理后台。
+**Outlook**（个人邮箱，如 outlook.com、hotmail.com、live.com）现在可以直接接入：在“设置 → 外部邮箱”里登录授权，它收到的新邮件就会出现在 SenvirMail 里，不需要转发，详见[接入 Outlook](outlook.md)。如果不想授权，也可以像下面的 QQ 邮箱及其他邮箱一样，在 Outlook 里设置自动转发。
+
+**Gmail、QQ 邮箱等其他邮箱**暂时不能直接接入，请用自动转发：在原邮箱中设置自动转发，将邮件转发至在 SenvirMail 中创建的邮箱，此后的新邮件会实时出现在管理后台。
 
 首先在管理后台创建用于接收的邮箱，如 `me@<你的域名>`。
 
@@ -131,6 +134,26 @@ R2 是 Cloudflare 的对象存储服务，每月前 10 GB 免费，但开通时 
 ## 管理员密码被他人抢先设置如何处理？
 
 应用运行在你自己的 Cloudflare 账号中，你始终可以收回控制权：按照[如何重置管理员密码](#如何重置管理员密码)中的方法重置即可。
+
+## GitHub 授权这一步卡住怎么办？
+
+一键部署时需要在 GitHub 上授权 Cloudflare 的应用（Cloudflare Workers and Pages），常见的卡点有两种。
+
+**授权后页面显示 404**时，多半是该 GitHub 账号被 GitHub 的自动风控限制了。被限制的账号对外隐藏，无法给应用授权，GitHub 不一定会发通知。确认方法：退出 GitHub 登录（或使用无痕窗口），打开自己的个人主页 `https://github.com/<用户名>`，显示 404 即说明账号被限制。处理办法：
+
+- 通过 GitHub 的[申诉与恢复表单](https://support.github.com/contact/reinstatement)申请恢复（[规则说明](https://github.com/github/site-policy/blob/main/Policies/acceptable-use-policies/github-appeal-and-reinstatement.md)），处理时间由 GitHub 决定。
+- 或改用另一个正常使用的 GitHub 账号，或 GitLab 账号完成部署。
+
+个人主页能正常打开的话，请按下一种情况卸载应用后重新连接。
+
+**点击连接后直接跳到 GitHub 上该应用的设置页，没有回到 Cloudflare**时，说明这个 GitHub 账号上已经安装过该应用，通常是此前连接过另一个 Cloudflare 账号。Cloudflare 的文档说明[一个 GitHub 账号只应对应一个 Cloudflare 账号](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)，新的 Cloudflare 账号因此连不上。处理办法：
+
+- **换一个账号**，不影响原来的 Cloudflare 账号：改用另一个 GitHub 账号或 GitLab 账号完成部署。
+- **卸载后重新连接**：
+  1. 打开 [GitHub 的应用安装页](https://github.com/settings/installations)（组织账号请打开 `https://github.com/organizations/<组织名>/settings/installations`），找到 Cloudflare Workers and Pages，点击“Configure”，拉到页面底部，点击“Uninstall”。
+  2. 重新点击 README 中的部署按钮，在新的 Cloudflare 账号中再次授权。
+
+  卸载会收回 Cloudflare 对该 GitHub 账号下所有仓库的访问权限：原 Cloudflare 账号中通过它连接的项目将不再自动构建，已部署的内容不受影响。两个 Cloudflare 账号通常无法同时保持与同一个 GitHub 账号的连接。
 
 ## 如何升级？
 

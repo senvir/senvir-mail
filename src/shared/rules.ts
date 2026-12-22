@@ -192,3 +192,22 @@ export const LATEST_MINUTES = { min: 1, max: 1440, fallback: 10 } as const;
 
 /** 开放 API 每把密钥每小时最多新建几个地址：可设范围和默认值 */
 export const API_NEW_ADDRESSES_PER_HOUR = { min: 1, max: 1000, fallback: 30 } as const;
+
+/** 外部邮箱兜底检查的间隔（分钟）：可设范围和默认值。最少 10 分钟，是为了接 100 个号时免费版也撑得住 */
+export const EXTERNAL_INTERVAL = { min: 10, max: 1440, fallback: 30 } as const;
+
+/** 微软应用（客户端）编号的格式：8-4-4-4-12 位十六进制。「高级」里填自己的编号时先按它检查 */
+export const EXTERNAL_CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 批量导入外部邮箱一次最多几行：页面一行一行慢慢交给后端验证，行数太多要等很久 */
+export const EXTERNAL_IMPORT_MAX = 300;
+
+/** 导入的刷新令牌最长多少字符：微软给的一般一两千个字符 */
+export const EXTERNAL_TOKEN_MAX = 8192;
+
+/** 微软应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
+export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
+export type ClientProblem = (typeof CLIENT_PROBLEMS)[number];
+
+/** 导入时一行的邮箱地址：只做最基本的形状检查，真正认不认由微软说了算 */
+export const EXTERNAL_IMPORT_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

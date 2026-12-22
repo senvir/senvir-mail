@@ -103,6 +103,12 @@ export const keys = {
   update: ["update"] as const,
   apiKeys: ["api-keys"] as const,
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
+  /** 设置页的外部邮箱列表；侧栏按分类算未读、搜索结果显示所在分类也用它 */
+  externalAccounts: ["external"] as const,
+  /** 设置页外部邮箱每个号收进来几封信。键不挂在 external 下面：来新邮件时 external 列表会跟着重拉，这个要把信都数一遍，不跟着刷新 */
+  externalTotals: ["external-totals"] as const,
+  /** 设置页外部邮箱的"收信方式"：推送状态、检查间隔、上一轮检查 */
+  externalReceiving: ["external", "receiving"] as const,
 };
 
 /** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:条件" */
@@ -138,6 +144,10 @@ const fetchUpdate = () => call(api.update.$get());
 const fetchApiKeys = async () => (await call(api["api-keys"].$get())).items;
 const fetchApiKeyOptions = async (q: string) =>
   (await call(api["api-keys"]["address-options"].$get({ query: q ? { q } : {} }))).items;
+const fetchExternalAccounts = async () => (await call(api.external.$get())).accounts;
+const fetchExternalTotals = async () =>
+  new Map((await call(api.external.totals.$get())).totals.map((row) => [row.id, row.messages]));
+const fetchExternalReceiving = () => call(api.external.receiving.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
 export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
@@ -157,6 +167,8 @@ export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
 export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
+export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
+export type ExternalReceiving = Awaited<ReturnType<typeof fetchExternalReceiving>>;
 
 export function useAuthState() {
   return useQuery({ queryKey: keys.auth, queryFn: fetchAuth, staleTime: 60_000 });
@@ -262,7 +274,24 @@ export function refreshMailData(qc: QueryClient) {
   for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
     void qc.invalidateQueries({ queryKey });
   }
+  // 外部邮箱列表的键是"收信方式"的前缀：不加 exact 会连带它一起重拉，每封新信都多叫一次 ExternalHub
+  void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true });
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
+}
+
+/** 外部邮箱有号的状态变了：重新拉红点和页签上的数字（计数）、外部邮箱列表、推送状态。不动邮件列表 */
+export function refreshExternalData(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: keys.counts }),
+    qc.invalidateQueries({ queryKey: keys.externalAccounts }),
+  ]);
+}
+
+/** 接入或导入了号：外部邮箱列表、每个号的封数、分类和红点上的数字都重拉 */
+export function refreshAfterConnect(qc: QueryClient) {
+  for (const queryKey of [keys.externalAccounts, keys.externalTotals, keys.categories, keys.counts]) {
+    void qc.invalidateQueries({ queryKey });
+  }
 }
 
 /** 未认领的地址建成正式邮箱 */
@@ -634,6 +663,133 @@ export function useDeleteApiKey() {
   });
 }
 
+export function useExternalAccounts() {
+  return useQuery({
+    queryKey: keys.externalAccounts,
+    queryFn: fetchExternalAccounts,
+    refetchInterval: usePollInterval(),
+  });
+}
+
+/**
+ * 每个外部邮箱收进来几封信（按号的编号），只有设置页的列表行用。要把信都数一遍，所以不定时刷新、不跟着新邮件刷新：
+ * 打开设置页时拉一次，点"立即检查"之后再拉
+ */
+export function useExternalTotals() {
+  return useQuery({
+    queryKey: keys.externalTotals,
+    queryFn: fetchExternalTotals,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** "收信方式"：推送刚建、还没结果时 3 秒问一次，平时半分钟一次（上一轮检查的结果会跟着变） */
+export function useExternalReceiving() {
+  return useQuery({
+    queryKey: keys.externalReceiving,
+    queryFn: fetchExternalReceiving,
+    refetchInterval: (query) => (query.state.data?.push.state === "pending" ? 3_000 : 30_000),
+  });
+}
+
+/** 输码登录第一步：向微软要一个码（会话和令牌都在后端，这里只拿页面要显示的东西） */
+export const startExternalDevice = () => call(api.external.device.$post());
+
+/** 输码登录第二步：问一次登录好没有；每次都把当前选的分类带上，登录好时就按它归类 */
+export const pollExternalDevice = (sessionId: string, categoryId: number) =>
+  call(api.external.device[":id"].poll.$post({ param: { id: sessionId }, json: { categoryId } }));
+
+const checkExternalAccount = (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } }));
+
+/** 立即检查一个号；查完新信可能已经收进来了，邮件列表和各处未读都重拉 */
+export function useCheckExternalAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => checkExternalAccount(id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.externalTotals });
+      return refreshMailData(qc);
+    },
+  });
+}
+
+/** 行内改外部邮箱的备注 */
+export function useUpdateExternalMemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, memo }: { id: number; memo: string }) =>
+      call(api.external[":id"].$patch({ param: { id: String(id) }, json: { memo } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.externalAccounts }),
+    scope: { id: "external-memo" },
+  });
+}
+
+/** 复制网址授权第一步：拿到授权网址 */
+export const startExternalUrl = () => call(api.external.url.$post());
+
+/** 复制网址授权第二步：把登录后跳到的整段网址交给后端换令牌、建号 */
+export const finishExternalUrl = (sessionId: string, url: string, categoryId: number) =>
+  call(api.external.url[":id"].finish.$post({ param: { id: sessionId }, json: { url, categoryId } }));
+
+/** 删除前要告诉用户会一起删几封信 */
+export const fetchExternalStats = (id: number) => call(api.external[":id"].stats.$get({ param: { id: String(id) } }));
+
+/** 暂停、恢复、改分类、删除：都会动到邮件列表、各处未读和红点上的数字，改完全部重拉 */
+export function useExternalAction() {
+  const qc = useQueryClient();
+  const refresh = () => refreshMailData(qc);
+  return {
+    pause: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].pause.$post({ param: { id: String(id) } })),
+      onSettled: refresh,
+    }),
+    resume: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].resume.$post({ param: { id: String(id) } })),
+      onSettled: refresh,
+    }),
+    move: useMutation({
+      mutationFn: ({ id, categoryId }: { id: number; categoryId: number }) =>
+        call(api.external[":id"].$patch({ param: { id: String(id) }, json: { categoryId } })),
+      onSettled: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: number) => call(api.external[":id"].$delete({ param: { id: String(id) } })),
+      onSettled: () => afterAddressDelete(qc),
+    }),
+  };
+}
+
+/** 批量导入的一行：后端向微软换一次令牌来验证，换得动就建号（已经接过的更新令牌）。页面一行一行按顺序来 */
+export const importExternalLine = (input: { address: string; clientId: string; token: string; categoryId: number }) =>
+  call(api.external.import.$post({ json: input }));
+
+type ExternalBatchInput =
+  | { action: "pause" | "resume" | "remove"; ids: number[] }
+  | { action: "move"; ids: number[]; categoryId: number };
+
+/**
+ * 勾选多个号一起暂停、恢复、改分类、删除：后端一次改完状态，微软那边的善后在后台慢慢做，
+ * 所以回来就是已经生效的。删除会动到邮件，和别的删除一样把邮件详情缓存也清掉
+ */
+export function useExternalBatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ExternalBatchInput) =>
+      inBatches(input.ids, (chunk) => call(api.external.batch.$post({ json: { ...input, ids: chunk } }))),
+    onSettled: (_data, _error, input) => (input.action === "remove" ? afterAddressDelete(qc) : refreshMailData(qc)),
+  });
+}
+
+/** 批量删除前要告诉用户一共会删几封信（回收站里的也算） */
+export async function fetchExternalStatsMany(ids: number[]) {
+  let messages = 0;
+  for (let i = 0; i < ids.length; i += ADDRESS_BATCH_MAX) {
+    messages += (await call(api.external.stats.$post({ json: { ids: ids.slice(i, i + ADDRESS_BATCH_MAX) } }))).messages;
+  }
+  return { messages };
+}
+
 /** 新建邮箱设置里能改的项 */
 export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 
@@ -651,6 +807,8 @@ export function useUpdateSettings() {
       api?: { perMinute?: number; newAddressesPerHour?: number };
       /** 稍后提醒里"早上""晚些时候"是几点：从零点起的分钟数 */
       snooze?: { morning?: number; evening?: number };
+      /** 外部邮箱：兜底检查的间隔（分钟）、自己注册的微软应用编号（空字符串是改回用默认的） */
+      external?: { interval?: number; clientId?: string };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上
