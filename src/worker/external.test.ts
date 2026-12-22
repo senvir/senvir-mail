@@ -1,18 +1,20 @@
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INBOX_CATEGORY_ID } from "../shared/rules";
 import { sha256Hex } from "./crypto";
 import { getDb } from "./db";
 import { handleEmail } from "./email";
+import { saveExternalAccount } from "./external/accounts";
 import { checkAccount, type ExternalStore, ensureTokenKey } from "./external/core";
 import type { ExternalHub } from "./external/hub";
 import { ORIGIN_KEY, originProblem, pushSummary } from "./external/push";
 import { ExternalService, nextDelayMs } from "./external/service";
-import { RequestBudget } from "./external/types";
+import { QueryCounter, RequestBudget } from "./external/types";
 import { REJECT_UNKNOWN } from "./mail/recipient";
 import { hub } from "./realtime";
 import { originOf } from "./routes/external";
-import { type Client, clearData, client, envWith, fakeEmail, PASSWORD, rawMail } from "./test/helpers";
+import { type Client, clearData, client, envWith, fakeEmail, PASSWORD, rawMail, spyDb } from "./test/helpers";
 
 // 微软的接口全部用假 fetch 答（只在测试里）。令牌和账号地址不打印。
 const AUTHORITY = "login.microsoftonline.com";
@@ -1438,7 +1440,7 @@ describe("推送：建订阅、续订阅、收不到推送", () => {
 
     // 站点地址变了（比如从 workers.dev 换到自己的域名）：删掉旧的，按新地址建
     ms.onSubscription = null;
-    await service.noteOrigin("https://other.example.com");
+    await store.put(ORIGIN_KEY, "https://other.example.com");
     const moveFrom = ms.subCalls.length;
     await service.check(id);
     const moved = ms.subCalls.slice(moveFrom);
@@ -1453,9 +1455,9 @@ describe("推送：建订阅、续订阅、收不到推送", () => {
   it("本机、不是 HTTPS 的地址：不去建订阅，记下原因，定时检查照常；换成公网地址后自动建", async () => {
     await connect(admin);
     ms.onDelta = (url) => emptyDelta(url);
-    await service.noteOrigin("http://localhost:5173");
-    // 站点地址变了，已有的号在半分钟内随机错开各自的检查时间
-    await service.runDue(Date.now() + 60_000);
+    // 管理员第一次是在本机打开的（记着的站点地址是本机）
+    await store.put(ORIGIN_KEY, "http://localhost:5173");
+    await service.runDue();
     expect(ms.subCalls).toHaveLength(0);
     expect(await accountRow()).toMatchObject({
       push_reason: "local",
@@ -1468,7 +1470,7 @@ describe("推送：建订阅、续订阅、收不到推送", () => {
       reason: "local",
     });
 
-    // 用 x-forwarded-proto 说明是 http：站点地址按它取，不是 HTTPS
+    // 记着的地址本身用不了，所以换个地址打开就会换成新的。用 x-forwarded-proto 说明是 http：站点地址按它取，不是 HTTPS
     const plain = await (await admin.call("/external/receiving", { headers: { "x-forwarded-proto": "http" } })).json<{
       push: Record<string, unknown>;
     }>();
@@ -1625,15 +1627,15 @@ describe("定时兜底检查", () => {
     expect(alarms.at(-1)).toBe(soon);
   });
 
-  it("一次闹钟最多处理 8 个号，其余的下一轮接着来", async () => {
+  it("一次闹钟最多处理 5 个号，其余的下一轮接着来", async () => {
     for (let i = 1; i <= 10; i++) await connect(admin, { email: `p${i}@outlook.com`, oid: `oid-p${i}` });
     ms.onDelta = (url) => emptyDelta(url);
     const total = ms.total;
     const first = await service.runDue();
-    expect(first.accounts).toBe(8);
+    expect(first.accounts).toBe(5);
     expect(ms.total - total).toBeLessThanOrEqual(45);
     const second = await service.runDue();
-    expect(second.accounts).toBe(2);
+    expect(second.accounts).toBe(5);
     expect((await service.runDue()).accounts).toBe(0);
   });
 
@@ -1722,16 +1724,27 @@ describe("定时兜底检查", () => {
     expect((row?.next_check_at ?? 0) - before).toBeGreaterThanOrEqual(119_000);
     expect((row?.next_check_at ?? 0) - before).toBeLessThan(125_000);
 
-    // 503 同样；Retry-After 写成一个时间也认
-    ms.onDelta = () => ({ status: 503, body: {}, headers: { "retry-after": "30" } });
-    expect(await service.check(id)).toMatchObject({ reason: "rate_limited", retryAfterMs: 30_000 });
-    // 没给 Retry-After：用默认的等法；给得太长的封顶一小时
+    // （每一步之间把退避清掉，不然下一次检查会因为还在退避里直接不查）
+    const clearBackoff = () => env.DB.prepare("UPDATE external_accounts SET backoff_until = NULL").run();
+    // 503 同样
+    await clearBackoff();
+    ms.onDelta = () => ({ status: 503, body: {}, headers: { "retry-after": "45" } });
+    expect(await service.check(id)).toMatchObject({ reason: "rate_limited", retryAfterMs: 45_000 });
+    // 没给 Retry-After：用默认的等法；给得太长的封顶一小时；给 0 或太短的至少等 30 秒
+    await clearBackoff();
     ms.onDelta = () => ({ status: 429, body: {} });
     expect(await service.check(id)).toMatchObject({ retryAfterMs: 120_000 });
+    await clearBackoff();
     ms.onDelta = () => ({ status: 429, body: {}, headers: { "retry-after": "999999" } });
     expect(await service.check(id)).toMatchObject({ retryAfterMs: 3_600_000 });
+    for (const tooShort of ["0", "3"]) {
+      await clearBackoff();
+      ms.onDelta = () => ({ status: 429, body: {}, headers: { "retry-after": tooShort } });
+      expect(await service.check(id)).toMatchObject({ retryAfterMs: 30_000 });
+    }
 
     // 刷新令牌时被限流也一样：不改状态、不算出错（访问令牌被拒，要换新的，换的时候被限流）
+    await clearBackoff();
     ms.onDelta = () => ({ status: 401, body: {} });
     ms.onRefresh = () => ({ status: 429, body: {}, headers: { "retry-after": "45" } });
     expect(await service.check(id)).toMatchObject({ status: "error", reason: "rate_limited", retryAfterMs: 45_000 });
@@ -1790,5 +1803,296 @@ describe("定时兜底检查", () => {
     await connect(admin);
     expect((await accountRow())?.status).toBe("ok");
     expect((await service.runDue()).accounts).toBe(1);
+  });
+});
+
+// ───────────────────────────── 评审后补的 ─────────────────────────────
+
+const accountIds = async () =>
+  (await env.DB.prepare("SELECT id FROM external_accounts ORDER BY id").all<{ id: number }>()).results.map(
+    (row) => row.id,
+  );
+
+describe("站点地址先到先得、粘住", () => {
+  it("两个网址轮流打开设置页，订阅不会反复删了重建，推送状态按记着的地址算", async () => {
+    await connectSubscribed();
+    const subCalls = ms.subCalls.length;
+    for (let i = 0; i < 4; i++) {
+      await service.receiving("https://other.example.com");
+      await service.receiving("https://mail.test");
+    }
+    await service.runDue(Date.now() + 60_000);
+    await service.check((await accountIds())[0] as number);
+    expect(ms.subCalls).toHaveLength(subCalls);
+    expect(await store.get(ORIGIN_KEY)).toBe("https://mail.test");
+    expect(await accountRow()).toMatchObject({ subscription_id: "sub-1", push_origin: "https://mail.test" });
+
+    // 从另一个地址（这里用 http）打开设置页：看到的还是记着的地址下的状态
+    const view = await (await admin.call("/external/receiving", { headers: { "x-forwarded-proto": "http" } })).json<{
+      push: Record<string, unknown>;
+    }>();
+    expect(view.push).toMatchObject({ state: "ok" });
+    expect(await store.get(ORIGIN_KEY)).toBe("https://mail.test");
+  });
+
+  it("记着的地址下所有号都建不成订阅时才换；只有一部分没成不换；还没记过的直接记", async () => {
+    expect(await store.get(ORIGIN_KEY)).toBeUndefined();
+    await connectSubscribed();
+    await connect(admin, { email: "second@outlook.com", oid: "oid-2" });
+    const [first] = await accountIds();
+    await env.DB.prepare("UPDATE external_accounts SET push_reason = 'unreachable' WHERE id = ?").bind(first).run();
+    await service.noteOrigin("https://other.example.com");
+    expect(await store.get(ORIGIN_KEY)).toBe("https://mail.test");
+
+    await env.DB.prepare("UPDATE external_accounts SET push_reason = 'unreachable', push_origin = ?")
+      .bind("https://mail.test")
+      .run();
+    await service.noteOrigin("https://other.example.com");
+    expect(await store.get(ORIGIN_KEY)).toBe("https://other.example.com");
+  });
+});
+
+describe("D1 查询额度", () => {
+  /** 6 个号，每个号的收件箱每次查都有 12 封新信 */
+  async function sixBusyAccounts() {
+    for (let i = 1; i <= 6; i++) await connect(admin, { email: `q${i}@outlook.com`, oid: `oid-q${i}` });
+    let n = 0;
+    ms.onDelta = (url) =>
+      url.includes("/junkemail")
+        ? emptyDelta(url)
+        : deltaResponse(
+            Array.from({ length: 12 }, (_, i) => deltaItem(`busy-${n}-${i}`, new Date(Date.now() + 1000))),
+            `https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=busy-${++n}`,
+          );
+    ms.onRaw = (id) => new Response(rawMail({ from: "Site <no-reply@site.test>", subject: id, text: "hi" }));
+  }
+
+  it("闹钟、立即检查、通知每一次调用查 D1 都不超过 45 次（一页信只查一次有没有收过）", async () => {
+    await sixBusyAccounts();
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+
+    const perRun: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const before = spy.calls.length;
+      await counted.runDue(Date.now() + 60_000);
+      perRun.push(spy.calls.length - before);
+    }
+    expect(perRun[0]).toBeGreaterThan(10);
+    for (const used of perRun) expect(used).toBeLessThanOrEqual(45);
+    // 每封信的"有没有收过"没有一封一封地查
+    expect(spy.calls.filter((call) => /external_id/.test(call.sql)).length).toBeLessThanOrEqual(perRun.length * 8);
+
+    const ids = await accountIds();
+    let before = spy.calls.length;
+    await counted.check(ids[0] as number);
+    expect(spy.calls.length - before).toBeLessThanOrEqual(45);
+
+    before = spy.calls.length;
+    await counted.notify(ids.map((accountId) => ({ accountId, kind: "created" as const })));
+    expect(spy.calls.length - before).toBeLessThanOrEqual(45);
+  });
+
+  it("D1 查询额度不够检查一个号时不开始：不碰微软，状态不动，标记没做完", async () => {
+    await connect(admin);
+    const id = (await accountIds())[0] as number;
+    const before = ms.total;
+    const result = await checkAccount(store, env, id, { queries: new QueryCounter(5) });
+    expect(result).toMatchObject({ more: true, status: "ok", reason: null });
+    expect(ms.total).toBe(before);
+  });
+
+  it("通知一次来一堆号：额度用完后剩下的号已经标成马上该查，留给闹钟", async () => {
+    await sixBusyAccounts();
+    // 先把它们都排到很久以后
+    await env.DB.prepare("UPDATE external_accounts SET next_check_at = ?")
+      .bind(Date.now() + 86_400_000)
+      .run();
+    const ids = await accountIds();
+    const outbound = ms.total;
+    await service.notify(ids.map((accountId) => ({ accountId, kind: "created" as const })));
+    const rows = (
+      await env.DB.prepare("SELECT next_check_at FROM external_accounts ORDER BY id").all<{ next_check_at: number }>()
+    ).results;
+    // 没轮到的（对外请求额度先用完）还停在"现在"，已经查过的排到了以后
+    const stillDue = rows.filter((row) => row.next_check_at <= Date.now() + 1000);
+    expect(stillDue.length).toBeGreaterThan(0);
+    expect(stillDue.length).toBeLessThan(ids.length);
+    expect(ms.total - outbound).toBeLessThanOrEqual(45);
+  });
+});
+
+describe("微软限流时的退避、接收地址的请求体、间隔改动", () => {
+  it("在退避里：立即检查、推送通知、到点的检查、换站点地址都不碰这个号；退避过了才查", async () => {
+    await connect(admin);
+    const id = (await accountIds())[0] as number;
+    ms.onDelta = () => ({ status: 429, body: {}, headers: { "retry-after": "120" } });
+    await service.check(id);
+    const row = await accountRow();
+    expect(row?.next_check_at).toBe(
+      (await env.DB.prepare("SELECT backoff_until AS b FROM external_accounts").first<{ b: number }>())?.b,
+    );
+    const calls = ms.total;
+
+    expect(await service.check(id)).toMatchObject({ status: "error", reason: "rate_limited" });
+    await service.notify([{ accountId: id, kind: "created" }]);
+    await service.notify([{ accountId: id, kind: "missed" }]);
+    expect((await service.runDue(Date.now() + 60_000)).accounts).toBe(0);
+    // 站点地址换了会把号的检查时间提前，但还在退避里就不会被选中
+    await store.put(ORIGIN_KEY, "http://localhost:5173");
+    await service.noteOrigin("https://other.example.com");
+    expect((await service.runDue(Date.now() + 60_000)).accounts).toBe(0);
+    expect(ms.total).toBe(calls);
+    // 闹钟定在退避结束的时候，不是现在
+    alarms.length = 0;
+    await service.alarm();
+    const until =
+      (await env.DB.prepare("SELECT backoff_until AS b FROM external_accounts").first<{ b: number }>())?.b ?? 0;
+    expect(alarms.at(-1)).toBeGreaterThanOrEqual(until);
+
+    // 退避过了：照常检查，成功后退避清掉
+    await env.DB.prepare("UPDATE external_accounts SET backoff_until = ?, next_check_at = ?")
+      .bind(Date.now() - 1000, Date.now() - 1000)
+      .run();
+    ms.onDelta = (url) => emptyDelta(url);
+    expect((await service.runDue()).accounts).toBe(1);
+    expect(ms.total).toBeGreaterThan(calls);
+    expect(
+      (await env.DB.prepare("SELECT backoff_until AS b FROM external_accounts").first<{ b: number | null }>())?.b,
+    ).toBeNull();
+  });
+
+  it("立即检查和通知后重新定闹钟也守着最小间隔，有积压时闹钟不会太密", async () => {
+    await connect(admin);
+    await connect(admin, { email: "second@outlook.com", oid: "oid-2" });
+    const [first] = await accountIds();
+    ms.onDelta = (url) => emptyDelta(url);
+    alarms.length = 0;
+    await service.check(first as number);
+    // 另一个号还等着（马上该查）：闹钟也要隔几秒再响
+    expect((alarms.at(-1) ?? 0) - Date.now()).toBeGreaterThan(4000);
+    alarms.length = 0;
+    await service.notify([{ accountId: first as number, kind: "created" }]);
+    expect((alarms.at(-1) ?? 0) - Date.now()).toBeGreaterThan(4000);
+  });
+
+  it("通知只登记就返回：号先标成马上该查，真正的检查交给后台去做", async () => {
+    await connectSubscribed();
+    const id = (await accountIds())[0] as number;
+    await env.DB.prepare("UPDATE external_accounts SET next_check_at = ?")
+      .bind(Date.now() + 86_400_000)
+      .run();
+    ms.onDelta = (url) =>
+      url.includes("/junkemail")
+        ? emptyDelta(url)
+        : deltaResponse(
+            [deltaItem("later-1", new Date(Date.now() + 1000))],
+            "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=later",
+          );
+    ms.onRaw = () => new Response(rawMail({ from: "Site <no-reply@site.test>", subject: "后台收的", text: "hi" }));
+    await env.DB.prepare("UPDATE external_accounts SET created_at = ?")
+      .bind(Date.now() - 60_000)
+      .run();
+
+    let work: Promise<void> | undefined;
+    await service.notify([{ accountId: id, kind: "created" }], async (task) => {
+      work = task;
+    });
+    // 登记完就返回了：这时信还没收，号已经标成马上该查（后台一旦出岔子，闹钟也会接着收）
+    expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(0);
+    expect((await accountRow())?.next_check_at).toBeLessThanOrEqual(Date.now());
+    await work;
+    expect((await env.DB.prepare("SELECT count(*) AS n FROM messages").first<{ n: number }>())?.n).toBe(1);
+  });
+
+  it("接收地址按实际读到的字节数限请求体：分块传输（没有 content-length）的超大请求也挡得住", async () => {
+    const streamOf = (chunks: number) => {
+      let sent = 0;
+      const chunk = new Uint8Array(64 * 1024).fill(32);
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= chunks) controller.close();
+          else {
+            controller.enqueue(chunk);
+            sent += 1;
+          }
+        },
+      });
+    };
+    const post = (body: ReadableStream<Uint8Array>) =>
+      microsoft().call("/open/hooks/outlook", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit);
+    expect((await post(streamOf(10))).status).toBe(413);
+    // 小的、合法的（空白加一个空的通知列表）照常收
+    const small = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"value":[]}'));
+        controller.close();
+      },
+    });
+    expect((await post(small)).status).toBe(202);
+  });
+
+  it("兜底间隔改短：排得比新间隔更晚的下次检查压回来并重新定闹钟；在等微软限流的号不动", async () => {
+    await connect(admin);
+    await connect(admin, { email: "second@outlook.com", oid: "oid-2" });
+    const [first, second] = await accountIds();
+    const day = Date.now() + 86_400_000;
+    await env.DB.prepare("UPDATE external_accounts SET next_check_at = ?").bind(day).run();
+    await env.DB.prepare("UPDATE external_accounts SET backoff_until = ? WHERE id = ?")
+      .bind(Date.now() + 3_600_000, second)
+      .run();
+    alarms.length = 0;
+
+    const res = await admin.send("PATCH", "/settings", { external: { interval: 30 } });
+    expect(res.status).toBe(200);
+    const rows = (
+      await env.DB.prepare("SELECT id, next_check_at FROM external_accounts ORDER BY id").all<{
+        id: number;
+        next_check_at: number;
+      }>()
+    ).results;
+    const capped = rows.find((row) => row.id === first)?.next_check_at ?? 0;
+    expect(capped).toBeLessThanOrEqual(Date.now() + 30 * 60_000 + 1000);
+    expect(capped).toBeGreaterThanOrEqual(Date.now() + 24 * 60_000 - 5000);
+    expect(rows.find((row) => row.id === second)?.next_check_at).toBe(day);
+    // 叫醒了 ExternalHub，闹钟跟着新时间走
+    await vi.waitFor(() => expect(alarms.length).toBeGreaterThan(0));
+    expect(alarms.at(-1)).toBeLessThanOrEqual(capped);
+  });
+});
+
+describe("ExternalHub 外壳", () => {
+  it("wake 定闹钟、闹钟醒来处理到点的号、notify 登记后在后台检查（用解不开的令牌，不碰网络）", async () => {
+    const saved = await saveExternalAccount(getDb(env), {
+      address: "shell@outlook.com",
+      accountId: null,
+      clientId: "client",
+      tokenCipher: "not-a-cipher",
+      categoryId: INBOX_CATEGORY_ID,
+    });
+    if ("error" in saved) throw new Error(saved.error);
+    const stub = env.EXTERNAL.get(env.EXTERNAL.idFromName("hub"));
+    const alarmOf = () => runInDurableObject(stub, async (_instance, state) => state.storage.getAlarm());
+
+    await stub.wake();
+    expect(await alarmOf()).not.toBeNull();
+
+    // 闹钟醒来：号到点了，令牌解不开 → 需要重新授权，下次检查不再排
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await accountRow()).toMatchObject({ status: "reauth", next_check_at: null });
+    const view = await stub.receiving("https://mail.test");
+    expect(view).toMatchObject({ origin: "https://mail.test", lastRun: { accounts: 1, failed: 1 } });
+
+    // notify：只登记就返回；后台的检查在 DO 里接着做完（让号回到"到点"状态，看它被检查）
+    await env.DB.prepare("UPDATE external_accounts SET status = 'ok', next_check_at = ?")
+      .bind(Date.now() + 86_400_000)
+      .run();
+    await stub.notify([{ accountId: saved.accountId, kind: "created" }]);
+    await vi.waitFor(async () => expect((await accountRow())?.status).toBe("reauth"));
   });
 });

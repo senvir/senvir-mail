@@ -295,6 +295,8 @@ export const externalAccounts = sqliteTable(
     pushReason: text("push_reason"),
     /** 上一次尝试建订阅的时间：失败后隔一阵再试 */
     pushTriedAt: integer("push_tried_at", { mode: "timestamp_ms" }),
+    /** 微软说请求太多（429、503）时要等到什么时候：到这个时间之前，闹钟、通知、立即检查都不碰这个号 */
+    backoffUntil: integer("backoff_until", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("external_accounts_account_id_idx").on(t.accountId),

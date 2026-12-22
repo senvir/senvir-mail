@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import { fromBase64, toBase64 } from "../crypto";
 import { getDb } from "../db";
@@ -13,6 +13,7 @@ import {
   ExternalError,
   type ExternalSyncState,
   type ExternalTokens,
+  type QueryCounter,
   RequestBudget,
 } from "./types";
 
@@ -30,9 +31,16 @@ const EXPIRY_SKEW_MS = 60_000;
  * Workers 免费版是 50 个，留几个余量；D1、DO、R2 的调用另算，不在里面。
  */
 export const MAX_OUTBOUND = 45;
-/** 对方让等多久都不超过这个；没说等多久时用默认的 */
+/** 一次调用最多查这么多次 D1（免费版是 50 次，和对外请求各算各的），同样留几个余量 */
+export const MAX_QUERIES = 45;
+/** 检查一个号最坏要用这么多次 D1 查询（读账号、查已收过的信、存结果、理顺订阅、排下次检查）；剩得比这少就不开始 */
+export const CHECK_QUERIES = 10;
+/** 对方让等多久：下限防止 Retry-After: 0 之类让我们几秒就重试，上限一小时；没说等多久时用默认的 */
+const RATE_LIMIT_MIN_MS = 30_000;
 const RATE_LIMIT_MAX_MS = 3_600_000;
 const RATE_LIMIT_DEFAULT_MS = 120_000;
+/** 一条语句里最多查这么多封信有没有收过（编号都放进一个 JSON 参数里） */
+const SEEN_CHUNK = 200;
 
 /** Durable Object 存储里用得到的那几样（DurableObjectStorage 满足它；测试里用 Map 假装） */
 export interface ExternalStore {
@@ -85,6 +93,8 @@ export interface CheckOptions {
   budget?: RequestBudget;
   /** 微软通知说要重新授权：强制换新令牌，并把这个号的订阅重新授权 */
   reauthorize?: boolean;
+  /** 这一轮的 D1 查询额度（env 里的数据库已经按它记数了）；不给就不限 */
+  queries?: QueryCounter;
 }
 
 /** 同一个号的检查和（重新）授权保存排队一串一串做 */
@@ -298,6 +308,21 @@ function isTransient(cause: unknown): boolean {
   );
 }
 
+/** 这些外部编号的信已经收过了吗：一批编号一条语句查完，返回收过的那些 */
+async function seenIds(db: ReturnType<typeof getDb>, ids: readonly string[]): Promise<Set<string>> {
+  const seen = new Set<string>();
+  for (let i = 0; i < ids.length; i += SEEN_CHUNK) {
+    const rows = await db
+      .select({ id: messages.externalId })
+      .from(messages)
+      .where(
+        sql`${messages.externalId} IN (SELECT value FROM json_each(${JSON.stringify(ids.slice(i, i + SEEN_CHUNK))}))`,
+      );
+    for (const row of rows) if (row.id) seen.add(row.id);
+  }
+  return seen;
+}
+
 /**
  * 检查一个号：收它收件箱和垃圾箱里接入之后的新信，收进 SenvirMail，顺手理顺它的推送订阅。
  * 同一个号同时只会有一个检查在跑（排队在 service.ts 里做）；失败时记下状态和原因，不往外抛。
@@ -322,6 +347,15 @@ export async function checkAccount(
   const budget = options.budget ?? new RequestBudget(MAX_OUTBOUND);
   const account = await getExternalAccount(db, accountId);
   if (!account) return { added: 0, failed: 0, status: "error", reason: "not_found", more: false };
+  // 微软说过要等：没到时间，不管是闹钟、推送通知还是手动点的，都不去碰它
+  const waitMs = (account.backoffUntil?.getTime() ?? 0) - Date.now();
+  if (waitMs > 0) {
+    return { added: 0, failed: 0, status: "error", reason: "rate_limited", more: false, retryAfterMs: waitMs };
+  }
+  // 这一轮的 D1 查询额度不够检查一个号：不开始，状态不动，马上再排一轮
+  if (options.queries && options.queries.left < CHECK_QUERIES) {
+    return { added: 0, failed: 0, status: account.status, reason: null, more: true };
+  }
   const adapter = adapterFor(account.provider);
   let added = 0;
   let failed = 0;
@@ -352,15 +386,25 @@ export async function checkAccount(
   let forceRefresh = options.reauthorize === true;
   const keepRaw = bucketOf(env) !== null;
 
+  // 待重试的信里已经收过的（上一轮取到一半挂了之类）直接去掉：一条语句查完，不用一封封查
+  if (pendingList.length > 0) {
+    const seen = await seenIds(
+      db,
+      pendingList.map((item) => item.id),
+    );
+    if (seen.size > 0) {
+      pendingList = pendingList.filter((item) => !seen.has(item.id));
+      await savePending(store, accountId, pendingList);
+    }
+  }
+
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh, budget);
       forceRefresh = false;
 
-      /** 取原信并入库；已经收过的算成功（重试时可能重复拿到） */
+      /** 取原信并入库（调用前已经查过它没收过；真有漏网的，入库时的唯一索引还会挡住） */
       const importOne = async (mail: { id: string; receivedAt: Date; from: string; junk: boolean }) => {
-        const seen = await db.select({ id: messages.id }).from(messages).where(eq(messages.externalId, mail.id)).get();
-        if (seen) return;
         if (!budget.take()) throw new ExternalError("budget");
         const raw = await adapter.fetchRawMessage(tokens.accessToken, mail.id);
         const row = await hub(env).ingest(
@@ -421,7 +465,13 @@ export async function checkAccount(
       if (budget.left < 2) return await outOfBudget();
       const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt, budget.take);
       if (changes.incomplete) more = true;
+      // 这一批新信里已经收过的（比如在 Outlook 里改了已读又出现在增量里）：一条语句查完，不去取原信
+      const seenNew = await seenIds(
+        db,
+        changes.messages.map((mail) => mail.id),
+      );
       for (const mail of changes.messages) {
+        if (seenNew.has(mail.id)) continue;
         try {
           await importOne(mail);
         } catch (cause) {
@@ -456,6 +506,7 @@ export async function checkAccount(
         status: "ok",
         statusReason: null,
         lastMailAt,
+        backoffUntil: null,
       });
       // 理顺推送订阅：出什么错都不影响这次检查
       await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(() => {
@@ -480,7 +531,10 @@ export async function checkAccount(
         if (cause.code === "rate_limited") {
           // 微软说请求太多：不改号的状态、不算出错，按它说的时间推迟下一次
           if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
-          const wait = Math.min(cause.retryAfterMs ?? RATE_LIMIT_DEFAULT_MS, RATE_LIMIT_MAX_MS);
+          const wait = Math.min(
+            Math.max(cause.retryAfterMs ?? RATE_LIMIT_DEFAULT_MS, RATE_LIMIT_MIN_MS),
+            RATE_LIMIT_MAX_MS,
+          );
           return { added, failed, status: "error", reason: "rate_limited", more: false, retryAfterMs: wait };
         }
         if (cause.code === "server" || cause.code === "http" || cause.code === "not_found") {

@@ -141,3 +141,39 @@ export interface ExternalAdapter {
   /** 推送：删订阅（已经不在了不算错） */
   deleteSubscription(accessToken: string, id: string): Promise<void>;
 }
+
+/**
+ * 一轮里还能查多少次 D1。Workers 免费版一次调用最多查 50 次 D1（和对外请求各算各的，DO、R2 不受这个限制），
+ * 一次调用（闹钟醒来、一次通知、一次"立即检查"）各自一份；用 countQueries 包一层数据库，之后每次查询都自动记数。
+ */
+export class QueryCounter {
+  used = 0;
+  constructor(readonly limit: number) {}
+
+  get left(): number {
+    return this.limit - this.used;
+  }
+}
+
+/** 换一份环境：里面的数据库每执行一条语句就在 counter 上记一次。其余绑定原样沿用 */
+export function countQueries(env: Env, counter: QueryCounter): Env {
+  const DB = new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === "prepare") {
+        return (query: string) => {
+          counter.used += 1;
+          return target.prepare(query);
+        };
+      }
+      if (prop === "batch") {
+        return (statements: D1PreparedStatement[]) => {
+          counter.used += statements.length;
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return Object.create(env, { DB: { value: DB, enumerable: true } });
+}

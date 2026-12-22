@@ -1,12 +1,13 @@
 import { and, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { EXTERNAL_INTERVAL } from "../../shared/rules";
-import { getDb, getSetting } from "../db";
+import { type Db, getDb, getSetting } from "../db";
 import type { ExternalProvider } from "../db/schema";
 import { externalAccounts } from "../db/schema";
 import { patchExternalAccount } from "./accounts";
 import {
   accountQueueKey,
+  CHECK_QUERIES,
   checkAccount,
   type DevicePollPublic,
   type DeviceStartPublic,
@@ -15,10 +16,11 @@ import {
   type ExternalCheckResult,
   type ExternalStore,
   MAX_OUTBOUND,
+  MAX_QUERIES,
   SerialQueues,
 } from "./core";
-import { ORIGIN_KEY } from "./push";
-import { RequestBudget } from "./types";
+import { ORIGIN_KEY, originProblem } from "./push";
+import { countQueries, QueryCounter, RequestBudget } from "./types";
 
 /**
  * 外部邮箱的调度和事件处理（ExternalHub 这个 Durable Object 的里子）：
@@ -32,8 +34,8 @@ import { RequestBudget } from "./types";
 export const EXTERNAL_INTERVAL_KEY = "external.interval";
 const RUNS_KEY = "external.runs";
 
-/** 闹钟一次醒来最多处理几个号（再叠上请求额度的限制） */
-const MAX_ACCOUNTS_PER_RUN = 8;
+/** 闹钟一次醒来最多处理几个号（再叠上对外请求和 D1 查询两份额度的限制） */
+const MAX_ACCOUNTS_PER_RUN = 5;
 /** 开始处理一个号时，至少还剩这么多请求额度（刷新令牌、两个文件夹、建订阅、再取一封信） */
 const MIN_ACCOUNT_BUDGET = 5;
 /** 还有信没收完时，隔多久再来一轮 */
@@ -48,7 +50,7 @@ const ORIGIN_SPREAD_MS = 30_000;
 const JITTER = 0.2;
 
 /** 设置里存着的兜底检查间隔（分钟）；没存或存坏了用默认值 */
-export async function readInterval(db: ReturnType<typeof getDb>): Promise<number> {
+export async function readInterval(db: Db): Promise<number> {
   const value = await getSetting<unknown>(db, EXTERNAL_INTERVAL_KEY, EXTERNAL_INTERVAL.fallback);
   return typeof value === "number" && value >= EXTERNAL_INTERVAL.min && value <= EXTERNAL_INTERVAL.max
     ? value
@@ -58,6 +60,43 @@ export async function readInterval(db: ReturnType<typeof getDb>): Promise<number
 /** 检查完之后，隔多久再查这个号：间隔 减去 0–20% 的随机量 */
 export function nextDelayMs(intervalMinutes: number, random: () => number = Math.random): number {
   return Math.round(intervalMinutes * 60_000 * (1 - JITTER * random()));
+}
+
+/**
+ * 间隔改短了：已经排得比"现在 + 新间隔"更晚的下次检查压回来，各自在新间隔的 80%–100% 里随机错开（别全挤在同一刻）。
+ * 正在等微软限流的号不动。
+ */
+export async function capNextChecks(db: Db, intervalMinutes: number, now = Date.now()): Promise<void> {
+  const span = intervalMinutes * 60_000;
+  await db.run(sql`UPDATE external_accounts
+    SET next_check_at = ${now} + cast(${span} * (0.8 + 0.2 * (abs(random()) % 1000000) / 1000000.0) as integer)
+    WHERE status IN ('ok', 'error') AND next_check_at > ${now + span}
+      AND (backoff_until IS NULL OR backoff_until <= ${now})`);
+}
+
+/**
+ * 一次调用（闹钟醒来、一次通知、一次"立即检查"）的额度：对外请求和 D1 查询各一份。
+ * 数据库按它记数；间隔设置也只读一次。
+ */
+class Quota {
+  readonly budget = new RequestBudget(MAX_OUTBOUND);
+  readonly queries = new QueryCounter(MAX_QUERIES);
+  readonly env: Env;
+  private minutes?: Promise<number>;
+
+  constructor(env: Env) {
+    this.env = countQueries(env, this.queries);
+  }
+
+  interval(): Promise<number> {
+    this.minutes ??= readInterval(getDb(this.env));
+    return this.minutes;
+  }
+
+  /** 再开始处理一个号够不够额度 */
+  get enough(): boolean {
+    return this.budget.left >= MIN_ACCOUNT_BUDGET && this.queries.left >= CHECK_QUERIES;
+  }
 }
 
 /** 微软推送来的一件事：哪个号、什么事 */
@@ -92,7 +131,7 @@ export class ExternalService {
   constructor(
     private store: ExternalStore,
     private env: Env,
-    /** 把闹钟定到这个时间（毫秒时间戳） */
+    /** 保证闹钟不晚于这个时间（毫秒时间戳）：已经定得更早的闹钟不用动 */
     private setAlarm: (at: number) => Promise<void>,
   ) {}
 
@@ -112,17 +151,22 @@ export class ExternalService {
 
   /** 立即检查一个号 */
   async check(accountId: number): Promise<ExternalCheckResult> {
-    const result = await this.run(accountId, new RequestBudget(MAX_OUTBOUND));
-    await this.rearm(EVENT_GAP_MS);
+    const quota = new Quota(this.env);
+    const result = await this.run(accountId, quota);
+    await this.rearm(RUN_GAP_MS, quota.env);
     return result;
   }
 
   /**
-   * 管理员这一次用的站点地址（取自他的请求）。变了的话，建订阅用的接收地址就变了，
-   * 已经建过订阅的号要删了重建：让它们在半分钟内各自错开，下一轮检查时处理。
+   * 管理员这一次用的站点地址（取自他的请求），建订阅的接收地址就用它。先到先得、粘住：
+   * 只有还没记过、记着的地址本身用不了（本机、不是 HTTPS），或者记着的地址下所有号都建不成订阅时才换。
+   * 不然管理员同时开着两个网址，地址会来回翻，订阅跟着一遍遍删了重建。
+   * 换了以后，建过订阅的号在半分钟内各自错开，下一轮检查时按新地址重建。
    */
   async noteOrigin(origin: string): Promise<void> {
-    if ((await this.store.get<string>(ORIGIN_KEY)) === origin) return;
+    const known = await this.store.get<string>(ORIGIN_KEY);
+    if (known === origin) return;
+    if (known && originProblem(known) === null && !(await this.allFailedAt(known))) return;
     await this.store.put(ORIGIN_KEY, origin);
     await getDb(this.env)
       .update(externalAccounts)
@@ -138,39 +182,76 @@ export class ExternalService {
     await this.rearm(EVENT_GAP_MS);
   }
 
-  /** 设置页"收信方式"要的：顺带记下站点地址，再给上一轮检查的结果 */
-  async receiving(origin: string): Promise<{ lastRun: LastRun | null }> {
+  /** 记着的这个地址下，所有会检查的号都试过、都建不成订阅（一个号都没有也算） */
+  private async allFailedAt(origin: string): Promise<boolean> {
+    const row = await getDb(this.env)
+      .select({
+        total: sql<number>`count(*)`,
+        failed: sql<number>`sum(case when ${externalAccounts.pushOrigin} = ${origin} and ${externalAccounts.pushReason} is not null then 1 else 0 end)`,
+      })
+      .from(externalAccounts)
+      .where(inArray(externalAccounts.status, ["ok", "error"]))
+      .get();
+    return !row || row.total === 0 || row.failed === row.total;
+  }
+
+  /** 设置页"收信方式"要的：顺带记下站点地址；返回记着的地址（推送状态按它算）和上一轮检查的结果 */
+  async receiving(origin: string): Promise<{ origin: string; lastRun: LastRun | null }> {
     await this.noteOrigin(origin);
-    return { lastRun: await this.lastRun(await readInterval(getDb(this.env))) };
+    return {
+      origin: (await this.store.get<string>(ORIGIN_KEY)) ?? origin,
+      lastRun: await this.lastRun(await readInterval(getDb(this.env))),
+    };
   }
 
   /**
    * 微软推送来的通知（路由已经核对过 clientState）：
    * - 新信到了、漏了通知：马上查这个号；一连串通知只排一次；
    * - 订阅被撤：丢掉旧订阅记录，查的时候会重新建；
-   * - 要重新授权：换新令牌并重新授权订阅。
+   * - 要重新授权：换新令牌并重新授权订阅（这一条没赶上额度的话，微软隔一阵会再发一次）。
+   * 先把这些号一条语句标成"马上该查"（闹钟兜底），然后把真正的检查交给 defer 去做：
+   * ExternalHub 传进来的 defer 只登记后台任务就返回，所以通知接口很快回话，不用等整轮检查跑完。
    */
-  async notify(events: readonly PushEvent[]): Promise<void> {
-    const budget = new RequestBudget(MAX_OUTBOUND);
+  async notify(
+    events: readonly PushEvent[],
+    defer: (work: Promise<void>) => Promise<void> = (work) => work,
+  ): Promise<void> {
+    const quota = new Quota(this.env);
+    await this.markDue(quota.env, events);
+    await this.rearm(RUN_GAP_MS, quota.env);
+    await defer(this.processPush(quota, events));
+  }
+
+  /** 这些号马上该查；订阅被撤的顺便清掉订阅记录（查的时候会重新建） */
+  private async markDue(env: Env, events: readonly PushEvent[]): Promise<void> {
+    if (events.length === 0) return;
+    const removed = JSON.stringify(
+      events.filter((event) => event.kind === "subscriptionRemoved").map((event) => event.accountId),
+    );
+    const all = JSON.stringify(events.map((event) => event.accountId));
+    await getDb(env).run(sql`UPDATE external_accounts SET
+      next_check_at = ${Date.now()},
+      subscription_id = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_id END,
+      subscription_secret = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_secret END,
+      subscription_expires_at = CASE WHEN id IN (SELECT value FROM json_each(${removed})) THEN NULL ELSE subscription_expires_at END
+      WHERE id IN (SELECT value FROM json_each(${all}))`);
+  }
+
+  /** 一个一个查；额度用完了，剩下的号已经标成"马上该查"，留给闹钟 */
+  private async processPush(quota: Quota, events: readonly PushEvent[]): Promise<void> {
     for (const event of events) {
       const id = event.accountId;
+      if (!quota.enough) break;
       if (event.kind === "created" || event.kind === "missed") {
         if (this.waiting.has(id)) continue;
         this.waiting.add(id);
       }
-      if (event.kind === "subscriptionRemoved") {
-        await patchExternalAccount(getDb(this.env), id, {
-          subscriptionId: null,
-          subscriptionSecret: null,
-          subscriptionExpiresAt: null,
-        });
-      }
-      await this.run(id, budget, {
+      await this.run(id, quota, {
         reauthorize: event.kind === "reauthorizationRequired",
         started: () => this.waiting.delete(id),
       }).catch(() => undefined);
     }
-    await this.rearm(EVENT_GAP_MS);
+    await this.rearm(RUN_GAP_MS, quota.env);
   }
 
   /** 闹钟醒来：处理到点的几个号，然后把闹钟定到下一个要查的时间。任何出错都不让闹钟断掉 */
@@ -183,17 +264,20 @@ export class ExternalService {
     await this.rearm(RUN_GAP_MS);
   }
 
-  /** 找出下次检查时间已到的号，一个一个查（有请求额度和个数的上限）；查完各自往后排 */
+  /** 找出下次检查时间已到的号，一个一个查（有个数上限，对外请求和 D1 查询各有额度）；查完各自往后排 */
   async runDue(now = Date.now()): Promise<{ accounts: number; added: number; failed: number }> {
-    const db = getDb(this.env);
-    const budget = new RequestBudget(MAX_OUTBOUND);
+    const quota = new Quota(this.env);
+    const db = getDb(quota.env);
+    const at = new Date(now);
     const due = await db
       .select({ id: externalAccounts.id })
       .from(externalAccounts)
       .where(
         and(
           inArray(externalAccounts.status, ["ok", "error"]),
-          or(isNull(externalAccounts.nextCheckAt), lte(externalAccounts.nextCheckAt, new Date(now))),
+          or(isNull(externalAccounts.nextCheckAt), lte(externalAccounts.nextCheckAt, at)),
+          // 微软说过要等的号，没到时间不查
+          or(isNull(externalAccounts.backoffUntil), lte(externalAccounts.backoffUntil, at)),
         ),
       )
       .orderBy(sql`coalesce(${externalAccounts.nextCheckAt}, 0)`)
@@ -201,10 +285,10 @@ export class ExternalService {
 
     const record: RunRecord = { at: Date.now(), ids: [], failedIds: [], added: 0 };
     for (const { id } of due) {
-      if (budget.left < MIN_ACCOUNT_BUDGET) break;
+      if (!quota.enough) break;
       record.ids.push(id);
       try {
-        const result = await this.run(id, budget);
+        const result = await this.run(id, quota);
         record.added += result.added;
         // 微软说请求太多、推迟再查的不算失败
         if (result.status !== "ok" && result.reason !== "rate_limited") record.failedIds.push(id);
@@ -212,14 +296,26 @@ export class ExternalService {
         record.failedIds.push(id);
       }
     }
-    if (record.ids.length > 0) await this.recordRun(record, await readInterval(db));
+    if (record.ids.length > 0) await this.recordRun(record, await quota.interval());
     return { accounts: record.ids.length, added: record.added, failed: record.failedIds.length };
   }
 
-  /** 把闹钟定到最早要查的那个号的时间（至少 gapMs 之后）；没有要查的号就不定 */
-  async rearm(gapMs: number): Promise<void> {
-    const row = await getDb(this.env)
-      .select({ at: sql<number | null>`min(coalesce(${externalAccounts.nextCheckAt}, 0))` })
+  /** 每小时的定时任务叫一声：闹钟万一断了，这里接上 */
+  wake(): Promise<void> {
+    return this.rearm(0);
+  }
+
+  /**
+   * 保证闹钟不晚于最早要查的那个号的时间（至少 gapMs 之后）；没有要查的号就不定。
+   * 在等微软限流的号，要查的时间是限流结束的时候。
+   */
+  async rearm(gapMs: number, env: Env = this.env): Promise<void> {
+    const row = await getDb(env)
+      .select({
+        at: sql<
+          number | null
+        >`min(max(coalesce(${externalAccounts.nextCheckAt}, 0), coalesce(${externalAccounts.backoffUntil}, 0)))`,
+      })
       .from(externalAccounts)
       .where(inArray(externalAccounts.status, ["ok", "error"]))
       .get();
@@ -230,29 +326,44 @@ export class ExternalService {
   /** 查一个号（同一个号排队），查完排好它的下次检查时间 */
   private async run(
     accountId: number,
-    budget: RequestBudget,
+    quota: Quota,
     options: { reauthorize?: boolean; started?: () => void } = {},
   ): Promise<ExternalCheckResult> {
     return this.queues.run(accountQueueKey(accountId), async () => {
       options.started?.();
       let result: ExternalCheckResult;
       try {
-        result = await checkAccount(this.store, this.env, accountId, { budget, reauthorize: options.reauthorize });
+        result = await checkAccount(this.store, quota.env, accountId, {
+          budget: quota.budget,
+          queries: quota.queries,
+          reauthorize: options.reauthorize,
+        });
       } catch (cause) {
         // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
-        await this.scheduleNext(accountId, { added: 0, failed: 0, status: "error", reason: "unknown", more: false });
+        await this.scheduleNext(accountId, quota, {
+          added: 0,
+          failed: 0,
+          status: "error",
+          reason: "unknown",
+          more: false,
+        });
         throw cause;
       }
-      await this.scheduleNext(accountId, result);
+      await this.scheduleNext(accountId, quota, result);
       return result;
     });
   }
 
-  private async scheduleNext(accountId: number, result: ExternalCheckResult): Promise<void> {
-    const db = getDb(this.env);
+  private async scheduleNext(accountId: number, quota: Quota, result: ExternalCheckResult): Promise<void> {
+    const db = getDb(quota.env);
     // 需要重新授权的号不再查，等重新授权后才恢复
     if (result.status === "reauth") return patchExternalAccount(db, accountId, { nextCheckAt: null });
-    const delay = result.retryAfterMs ?? (result.more ? MORE_DELAY_MS : nextDelayMs(await readInterval(db)));
+    // 微软说要等：记下等到什么时候，这段时间里闹钟、通知、立即检查都不碰这个号
+    if (result.retryAfterMs !== undefined) {
+      const until = new Date(Date.now() + result.retryAfterMs);
+      return patchExternalAccount(db, accountId, { nextCheckAt: until, backoffUntil: until });
+    }
+    const delay = result.more ? MORE_DELAY_MS : nextDelayMs(await quota.interval());
     await patchExternalAccount(db, accountId, { nextCheckAt: new Date(Date.now() + delay) });
   }
 

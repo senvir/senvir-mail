@@ -43,8 +43,8 @@ export const externalRoutes = new Hono<AppEnv>()
 
   /** "收信方式"：推送是否正常、兜底检查间隔、上一轮检查的结果。顺便把这次的站点地址告诉 ExternalHub（订阅用它） */
   .get("/receiving", async (c) => {
-    const origin = siteOrigin(c);
-    const { lastRun } = await externalHub(c.env).receiving(origin);
+    // 推送状态按 ExternalHub 记着的站点地址算，不按这次请求的地址（同时开着两个网址时，两边看到的是同一个状态）
+    const { origin, lastRun } = await externalHub(c.env).receiving(siteOrigin(c));
     return c.json({ push: await pushSummary(c.var.db, origin), lastRun });
   })
 

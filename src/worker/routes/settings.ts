@@ -20,7 +20,8 @@ import { CLEANUP_KEY, cleanupOf, TRASH_DAYS_KEY } from "../cleanup";
 import { type Db, getSettings, setSettings } from "../db";
 import { domains } from "../db/schema";
 import { EXTERNAL_DOMAIN } from "../external/accounts";
-import { EXTERNAL_INTERVAL_KEY } from "../external/service";
+import { externalHub } from "../external/hub";
+import { capNextChecks, EXTERNAL_INTERVAL_KEY } from "../external/service";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
@@ -187,6 +188,20 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (snooze?.evening !== undefined) entries.push([SNOOZE_EVENING_KEY, snooze.evening]);
       if (external?.interval !== undefined) entries.push([EXTERNAL_INTERVAL_KEY, external.interval]);
       await Promise.all([setSettings(db, entries), configPatch ? saveAddressConfig(db, configPatch) : null]);
+
+      // 兜底检查间隔改了：已经排好的下次检查按新间隔压回来，再叫醒一次 ExternalHub 重新定闹钟
+      if (external?.interval !== undefined) {
+        await capNextChecks(db, external.interval);
+        c.executionCtx.waitUntil(
+          (async () => {
+            try {
+              await externalHub(c.env).wake();
+            } catch {
+              console.error("external wake failed");
+            }
+          })(),
+        );
+      }
 
       for (const [key, value] of entries) stored.set(key, value);
       return c.json(settingsView(stored, nextConfig));

@@ -439,18 +439,15 @@ export function MailArticle({
         <header>
           <h1 className="mb-3 break-words font-medium text-[22px] leading-7">{subject}</h1>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] text-foreground-2">
-            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-              {/* 名字优先：发件邮箱很长时先截断邮箱，不把名字挤成"Microsoft …" */}
-              <span
-                className={cn(
-                  "truncate font-medium text-foreground text-sm",
-                  mail.fromName ? "max-w-full shrink-0" : "min-w-0",
-                )}
-              >
-                {from}
+            {/* 三列：名字、标记、邮箱。标记不缩；名字先用满剩下的宽度，邮箱最后才有地方，所以长邮箱先被截断、长名字截断时标记还在 */}
+            <div className="grid min-w-0 grid-cols-[minmax(0,max-content)_auto_minmax(0,1fr)] items-center">
+              <span className="truncate font-medium text-foreground text-sm">{from}</span>
+              <span className="col-start-2 ml-1.5 flex items-center gap-1.5 empty:hidden">
+                <MailTags outlook={outlookTag && mail.addressKind === "external"} junk={mail.fromJunk} />
               </span>
-              <MailTags outlook={outlookTag && mail.addressKind === "external"} junk={mail.fromJunk} />
-              {mail.fromName ? <span className="meta-text min-w-0 truncate text-xs">{mail.fromAddr}</span> : null}
+              {mail.fromName ? (
+                <span className="meta-text col-start-3 ml-1.5 min-w-0 truncate text-xs">{mail.fromAddr}</span>
+              ) : null}
             </div>
             {/* 提醒到点回来的信，显示它原本收到的时间，不是提醒的时间 */}
             <time dateTime={new Date(received).toISOString()} className="meta-text text-muted-foreground text-xs">

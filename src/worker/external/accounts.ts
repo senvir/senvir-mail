@@ -198,6 +198,7 @@ export function getExternalAccount(db: Db, accountId: number) {
       pushOrigin: externalAccounts.pushOrigin,
       pushReason: externalAccounts.pushReason,
       pushTriedAt: externalAccounts.pushTriedAt,
+      backoffUntil: externalAccounts.backoffUntil,
     })
     .from(externalAccounts)
     .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
@@ -220,6 +221,7 @@ export interface ExternalAccountPatch {
   pushOrigin?: string | null;
   pushReason?: string | null;
   pushTriedAt?: Date | null;
+  backoffUntil?: Date | null;
 }
 
 export async function patchExternalAccount(db: Db, accountId: number, patch: ExternalAccountPatch): Promise<void> {

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { sha256Hex } from "../crypto";
 import { externalAccounts } from "../db/schema";
 import { externalHub } from "../external/hub";
@@ -28,61 +29,65 @@ interface RawNotification {
  * 所以靠建订阅时我们给的 clientState 核对，对不上的直接丢掉。
  * 挂在开放 API 的密钥检查和跨站保护前面（见 api.ts）；挂了 Access 的站点沿用 /api/open/ 的放行规则。
  */
-export const hookRoutes = new Hono<AppEnv>().post("/outlook", async (c) => {
-  // 建订阅时微软先来验证这个地址：10 秒内把 validationToken 原样（纯文本）回过去
-  const token = c.req.query("validationToken");
-  if (token !== undefined) {
-    if (token.length > VALIDATION_TOKEN_MAX) return c.body(null, 400);
-    return c.text(token, 200, { "x-content-type-options": "nosniff" });
-  }
+export const hookRoutes = new Hono<AppEnv>().post(
+  "/outlook",
+  // 按实际读到的字节数限制（分块传输没有 content-length，也绕不过去）；验证请求没有请求体，直接放行
+  bodyLimit({ maxSize: BODY_MAX, onError: (c) => c.body(null, 413) }),
+  async (c) => {
+    // 建订阅时微软先来验证这个地址：10 秒内把 validationToken 原样（纯文本）回过去
+    const token = c.req.query("validationToken");
+    if (token !== undefined) {
+      if (token.length > VALIDATION_TOKEN_MAX) return c.body(null, 400);
+      return c.text(token, 200, { "x-content-type-options": "nosniff" });
+    }
 
-  if (Number(c.req.header("content-length") ?? 0) > BODY_MAX) return c.body(null, 413);
-  let items: RawNotification[];
-  try {
-    const body = JSON.parse(await c.req.text()) as { value?: unknown };
-    if (!Array.isArray(body.value)) return c.body(null, 400);
-    items = (body.value as unknown[])
-      .slice(0, ITEMS_MAX)
-      .filter((item): item is RawNotification => !!item && typeof item === "object");
-  } catch {
-    return c.body(null, 400);
-  }
+    let items: RawNotification[];
+    try {
+      const body = JSON.parse(await c.req.text()) as { value?: unknown };
+      if (!Array.isArray(body.value)) return c.body(null, 400);
+      items = (body.value as unknown[])
+        .slice(0, ITEMS_MAX)
+        .filter((item): item is RawNotification => !!item && typeof item === "object");
+    } catch {
+      return c.body(null, 400);
+    }
 
-  const ids = [
-    ...new Set(items.map((item) => item.subscriptionId).filter((id): id is string => typeof id === "string")),
-  ];
-  const known =
-    ids.length === 0
-      ? []
-      : await c.var.db
-          .select({
-            id: externalAccounts.id,
-            subscriptionId: externalAccounts.subscriptionId,
-            secret: externalAccounts.subscriptionSecret,
-          })
-          .from(externalAccounts)
-          .where(sql`${externalAccounts.subscriptionId} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`);
-  const bySubscription = new Map(known.map((row) => [row.subscriptionId, row]));
+    const ids = [
+      ...new Set(items.map((item) => item.subscriptionId).filter((id): id is string => typeof id === "string")),
+    ];
+    const known =
+      ids.length === 0
+        ? []
+        : await c.var.db
+            .select({
+              id: externalAccounts.id,
+              subscriptionId: externalAccounts.subscriptionId,
+              secret: externalAccounts.subscriptionSecret,
+            })
+            .from(externalAccounts)
+            .where(sql`${externalAccounts.subscriptionId} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`);
+    const bySubscription = new Map(known.map((row) => [row.subscriptionId, row]));
 
-  const events = new Map<string, PushEvent>();
-  for (const item of items) {
-    const account = typeof item.subscriptionId === "string" ? bySubscription.get(item.subscriptionId) : undefined;
-    // 编号认不得、clientState 对不上的：不是我们建的订阅，直接丢掉（还是回 202，不告诉对方为什么）
-    if (!account?.secret || typeof item.clientState !== "string" || item.clientState.length > CLIENT_STATE_MAX)
-      continue;
-    if ((await sha256Hex(item.clientState)) !== account.secret) continue;
-    const kind =
-      LIFECYCLE.find((name) => name === item.lifecycleEvent) ?? (item.changeType === "created" ? "created" : null);
-    if (kind) events.set(`${account.id}:${kind}`, { accountId: account.id, kind });
-  }
+    const events = new Map<string, PushEvent>();
+    for (const item of items) {
+      const account = typeof item.subscriptionId === "string" ? bySubscription.get(item.subscriptionId) : undefined;
+      // 编号认不得、clientState 对不上的：不是我们建的订阅，直接丢掉（还是回 202，不告诉对方为什么）
+      if (!account?.secret || typeof item.clientState !== "string" || item.clientState.length > CLIENT_STATE_MAX)
+        continue;
+      if ((await sha256Hex(item.clientState)) !== account.secret) continue;
+      const kind =
+        LIFECYCLE.find((name) => name === item.lifecycleEvent) ?? (item.changeType === "created" ? "created" : null);
+      if (kind) events.set(`${account.id}:${kind}`, { accountId: account.id, kind });
+    }
 
-  // 3 秒内先回 202，取信交给 ExternalHub 慢慢做
-  if (events.size > 0) {
-    c.executionCtx.waitUntil(
-      externalHub(c.env)
-        .notify([...events.values()])
-        .catch(() => console.error("external: push handling failed")),
-    );
-  }
-  return c.body(null, 202);
-});
+    // 3 秒内先回 202，取信交给 ExternalHub 慢慢做
+    if (events.size > 0) {
+      c.executionCtx.waitUntil(
+        externalHub(c.env)
+          .notify([...events.values()])
+          .catch(() => console.error("external: push handling failed")),
+      );
+    }
+    return c.body(null, 202);
+  },
+);

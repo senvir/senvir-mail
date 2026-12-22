@@ -24,7 +24,11 @@ export class ExternalHub extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.service = new ExternalService(ctx.storage as ExternalStore, env, (at) => ctx.storage.setAlarm(at));
+    this.service = new ExternalService(ctx.storage as ExternalStore, env, async (at) => {
+      // 只往前挪：已经定得更早的闹钟不动它，别让一连串事件把闹钟越推越晚
+      const current = await ctx.storage.getAlarm();
+      if (current === null || at < current) await ctx.storage.setAlarm(at);
+    });
     // 第一次用时才生成加密钥匙；在它准备好之前挡住别的请求，免得并发时生成两把
     ctx.blockConcurrencyWhile(async () => {
       await ensureTokenKey(ctx.storage);
@@ -55,19 +59,26 @@ export class ExternalHub extends DurableObject<Env> {
     return this.guarded(() => this.service.check(accountId));
   }
 
-  /** 设置页"收信方式"：记下站点地址，返回上一轮检查的结果 */
-  receiving(origin: string): Promise<{ lastRun: LastRun | null }> {
+  /** 设置页"收信方式"：记下站点地址，返回记着的地址和上一轮检查的结果 */
+  receiving(origin: string): Promise<{ origin: string; lastRun: LastRun | null }> {
     return this.guarded(() => this.service.receiving(origin));
   }
 
-  /** 微软推送来的通知（接收地址的路由已经核对过 clientState） */
+  /**
+   * 微软推送来的通知（接收地址的路由已经核对过 clientState）：只把这些号标成"马上该查"就返回，
+   * 真正的检查在后台做（waitUntil 让这个服务做完再休息），接收地址 3 秒内回得了话，也不受请求时限的约束。
+   */
   notify(events: PushEvent[]): Promise<void> {
-    return this.guarded(() => this.service.notify(events));
+    return this.guarded(() =>
+      this.service.notify(events, async (work) => {
+        this.ctx.waitUntil(work.catch(() => console.error("external: push handling failed")));
+      }),
+    );
   }
 
   /** 每小时的定时任务顺手叫一声：闹钟万一断了，这里接上 */
   wake(): Promise<void> {
-    return this.guarded(() => this.service.rearm(0));
+    return this.guarded(() => this.service.wake());
   }
 
   /** 兜底定时检查：闹钟醒来，处理到点的几个号 */
