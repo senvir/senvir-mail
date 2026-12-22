@@ -24,6 +24,7 @@ import {
   clearPending,
   type DevicePollPublic,
   type DeviceStartPublic,
+  deleteKeys,
   devicePoll,
   deviceStart,
   type ExternalCheckResult,
@@ -332,10 +333,7 @@ export class ExternalService {
     }
     const accounts = await deleteExternalAddresses(db, ids);
     await clearPending(this.store, ids);
-    // 一次最多删 128 个键
-    for (let i = 0; i < ids.length; i += 128) {
-      await this.store.delete(ids.slice(i, i + 128).map(reauthKey));
-    }
+    await deleteKeys(this.store, ids.map(reauthKey));
     if (accounts > 0) await announceExternal(this.env);
     await this.rearm(RUN_GAP_MS);
     return { accounts, deleted };

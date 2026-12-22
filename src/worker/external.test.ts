@@ -4118,6 +4118,30 @@ describe("评审后的修改", () => {
       expect(reauthCalls()).toHaveLength(1);
     });
 
+    it("办成之后删标记失败：这次检查仍算成功，标记留着，下一轮再补删", async () => {
+      await connectSubscribed();
+      const id = (await accountRow())?.id as number;
+      const key = `external.reauth.${id}`;
+      await service.notify([{ accountId: id, kind: "reauthorizationRequired" }]);
+      ms.onDelta = (url) => emptyDelta(url);
+      const onReauthorized = async () => {
+        throw new Error("storage down");
+      };
+
+      const result = await checkAccount(store, env, id, {
+        budget: new RequestBudget(4),
+        reauthorize: true,
+        onReauthorized,
+      });
+      expect(result.status).toBe("ok");
+      expect(reauthCalls()).toHaveLength(1);
+      expect(await store.get(key)).toBe(true);
+
+      // 下一轮存储恢复了：再办一次授权，标记这回删掉
+      await service.runDue(Date.now() + 86_400_000);
+      expect(await store.get(key)).toBeUndefined();
+    });
+
     it("微软检查整个失败（这里是网络不通）时标记也留着", async () => {
       await connectSubscribed();
       const id = (await accountRow())?.id as number;

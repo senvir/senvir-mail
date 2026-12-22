@@ -611,7 +611,7 @@ const STORE_DELETE_MAX = 128;
 /** 一个号的待重试信存成一封一个键：攒多了也不会撞上 Durable Object 单个值 128 KiB 的上限 */
 const pendingPrefix = (accountId: number) => `${PENDING_PREFIX}${accountId}.`;
 
-async function deleteKeys(store: ExternalStore, keys: readonly string[]): Promise<void> {
+export async function deleteKeys(store: ExternalStore, keys: readonly string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += STORE_DELETE_MAX) await store.delete(keys.slice(i, i + STORE_DELETE_MAX));
 }
 
@@ -914,7 +914,12 @@ export async function checkAccount(
           return false;
         },
       );
-      if (options.reauthorize && settled) await options.onReauthorized?.();
+      // 删标记失败不能把已经完成的检查算成出错：标记留着，下一轮再补删
+      if (options.reauthorize && settled) {
+        await options.onReauthorized?.().catch(() => {
+          console.error("external: reauthorization mark cleanup failed");
+        });
+      }
       return { added, failed, status: "ok", reason: null, more };
     } catch (cause) {
       // 不管这一轮怎么收场，已经攒下的待重试变动都要存住
