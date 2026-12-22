@@ -30,6 +30,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 - **Global search**: press ⌘K (Ctrl+K on Windows and Linux) on any page to search mailboxes and mail, including archived, snoozed and unclaimed mail but not the trash. The results page can be narrowed by sender, recipient address, subject, words, date, size, attachments, unread, starred and location; each condition shows as a tag you can remove. With a lot of mail, search works back through it in segments, and how many messages one search covers can be set in settings.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
 - **Open API**: with a key, scripts can fetch codes or links, read mail and create addresses (optionally in a category); each key can be limited in permission and in the addresses it can reach.
+- **Outlook mailboxes**: connect Outlook personal mailboxes, and new mail from their inbox and junk folder appears in your inbox or a category you choose within seconds, with verification codes detected as usual; read-only, tokens can be imported in bulk, and many accounts are managed in one place. See [Connect Outlook](docs/guide/outlook.en.md).
 - **Unknown addresses**: for each domain, choose whether mail to addresses you have not created is bounced or kept as “Unclaimed” for later review.
 - **Attachments and original messages**: with Cloudflare R2 enabled, download attachments and view or download original messages (optional).
 - **Automatic cleanup**: trash, unclaimed mail and mail past each category's keep days are cleaned up on a schedule, with a warning when the database approaches capacity.
@@ -66,6 +67,7 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 - [Deployment Guide](docs/guide/deploy.en.md): from one-click deployment to your first received email, plus custom domain setup
 - [Upgrade Guide](docs/guide/upgrade.en.md): update notifications, three ways to upgrade, rolling back and backing up data
 - [Open API](docs/guide/api.en.md): create keys so scripts can fetch codes, read mail and create addresses, with examples and error codes for every endpoint
+- [Connect Outlook](docs/guide/outlook.en.md): connecting Outlook mailboxes, bulk import, what to do when an account needs re-authorization, allowing push through Access, and using your own Microsoft app ID when you have many accounts
 - [FAQ](docs/guide/faq.en.md): troubleshooting delivery, resetting the password, organizing and finding mail, free plan limits, uninstalling, and more
 
 ## Roadmap
@@ -81,7 +83,7 @@ The following is planned roughly in order, and the order may change; see [Releas
   - Multiple users, invitation codes, login history and session management
   - Telegram notifications for new mail
   - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
-- **Long term**: mail client access (IMAP / SMTP); fetching mail from external mailboxes such as Gmail or QQ Mail (for now, use their automatic forwarding; see the [FAQ](docs/guide/faq.en.md#how-do-i-forward-mail-from-gmail-or-qq-mail))
+- **Long term**: mail client access (IMAP / SMTP); fetching mail from other external mailboxes such as Gmail or QQ Mail (Outlook is already supported, see [Connect Outlook](docs/guide/outlook.en.md); for the others, use their automatic forwarding for now, see the [FAQ](docs/guide/faq.en.md#how-do-i-bring-in-mail-from-outlook-gmail-or-qq-mail))
 
 Feature requests and bug reports are welcome via [GitHub Issues](https://github.com/senvir/senvir-mail/issues).
 

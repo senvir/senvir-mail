@@ -4,7 +4,7 @@
 
 - [Why am I not receiving mail?](#why-am-i-not-receiving-mail)
 - [How do I reset the admin password?](#how-do-i-reset-the-admin-password)
-- [How do I forward mail from Gmail or QQ Mail?](#how-do-i-forward-mail-from-gmail-or-qq-mail)
+- [How do I bring in mail from Outlook, Gmail or QQ Mail?](#how-do-i-bring-in-mail-from-outlook-gmail-or-qq-mail)
 - [How can a script fetch verification codes?](#how-can-a-script-fetch-verification-codes)
 - [How do I organize and find mail?](#how-do-i-organize-and-find-mail)
 - [Do I need attachment storage (R2)?](#do-i-need-attachment-storage-r2)
@@ -59,9 +59,11 @@ Afterwards, **the first person to open the site can set a new password**, so ope
 
 </details>
 
-## How do I forward mail from Gmail or QQ Mail?
+## How do I bring in mail from Outlook, Gmail or QQ Mail?
 
-SenvirMail cannot sign in to other mailboxes to fetch mail. Instead, set up automatic forwarding in the original mailbox to a mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
+**Outlook** (personal mailboxes such as outlook.com, hotmail.com and live.com) can now be connected directly: sign in and authorize it under “Settings → External mailboxes”, and the new mail it receives appears in SenvirMail with no forwarding needed. See [Connect Outlook](outlook.en.md). If you'd rather not authorize it, you can also set up automatic forwarding in Outlook, in the same way as for QQ Mail and other providers below.
+
+**Gmail, QQ Mail and other providers** can't be connected directly yet, so use automatic forwarding: set it up in the original mailbox to forward to a mailbox you created in SenvirMail; new mail then appears in the admin console in real time.
 
 First, create the receiving mailbox in the admin console, such as `me@<your-domain>`.
 
