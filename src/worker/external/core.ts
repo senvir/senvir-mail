@@ -7,7 +7,14 @@ import { hub } from "../realtime";
 import { bucketOf } from "../storage";
 import { findExternalAccountId, getExternalAccount, patchExternalAccount, saveExternalAccount } from "./accounts";
 import { adapterFor } from "./adapters";
-import { type ExternalAdapter, ExternalError, type ExternalSyncState, type ExternalTokens } from "./types";
+import { syncPush } from "./push";
+import {
+  type ExternalAdapter,
+  ExternalError,
+  type ExternalSyncState,
+  type ExternalTokens,
+  RequestBudget,
+} from "./types";
 
 /**
  * 外部邮箱的公共逻辑：输码登录会话、令牌加密、检查一个号。
@@ -18,6 +25,14 @@ const TOKEN_KEY = "external.tokenKey";
 const SESSION_PREFIX = "external.session.";
 /** 访问令牌快到点（还剩这么多毫秒）就先换新的 */
 const EXPIRY_SKEW_MS = 60_000;
+/**
+ * 一次调用（闹钟醒来、一次通知、一次"立即检查"）最多发这么多个对外请求。
+ * Workers 免费版是 50 个，留几个余量；D1、DO、R2 的调用另算，不在里面。
+ */
+export const MAX_OUTBOUND = 45;
+/** 对方让等多久都不超过这个；没说等多久时用默认的 */
+const RATE_LIMIT_MAX_MS = 3_600_000;
+const RATE_LIMIT_DEFAULT_MS = 120_000;
 
 /** Durable Object 存储里用得到的那几样（DurableObjectStorage 满足它；测试里用 Map 假装） */
 export interface ExternalStore {
@@ -59,6 +74,17 @@ export interface ExternalCheckResult {
   status: ExternalStatus;
   /** 状态不正常时的原因代码；正常是 null */
   reason: string | null;
+  /** 这一轮的请求额度用完了，还有信没收完：马上再来一轮接着收 */
+  more: boolean;
+  /** 微软说请求太多时，要等多久再查（毫秒）。这种情况不改号的状态，也不算出错 */
+  retryAfterMs?: number;
+}
+
+export interface CheckOptions {
+  /** 这一轮的对外请求额度；不给就新开一份 */
+  budget?: RequestBudget;
+  /** 微软通知说要重新授权：强制换新令牌，并把这个号的订阅重新授权 */
+  reauthorize?: boolean;
 }
 
 /** 同一个号的检查和（重新）授权保存排队一串一串做 */
@@ -224,8 +250,10 @@ async function accessTokenFor(
   tokens: ExternalTokens,
   adapter: ExternalAdapter,
   force: boolean,
+  budget: RequestBudget,
 ): Promise<ExternalTokens> {
   if (!force && tokens.expiresAt > Date.now() + EXPIRY_SKEW_MS) return tokens;
+  if (!budget.take()) throw new ExternalError("budget");
   const refreshed = await adapter.refreshTokens(clientId, tokens.refreshToken);
   await patchExternalAccount(getDb(env), accountId, { tokenCipher: await seal(store, refreshed) });
   return refreshed;
@@ -271,25 +299,43 @@ function isTransient(cause: unknown): boolean {
 }
 
 /**
- * 检查一个号：收它收件箱和垃圾箱里接入之后的新信，收进 SenvirMail。
- * 同一个号同时只会有一个检查在跑（排队在 hub.ts 里做）；失败时记下状态和原因，不往外抛。
+ * 检查一个号：收它收件箱和垃圾箱里接入之后的新信，收进 SenvirMail，顺手理顺它的推送订阅。
+ * 同一个号同时只会有一个检查在跑（排队在 service.ts 里做）；失败时记下状态和原因，不往外抛。
  *
- * 一封信的失败分三种：
- * - 对方 5xx、网络、限流：这一轮不前进（不存新的增量位置），下次检查再试；
+ * 一封信的失败分四种：
+ * - 对方 5xx、网络：这一轮不前进（不存新的增量位置），下次检查再试；
+ * - 对方说请求太多（429、503）：同上，但不改号的状态、不算出错，等对方说的那么久再查；
  * - 404（信已经被删或移走）：直接放弃；
  * - 其余（解析失败、入库失败、别的 4xx）：记进这个号在 DO 存储里的待重试列表，增量位置照常前进，
  *   之后每次检查先重试；重试满 MAX_RETRIES 次还失败才放弃，算进失败数。
+ *
+ * 一次调用的对外请求有额度（budget）：用完了，没取的信也记进待重试列表（不算失败），
+ * 结果里 more 为 true，由外面马上再排一轮接着收，不会超额。
  */
-export async function checkAccount(store: ExternalStore, env: Env, accountId: number): Promise<ExternalCheckResult> {
+export async function checkAccount(
+  store: ExternalStore,
+  env: Env,
+  accountId: number,
+  options: CheckOptions = {},
+): Promise<ExternalCheckResult> {
   const db = getDb(env);
+  const budget = options.budget ?? new RequestBudget(MAX_OUTBOUND);
   const account = await getExternalAccount(db, accountId);
-  if (!account) return { added: 0, failed: 0, status: "error", reason: "not_found" };
+  if (!account) return { added: 0, failed: 0, status: "error", reason: "not_found", more: false };
   const adapter = adapterFor(account.provider);
   let added = 0;
   let failed = 0;
+  let more = false;
+  let lastMailAt = account.lastMailAt;
   const fail = async (status: ExternalStatus, reason: string): Promise<ExternalCheckResult> => {
     await patchExternalAccount(db, accountId, { status, statusReason: reason });
-    return { added, failed, status, reason };
+    return { added, failed, status, reason, more: false };
+  };
+
+  /** 已经收进来的信的进度先存下（最近新信时间），号的状态不动，马上再排一轮 */
+  const outOfBudget = async (): Promise<ExternalCheckResult> => {
+    if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
+    return { added, failed, status: account.status, reason: null, more: true };
   };
 
   let tokens: ExternalTokens;
@@ -303,19 +349,19 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
   let pendingList = await loadPending(store, accountId);
   let retriedAuth = false;
   let resynced = false;
-  let forceRefresh = false;
-  let lastMailAt = account.lastMailAt;
+  let forceRefresh = options.reauthorize === true;
   const keepRaw = bucketOf(env) !== null;
 
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh);
+      tokens = await accessTokenFor(store, env, accountId, account.clientId, tokens, adapter, forceRefresh, budget);
       forceRefresh = false;
 
       /** 取原信并入库；已经收过的算成功（重试时可能重复拿到） */
       const importOne = async (mail: { id: string; receivedAt: Date; from: string; junk: boolean }) => {
         const seen = await db.select({ id: messages.id }).from(messages).where(eq(messages.externalId, mail.id)).get();
         if (seen) return;
+        if (!budget.take()) throw new ExternalError("budget");
         const raw = await adapter.fetchRawMessage(tokens.accessToken, mail.id);
         const row = await hub(env).ingest(
           {
@@ -348,6 +394,11 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
           pendingList = pendingList.filter((entry) => entry.id !== item.id);
           await savePending(store, accountId, pendingList);
         } catch (cause) {
+          if (cause instanceof ExternalError && cause.code === "budget") {
+            // 额度用完了：剩下的原样留着，下一轮接着取
+            more = true;
+            break;
+          }
           if (cause instanceof ExternalError && cause.code === "not_found") {
             // 信已经被删或移走：直接放弃，不进失败数
             pendingList = pendingList.filter((entry) => entry.id !== item.id);
@@ -366,17 +417,22 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
         }
       }
 
-      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt);
+      // 查新信至少要两个请求（收件箱、垃圾箱各一个）；额度不够就留给下一轮，号的状态和增量位置都不动
+      if (budget.left < 2) return await outOfBudget();
+      const changes = await adapter.fetchNewMessages(tokens.accessToken, state, account.createdAt, budget.take);
+      if (changes.incomplete) more = true;
       for (const mail of changes.messages) {
         try {
           await importOne(mail);
         } catch (cause) {
+          const noBudget = cause instanceof ExternalError && cause.code === "budget";
           if (cause instanceof ExternalError && cause.code === "not_found") {
             // 信已经被删或移走：直接放弃
             continue;
           }
-          if (isTransient(cause)) throw cause;
-          // 先记进待重试列表，不丢也不卡住后面的信
+          if (!noBudget && isTransient(cause)) throw cause;
+          if (noBudget) more = true;
+          // 先记进待重试列表，不丢也不卡住后面的信；额度用完的不算失败，下一轮直接取
           if (!pendingList.some((entry) => entry.id === mail.id)) {
             pendingList = [
               ...pendingList,
@@ -385,7 +441,7 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
                 receivedAt: mail.receivedAt.getTime(),
                 from: mail.from,
                 junk: mail.junk,
-                failures: 1,
+                failures: noBudget ? 0 : 1,
               },
             ];
             await savePending(store, accountId, pendingList);
@@ -401,9 +457,14 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
         statusReason: null,
         lastMailAt,
       });
-      return { added, failed, status: "ok", reason: null };
+      // 理顺推送订阅：出什么错都不影响这次检查
+      await syncPush(store, env, account, tokens, adapter, budget, options.reauthorize === true).catch(() => {
+        console.error("external: push setup failed");
+      });
+      return { added, failed, status: "ok", reason: null, more };
     } catch (cause) {
       if (cause instanceof ExternalError) {
+        if (cause.code === "budget") return outOfBudget();
         if (cause.code === "unauthorized" && !retriedAuth) {
           retriedAuth = true;
           forceRefresh = true;
@@ -416,7 +477,12 @@ export async function checkAccount(store: ExternalStore, env: Env, accountId: nu
         }
         if (cause.code === "invalid_grant") return fail("reauth", "invalid_grant");
         if (cause.code === "network") return fail("error", "network");
-        if (cause.code === "rate_limited") return fail("error", "rate_limited");
+        if (cause.code === "rate_limited") {
+          // 微软说请求太多：不改号的状态、不算出错，按它说的时间推迟下一次
+          if (lastMailAt !== account.lastMailAt) await patchExternalAccount(db, accountId, { lastMailAt });
+          const wait = Math.min(cause.retryAfterMs ?? RATE_LIMIT_DEFAULT_MS, RATE_LIMIT_MAX_MS);
+          return { added, failed, status: "error", reason: "rate_limited", more: false, retryAfterMs: wait };
+        }
         if (cause.code === "server" || cause.code === "http" || cause.code === "not_found") {
           return fail("error", "http");
         }

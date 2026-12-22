@@ -2,39 +2,33 @@ import { DurableObject } from "cloudflare:workers";
 
 import type { ExternalProvider } from "../db/schema";
 import {
-  accountQueueKey,
-  checkAccount,
   type DevicePollPublic,
   type DeviceStartPublic,
-  devicePoll,
-  deviceStart,
   type ExternalCheckResult,
   type ExternalStore,
   ensureTokenKey,
-  SerialQueues,
 } from "./core";
+import { ExternalService, type LastRun, type PushEvent } from "./service";
 import { ExternalError } from "./types";
 
-export type { DevicePollPublic, DeviceStartPublic, ExternalCheckResult };
+export type { DevicePollPublic, DeviceStartPublic, ExternalCheckResult, LastRun, PushEvent };
 
 /**
  * 管外部邮箱的常驻服务（Durable Object），全站只用一个实例（名字见 externalHub()）。
  * 固定在一个机房，所有发给微软的请求都从这里出去；同一个号的检查和保存令牌排队一个一个来，免得互相覆盖或把刷新令牌用废。
- * 具体逻辑在 core.ts（输码登录会话、令牌加密、查新信），令牌加密的钥匙存在这个服务自己的存储里。
+ * 具体逻辑在 core.ts（输码登录会话、令牌加密、查新信）和 service.ts（调度、推送事件），
+ * 令牌加密的钥匙存在这个服务自己的存储里；定时兜底检查用它自带的闹钟，不占 Worker 的定时任务名额。
  */
 export class ExternalHub extends DurableObject<Env> {
-  private queues = new SerialQueues();
+  private service: ExternalService;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.service = new ExternalService(ctx.storage as ExternalStore, env, (at) => ctx.storage.setAlarm(at));
     // 第一次用时才生成加密钥匙；在它准备好之前挡住别的请求，免得并发时生成两把
     ctx.blockConcurrencyWhile(async () => {
       await ensureTokenKey(ctx.storage);
     });
-  }
-
-  private get store(): ExternalStore {
-    return this.ctx.storage;
   }
 
   /** 不该往外抛原始错误：数据库错误可能带着地址、令牌密文，只留一句通用的 */
@@ -49,20 +43,36 @@ export class ExternalHub extends DurableObject<Env> {
   }
 
   deviceStart(provider: ExternalProvider, clientId: string): Promise<DeviceStartPublic> {
-    return this.guarded(() => deviceStart(this.store, provider, clientId));
+    return this.guarded(() => this.service.deviceStart(provider, clientId));
   }
 
-  devicePoll(sessionId: string, categoryId: number): Promise<DevicePollPublic> {
-    return this.guarded(() =>
-      devicePoll(this.store, this.env, sessionId, categoryId, (key, run) => this.queues.run(key, run)),
-    );
+  devicePoll(sessionId: string, categoryId: number, origin?: string): Promise<DevicePollPublic> {
+    return this.guarded(() => this.service.devicePoll(sessionId, categoryId, origin));
   }
 
   /** 立即检查一个号：同一个号的检查排队串行做，重新授权保存令牌也排进同一个队 */
   check(accountId: number): Promise<ExternalCheckResult> {
-    return this.guarded(() =>
-      this.queues.run(accountQueueKey(accountId), () => checkAccount(this.store, this.env, accountId)),
-    );
+    return this.guarded(() => this.service.check(accountId));
+  }
+
+  /** 设置页"收信方式"：记下站点地址，返回上一轮检查的结果 */
+  receiving(origin: string): Promise<{ lastRun: LastRun | null }> {
+    return this.guarded(() => this.service.receiving(origin));
+  }
+
+  /** 微软推送来的通知（接收地址的路由已经核对过 clientState） */
+  notify(events: PushEvent[]): Promise<void> {
+    return this.guarded(() => this.service.notify(events));
+  }
+
+  /** 每小时的定时任务顺手叫一声：闹钟万一断了，这里接上 */
+  wake(): Promise<void> {
+    return this.guarded(() => this.service.rearm(0));
+  }
+
+  /** 兜底定时检查：闹钟醒来，处理到点的几个号 */
+  async alarm(): Promise<void> {
+    await this.service.alarm();
   }
 }
 

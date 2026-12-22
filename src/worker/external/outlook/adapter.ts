@@ -4,6 +4,7 @@ import type {
   ExternalAdapter,
   ExternalChanges,
   ExternalMailRef,
+  ExternalSubscription,
   ExternalSyncState,
   ExternalTokens,
 } from "../types";
@@ -22,6 +23,8 @@ const GRAPH = "https://graph.microsoft.com/v1.0";
 /** 只读邮件；openid、email 用来从 id_token 里拿到这个号的地址和账号 ID；offline_access 才会给刷新令牌 */
 const SCOPE = "offline_access openid email https://graph.microsoft.com/Mail.Read";
 const REQUEST_TIMEOUT_MS = 20_000;
+/** 新信订阅一次最长约 7 天（Graph 给 Outlook 邮件的上限是 10080 分钟，"不到 7 天"）：每次要 6.25 天 */
+const SUBSCRIPTION_LIFETIME_MS = 9000 * 60_000;
 /** 收件箱和垃圾箱都收：网站发的验证码经常进垃圾箱 */
 const FOLDERS = [
   { key: "inbox", path: "inbox" },
@@ -52,7 +55,19 @@ interface DeltaBody {
 
 const timeout = () => AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 
-async function postToken(params: URLSearchParams): Promise<{ status: number; body: TokenBody }> {
+/** 对方让等多久（Retry-After：几秒，或者一个时间）；没给或看不懂是 undefined */
+function retryAfterMs(res: Response): number | undefined {
+  const value = res.headers.get("retry-after")?.trim();
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+}
+
+async function postToken(
+  params: URLSearchParams,
+): Promise<{ status: number; body: TokenBody; retryAfterMs: number | undefined }> {
   let res: Response;
   try {
     res = await fetch(`${AUTHORITY}/token`, {
@@ -64,10 +79,11 @@ async function postToken(params: URLSearchParams): Promise<{ status: number; bod
   } catch {
     throw new ExternalError("network");
   }
-  // 微软那边 5xx：暂时不可用，下次再试
+  // 503 是"忙，请稍后"，按它说的时间等；其余 5xx：暂时不可用，下次再试
+  if (res.status === 503) throw new ExternalError("rate_limited", undefined, retryAfterMs(res));
   if (res.status >= 500) throw new ExternalError("server");
   const body = (await res.json().catch(() => ({}))) as TokenBody;
-  return { status: res.status, body };
+  return { status: res.status, body, retryAfterMs: retryAfterMs(res) };
 }
 
 function tokensOf(body: TokenBody, fallbackRefresh?: string): ExternalTokens | null {
@@ -96,12 +112,18 @@ function idTokenClaims(idToken: unknown): Record<string, unknown> {
   }
 }
 
-/** 发一个 Graph 读请求；401、429、503、410 都翻成对应的错误码交给外面处理 */
-async function graphGet(url: string, accessToken: string): Promise<Response> {
+/** 发一个 Graph 请求；401、429/503、410、404 都翻成对应的错误码交给外面处理 */
+async function graphSend(method: string, url: string, accessToken: string, body?: unknown): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { authorization: `Bearer ${accessToken}`, prefer: 'IdType="ImmutableId"' },
+      method,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        ...(method === "GET" ? { prefer: 'IdType="ImmutableId"' } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: timeout(),
     });
   } catch {
@@ -109,15 +131,17 @@ async function graphGet(url: string, accessToken: string): Promise<Response> {
   }
   if (res.ok) return res;
   const status = res.status;
-  const body = await res.text().catch(() => "");
+  const text = await res.text().catch(() => "");
   if (status === 401) throw new ExternalError("unauthorized");
-  if (status === 429) throw new ExternalError("rate_limited");
-  // 所有 5xx 都是暂时性问题：这一轮不前进，下次再试
+  if (status === 429 || status === 503) throw new ExternalError("rate_limited", undefined, retryAfterMs(res));
+  // 其余 5xx 都是暂时性问题：这一轮不前进，下次再试
   if (status >= 500) throw new ExternalError("server");
-  if (status === 410 || /syncStateNotFound|ResyncRequired/i.test(body)) throw new ExternalError("resync");
+  if (status === 410 || /syncStateNotFound|ResyncRequired/i.test(text)) throw new ExternalError("resync");
   if (status === 404) throw new ExternalError("not_found");
   throw new ExternalError("http", `graph ${status}`);
 }
+
+const graphGet = (url: string, accessToken: string) => graphSend("GET", url, accessToken);
 
 /** 第一次查（还没有增量位置）：只查接入时间之后收到的信 */
 function initialDeltaUrl(path: string, since: Date): string {
@@ -134,6 +158,12 @@ function collect(items: DeltaItem[] | undefined, folder: "inbox" | "junk", since
     if (!at || Number.isNaN(at.getTime()) || at.getTime() < since.getTime()) continue;
     out.push({ id: item.id, receivedAt: at, from: item.from?.emailAddress?.address ?? "", junk: folder === "junk" });
   }
+}
+
+/** 微软回的到期时间（它可能比我们要的短）；没回或看不懂就按我们要的算 */
+function expiryOf(value: unknown, asked: Date): Date {
+  const at = typeof value === "string" ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : asked;
 }
 
 export const outlookAdapter: ExternalAdapter = {
@@ -203,7 +233,11 @@ export const outlookAdapter: ExternalAdapter = {
 
   async refreshTokens(clientId: string, refreshToken: string): Promise<ExternalTokens> {
     // 不传 scope：沿用当初授权给这个刷新令牌的权限（传了反而要求是原来权限的子集）
-    const { status, body } = await postToken(
+    const {
+      status,
+      body,
+      retryAfterMs: retry,
+    } = await postToken(
       new URLSearchParams({
         grant_type: "refresh_token",
         client_id: clientId,
@@ -217,19 +251,31 @@ export const outlookAdapter: ExternalAdapter = {
     if (code === "invalid_grant" || code === "interaction_required" || code === "consent_required") {
       throw new ExternalError("invalid_grant", code);
     }
-    if (status === 429) throw new ExternalError("rate_limited");
+    if (status === 429) throw new ExternalError("rate_limited", undefined, retry);
     throw new ExternalError("http", `token ${status} ${code}`);
   },
 
-  async fetchNewMessages(accessToken: string, state: ExternalSyncState, since: Date): Promise<ExternalChanges> {
+  async fetchNewMessages(
+    accessToken: string,
+    state: ExternalSyncState,
+    since: Date,
+    take: () => boolean = () => true,
+  ): Promise<ExternalChanges> {
     let inboxDelta = state.inboxDelta;
     let junkDelta = state.junkDelta;
+    let incomplete = false;
     const messages: ExternalMailRef[] = [];
     for (const folder of FOLDERS) {
       const known = folder.key === "inbox" ? state.inboxDelta : state.junkDelta;
       let url: string | undefined = known ?? initialDeltaUrl(folder.path, since);
       let nextDelta: string | null = null;
       while (url) {
+        // 请求额度用完：把还没翻的下一页地址当作增量位置存下，下一轮接着翻
+        if (!take()) {
+          nextDelta = url;
+          incomplete = true;
+          break;
+        }
         const body = (await (await graphGet(url, accessToken)).json()) as DeltaBody;
         collect(body.value, folder.key, since, messages);
         if (body["@odata.deltaLink"]) nextDelta = body["@odata.deltaLink"];
@@ -239,7 +285,7 @@ export const outlookAdapter: ExternalAdapter = {
       if (folder.key === "inbox") inboxDelta = nextDelta;
       else junkDelta = nextDelta;
     }
-    return { messages, state: { inboxDelta, junkDelta } };
+    return { messages, state: { inboxDelta, junkDelta }, incomplete };
   },
 
   async fetchRawMessage(accessToken: string, id: string): Promise<Response> {
@@ -248,5 +294,46 @@ export const outlookAdapter: ExternalAdapter = {
 
   canPush(): boolean {
     return true;
+  },
+
+  async createSubscription(
+    accessToken: string,
+    input: { url: string; clientState: string },
+  ): Promise<ExternalSubscription> {
+    const asked = new Date(Date.now() + SUBSCRIPTION_LIFETIME_MS);
+    // 进了垃圾箱的信也会通知（实测）。通知和生命周期通知（漏通知、要重新授权、订阅被撤）都送到同一个地址
+    const res = await graphSend("POST", `${GRAPH}/subscriptions`, accessToken, {
+      changeType: "created",
+      notificationUrl: input.url,
+      lifecycleNotificationUrl: input.url,
+      resource: "/me/messages",
+      expirationDateTime: asked.toISOString(),
+      clientState: input.clientState,
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: unknown; expirationDateTime?: unknown };
+    if (typeof body.id !== "string") throw new ExternalError("http", "subscription id missing");
+    return { id: body.id, expiresAt: expiryOf(body.expirationDateTime, asked) };
+  },
+
+  async renewSubscription(accessToken: string, id: string): Promise<Date> {
+    const asked = new Date(Date.now() + SUBSCRIPTION_LIFETIME_MS);
+    const res = await graphSend("PATCH", `${GRAPH}/subscriptions/${encodeURIComponent(id)}`, accessToken, {
+      expirationDateTime: asked.toISOString(),
+    });
+    const body = (await res.json().catch(() => ({}))) as { expirationDateTime?: unknown };
+    return expiryOf(body.expirationDateTime, asked);
+  },
+
+  async reauthorizeSubscription(accessToken: string, id: string): Promise<void> {
+    await graphSend("POST", `${GRAPH}/subscriptions/${encodeURIComponent(id)}/reauthorize`, accessToken);
+  },
+
+  async deleteSubscription(accessToken: string, id: string): Promise<void> {
+    try {
+      await graphSend("DELETE", `${GRAPH}/subscriptions/${encodeURIComponent(id)}`, accessToken);
+    } catch (cause) {
+      // 已经不在了就是目的达到了
+      if (!(cause instanceof ExternalError && cause.code === "not_found")) throw cause;
+    }
   },
 };

@@ -283,8 +283,24 @@ export const externalAccounts = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
+    /** 下次兜底检查的时间；null 表示马上就该查（刚接入，或者升级前接入的号） */
+    nextCheckAt: integer("next_check_at", { mode: "timestamp_ms" }),
+    /** 微软那边的新信订阅（推送）：订阅编号、clientState 的哈希（原文只在建订阅时发给微软，不存）、到期时间 */
+    subscriptionId: text("subscription_id"),
+    subscriptionSecret: text("subscription_secret"),
+    subscriptionExpiresAt: integer("subscription_expires_at", { mode: "timestamp_ms" }),
+    /** 建订阅时用的站点地址（取自管理员的请求）；变了就要删掉重建 */
+    pushOrigin: text("push_origin"),
+    /** 收不到推送的原因代码（local / not_https / access / unreachable / failed）；推送正常或还没试过是 null */
+    pushReason: text("push_reason"),
+    /** 上一次尝试建订阅的时间：失败后隔一阵再试 */
+    pushTriedAt: integer("push_tried_at", { mode: "timestamp_ms" }),
   },
-  (t) => [index("external_accounts_account_id_idx").on(t.accountId)],
+  (t) => [
+    index("external_accounts_account_id_idx").on(t.accountId),
+    index("external_accounts_subscription_idx").on(t.subscriptionId),
+    index("external_accounts_next_check_idx").on(t.nextCheckAt),
+  ],
 );
 
 /** 登录失败的计数（按 IP），用来限制连续输错密码。 */

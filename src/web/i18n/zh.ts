@@ -970,6 +970,33 @@ export const zh = {
     noMailYet: "还没收到新信",
     lastMail: "最近新信 {{time}}",
     mails: "{{count}} 封",
+    receiving: {
+      title: "收信方式",
+      hint: "新信靠微软推送，几秒就到。推送偶尔会丢，所以还会定时把所有号错开查一遍，补上漏掉的。",
+      push: "推送",
+      pushNone: "接入第一个号以后显示。",
+      pushPending: "正在向微软建立推送…",
+      pushOk: "正常",
+      pushOkBody: "Outlook 一收到信就通知这里，新信一般几秒内到。",
+      pushFallback: "收不到推送，已改用定时检查",
+      pushFallbackNote: "新信最晚要等 {{minutes}} 分钟。",
+      pushPartial: "有 {{failed}} 个号收不到推送，已改用定时检查",
+      reason: {
+        local: "原因：现在是在本机运行，微软连不到这台电脑。部署到线上以后会自动恢复。",
+        not_https: "原因：站点地址不是 HTTPS，微软只向 HTTPS 地址推送。",
+        access:
+          "原因：站点挂了 Cloudflare Access，微软的通知进不来。在 Access 里放行 /api/open/ 就行，和开放 API 用的是同一条规则。",
+        unreachable: "原因：微软连不到这个站点的接收地址（/api/open/hooks/outlook）。",
+        failed: "原因：微软没有接受这次订阅，过一阵会自动再试。",
+      },
+      interval: "兜底检查间隔",
+      intervalHint: "每隔这么久，把所有号均匀错开查一遍。收不到推送时，新信最晚要等这么久。",
+      intervalUnit: "分钟",
+      lastRun: "上一轮检查",
+      lastRunNone: "还没有。",
+      lastRunBody:
+        "{{time}} 查过。最近 {{minutes}} 分钟里查了 {{accounts}} 个号，收进 {{added}} 封，{{failed}} 个失败。",
+    },
     status: {
       ok: "正常",
       reauth: "需要重新授权",

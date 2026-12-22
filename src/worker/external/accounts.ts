@@ -38,6 +38,12 @@ export interface SaveExternalAccountInput {
   categoryId: number;
 }
 
+/**
+ * 刚接入或重新授权：马上查一次、顺便建订阅。重新授权时，旧订阅（如果还在）用新令牌续一下；
+ * 订阅到期时间记成现在，下一次检查就会走"续订阅"，续不上（微软那边已经没了）就重新建
+ */
+const DUE_NOW = () => ({ nextCheckAt: new Date(), subscriptionExpiresAt: new Date() });
+
 export type SaveExternalAccountResult =
   | { addressId: number; accountId: number; address: string; reauthorized: boolean }
   | { error: "address_conflict" };
@@ -85,7 +91,13 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
     if (existing) {
       await db
         .update(externalAccounts)
-        .set({ clientId: input.clientId, tokenCipher: input.tokenCipher, status: "ok", statusReason: null })
+        .set({
+          clientId: input.clientId,
+          tokenCipher: input.tokenCipher,
+          status: "ok",
+          statusReason: null,
+          ...DUE_NOW(),
+        })
         .where(eq(externalAccounts.id, existing.id));
       return { addressId: existing.addressId, accountId: existing.id, address: existing.address, reauthorized: true };
     }
@@ -104,6 +116,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
         tokenCipher: input.tokenCipher,
         status: "ok",
         statusReason: null,
+        ...DUE_NOW(),
         ...(identity ? { accountId: identity } : {}),
       })
       .where(eq(externalAccounts.addressId, existing.id))
@@ -129,6 +142,7 @@ export async function saveExternalAccount(db: Db, input: SaveExternalAccountInpu
       accountId: identity,
       clientId: input.clientId,
       tokenCipher: input.tokenCipher,
+      nextCheckAt: new Date(),
     })
     .returning({ id: externalAccounts.id })
     .get();
@@ -163,6 +177,8 @@ export async function listExternalAccounts(db: Db) {
 }
 
 /** 检查、刷新令牌时要用的整行（只给服务端，不直接回给页面） */
+export type ExternalAccountRow = NonNullable<Awaited<ReturnType<typeof getExternalAccount>>>;
+
 export function getExternalAccount(db: Db, accountId: number) {
   return db
     .select({
@@ -177,6 +193,11 @@ export function getExternalAccount(db: Db, accountId: number) {
       status: externalAccounts.status,
       createdAt: externalAccounts.createdAt,
       lastMailAt: externalAccounts.lastMailAt,
+      subscriptionId: externalAccounts.subscriptionId,
+      subscriptionExpiresAt: externalAccounts.subscriptionExpiresAt,
+      pushOrigin: externalAccounts.pushOrigin,
+      pushReason: externalAccounts.pushReason,
+      pushTriedAt: externalAccounts.pushTriedAt,
     })
     .from(externalAccounts)
     .innerJoin(addresses, eq(addresses.id, externalAccounts.addressId))
@@ -192,6 +213,13 @@ export interface ExternalAccountPatch {
   status?: ExternalStatus;
   statusReason?: string | null;
   lastMailAt?: Date | null;
+  nextCheckAt?: Date | null;
+  subscriptionId?: string | null;
+  subscriptionSecret?: string | null;
+  subscriptionExpiresAt?: Date | null;
+  pushOrigin?: string | null;
+  pushReason?: string | null;
+  pushTriedAt?: Date | null;
 }
 
 export async function patchExternalAccount(db: Db, accountId: number, patch: ExternalAccountPatch): Promise<void> {

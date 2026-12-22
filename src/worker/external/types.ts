@@ -52,6 +52,14 @@ export interface ExternalSyncState {
 export interface ExternalChanges {
   messages: ExternalMailRef[];
   state: ExternalSyncState;
+  /** 请求额度用完，没查完（state 里记着接着查的位置，下一轮从那里继续） */
+  incomplete?: boolean;
+}
+
+/** 对方那边的新信订阅（推送） */
+export interface ExternalSubscription {
+  id: string;
+  expiresAt: Date;
 }
 
 /**
@@ -59,8 +67,10 @@ export interface ExternalChanges {
  * - invalid_grant：授权失效（改了密码、在微软那边撤销了授权），要重新授权；
  * - unauthorized：访问令牌被拒，换个新的再试；
  * - resync：增量位置失效了，从接入时间重新查；
- * - network / rate_limited / server：临时的问题，下次再试（server 是对方 5xx）；
- * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了
+ * - network / rate_limited / server：临时的问题，下次再试（server 是对方 5xx；
+ *   rate_limited 是 429 和 503，带着对方要求等多久）；
+ * - http：其余请求错误；not_found：要取的那封信（或资源）返回 404，已经被删或移走了；
+ * - budget：这一轮的对外请求额度用完了，剩下的留给下一轮（不是对方的错）
  */
 export type ExternalErrorCode =
   | "invalid_grant"
@@ -70,16 +80,34 @@ export type ExternalErrorCode =
   | "rate_limited"
   | "server"
   | "not_found"
-  | "http";
+  | "http"
+  | "budget";
 
 export class ExternalError extends Error {
   constructor(
     readonly code: ExternalErrorCode,
     detail?: string,
+    /** rate_limited 时：对方（Retry-After）要求等多久，毫秒；没说是 undefined */
+    readonly retryAfterMs?: number,
   ) {
     super(detail ?? code);
     this.name = "ExternalError";
   }
+}
+
+/**
+ * 一轮里还能发多少个对外请求。Workers 免费版一次调用最多 50 个对外请求（D1、DO、R2 不算），
+ * 闹钟每次醒来、每次通知、每次"立即检查"各自一份额度，用完的活留给下一轮。
+ */
+export class RequestBudget {
+  constructor(public left: number) {}
+
+  /** 要发一个对外请求前先拿一份；拿不到就别发 */
+  take = (): boolean => {
+    if (this.left <= 0) return false;
+    this.left -= 1;
+    return true;
+  };
 }
 
 export interface ExternalAdapter {
@@ -90,10 +118,26 @@ export interface ExternalAdapter {
   pollDeviceLogin(clientId: string, deviceCode: string, interval: number): Promise<DevicePollResult>;
   /** 拿凭证：用刷新令牌换新的访问令牌（顺带换到新的刷新令牌） */
   refreshTokens(clientId: string, refreshToken: string): Promise<ExternalTokens>;
-  /** 查新信：从 state 接着往后查，只返回 since 之后收到的信。没查过就从 since 开始查第一遍 */
-  fetchNewMessages(accessToken: string, state: ExternalSyncState, since: Date): Promise<ExternalChanges>;
+  /**
+   * 查新信：从 state 接着往后查，只返回 since 之后收到的信。没查过就从 since 开始查第一遍。
+   * 每发一个请求前先调 take，拿不到就停下来，把接着查的位置记在 state 里（incomplete）
+   */
+  fetchNewMessages(
+    accessToken: string,
+    state: ExternalSyncState,
+    since: Date,
+    take?: () => boolean,
+  ): Promise<ExternalChanges>;
   /** 取原信：返回原始的 .eml 内容 */
   fetchRawMessage(accessToken: string, id: string): Promise<Response>;
-  /** 能不能收推送（第二步接订阅用）；Outlook 可以 */
+  /** 能不能收推送；Outlook 可以 */
   canPush(): boolean;
+  /** 推送：向对方订阅"新信到了"的通知。url 是接收地址（通知和生命周期通知共用），clientState 对方原样带回来用于核对 */
+  createSubscription(accessToken: string, input: { url: string; clientState: string }): Promise<ExternalSubscription>;
+  /** 推送：续订阅（同时也算重新授权），返回新的到期时间 */
+  renewSubscription(accessToken: string, id: string): Promise<Date>;
+  /** 推送：只重新授权，不续期 */
+  reauthorizeSubscription(accessToken: string, id: string): Promise<void>;
+  /** 推送：删订阅（已经不在了不算错） */
+  deleteSubscription(accessToken: string, id: string): Promise<void>;
 }

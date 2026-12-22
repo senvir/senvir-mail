@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 
 import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
@@ -6,11 +6,25 @@ import { categoryExists } from "../categories";
 import { getExternalAccount, listExternalAccounts, setExternalMemo } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
+import { pushSummary } from "../external/push";
 import { ExternalError } from "../external/types";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
 /** 输码登录的会话编号：ExternalHub 生成的 UUID */
 const SESSION_ID = /^[0-9a-f-]{36}$/;
+
+/**
+ * 管理员这次是从哪个地址打开站点的：微软的推送通知要打到这里，所以订阅用它。
+ * 通过隧道或反向代理访问时，Worker 看到的可能是 http，真正的协议在 x-forwarded-proto 里
+ */
+export function originOf(requestUrl: string, forwardedProto: string | undefined): string {
+  const url = new URL(requestUrl);
+  const forwarded = forwardedProto?.split(",")[0]?.trim().toLowerCase();
+  const protocol = forwarded === "https" || forwarded === "http" ? forwarded : url.protocol.slice(0, -1);
+  return `${protocol}://${url.host}`;
+}
+
+const siteOrigin = (c: Context) => originOf(c.req.url, c.req.header("x-forwarded-proto"));
 
 /**
  * 设置页「外部邮箱」：已接入的号列表、输码登录、立即检查、改备注。
@@ -26,6 +40,13 @@ export const externalRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   .get("/", async (c) => c.json({ accounts: await listExternalAccounts(c.var.db) }))
+
+  /** "收信方式"：推送是否正常、兜底检查间隔、上一轮检查的结果。顺便把这次的站点地址告诉 ExternalHub（订阅用它） */
+  .get("/receiving", async (c) => {
+    const origin = siteOrigin(c);
+    const { lastRun } = await externalHub(c.env).receiving(origin);
+    return c.json({ push: await pushSummary(c.var.db, origin), lastRun });
+  })
 
   /** 输码登录第一步：向微软要个码，回给页面显示 */
   .post("/device", async (c) => {
@@ -47,7 +68,7 @@ export const externalRoutes = new Hono<AppEnv>()
       if (!SESSION_ID.test(sessionId)) return c.json({ error: "not_found" as const }, 404);
       const { categoryId } = c.req.valid("json");
       if (!(await categoryExists(c.var.db, categoryId))) return c.json({ error: "category_not_found" as const }, 404);
-      return c.json(await externalHub(c.env).devicePoll(sessionId, categoryId));
+      return c.json(await externalHub(c.env).devicePoll(sessionId, categoryId, siteOrigin(c)));
     },
   )
 

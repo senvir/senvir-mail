@@ -1027,6 +1027,35 @@ export const en: Messages = {
     noMailYet: "No new mail yet",
     lastMail: "Last new mail {{time}}",
     mails: "Emails: {{count}}",
+    receiving: {
+      title: "How mail arrives",
+      hint: "New mail comes in through Microsoft push notifications, usually within seconds. Pushes can occasionally get lost, so every account is also checked on a staggered schedule to catch anything missed.",
+      push: "Push",
+      pushNone: "Shown once you connect the first account.",
+      pushPending: "Setting up push with Microsoft…",
+      pushOk: "Working",
+      pushOkBody: "Outlook notifies this site as soon as mail arrives, usually within seconds.",
+      pushFallback: "Push isn't reaching this site, so scheduled checks are used instead",
+      pushFallbackNote: "New mail can take up to {{minutes}} minutes.",
+      pushPartial: "{{failed}} accounts aren't getting push, so scheduled checks are used for them",
+      reason: {
+        local:
+          "Reason: this is running on your own machine, which Microsoft can't reach. It recovers on its own once deployed online.",
+        not_https: "Reason: the site address isn't HTTPS, and Microsoft only pushes to HTTPS addresses.",
+        access:
+          "Reason: the site is behind Cloudflare Access, which blocks Microsoft's notifications. Allow /api/open/ in Access, the same rule the open API uses.",
+        unreachable: "Reason: Microsoft can't reach this site's notification address (/api/open/hooks/outlook).",
+        failed: "Reason: Microsoft didn't accept the subscription. It will try again later.",
+      },
+      interval: "Fallback check interval",
+      intervalHint:
+        "Every account is checked this often, staggered. When push isn't working, new mail can take up to this long to arrive.",
+      intervalUnit: "minutes",
+      lastRun: "Last check",
+      lastRunNone: "None yet.",
+      lastRunBody:
+        "{{time}}. In the last {{minutes}} minutes: {{accounts}} account(s) checked, {{added}} new email(s) received, {{failed}} failed.",
+    },
     status: {
       ok: "OK",
       reauth: "Needs re-authorization",

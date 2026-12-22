@@ -9,7 +9,7 @@ import { ErrorText } from "@/components/form";
 import { Chip, MemoInput } from "@/components/manage/memo-input";
 import { EmptyState, LoadFailed } from "@/components/page";
 import { Loading } from "@/components/page-pending";
-import { SettingsBlock } from "@/components/settings-parts";
+import { NumberSetting, SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -25,16 +25,20 @@ import {
   type Category,
   type ExternalAccount,
   type ExternalDeviceStart,
+  type ExternalReceiving,
   keys,
   pollExternalDevice,
   startExternalDevice,
   useCategories,
   useCheckExternalAccount,
   useExternalAccounts,
+  useExternalReceiving,
+  useServerSettings,
   useUpdateExternalMemo,
+  useUpdateSettings,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { INBOX_CATEGORY_ID } from "../../shared/rules";
+import { EXTERNAL_INTERVAL, INBOX_CATEGORY_ID } from "../../shared/rules";
 
 type ReasonKey =
   | "external.reason.invalid_grant"
@@ -93,6 +97,7 @@ export function ExternalSettings() {
 
   return (
     <>
+      <ReceivingBlock />
       <SettingsBlock
         title={t("external.title")}
         action={
@@ -125,6 +130,87 @@ export function ExternalSettings() {
       </SettingsBlock>
       <AddOutlookDialog open={adding} onOpenChange={setAdding} />
     </>
+  );
+}
+
+const PUSH_REASON_KEYS = {
+  local: "external.receiving.reason.local",
+  not_https: "external.receiving.reason.not_https",
+  access: "external.receiving.reason.access",
+  unreachable: "external.receiving.reason.unreachable",
+  failed: "external.receiving.reason.failed",
+} as const;
+
+/** 推送状态：一个小圆点加一两句话。收不到推送时写明原因，并说新信最晚要等多久 */
+function PushStatus({ push, minutes }: { push: ExternalReceiving["push"] | undefined; minutes: number | undefined }) {
+  const { t } = useTranslation();
+  if (!push) return <p className="text-muted-foreground text-sm">…</p>;
+  if (push.state === "none") return <p className="text-muted-foreground text-sm">{t("external.receiving.pushNone")}</p>;
+  if (push.state === "pending") {
+    return <p className="text-muted-foreground text-sm">{t("external.receiving.pushPending")}</p>;
+  }
+  const ok = push.state === "ok";
+  const partial = !ok && push.ok > 0;
+  return (
+    <p className="flex items-start gap-2 text-sm">
+      <span aria-hidden="true" className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", ok ? "bg-live" : "bg-unsaved")} />
+      <span>
+        <b>
+          {ok
+            ? t("external.receiving.pushOk")
+            : partial
+              ? t("external.receiving.pushPartial", { failed: push.failed })
+              : t("external.receiving.pushFallback")}
+        </b>
+        <br />
+        <span className="text-muted-foreground">
+          {ok
+            ? t("external.receiving.pushOkBody")
+            : `${minutes ? `${t("external.receiving.pushFallbackNote", { minutes })} ` : ""}${t(PUSH_REASON_KEYS[push.reason ?? "failed"])}`}
+        </span>
+      </span>
+    </p>
+  );
+}
+
+/** 设置页上面那块"收信方式"：推送是否正常、兜底检查的间隔、上一轮检查的结果 */
+function ReceivingBlock() {
+  const { t, i18n } = useTranslation();
+  const receiving = useExternalReceiving();
+  const settings = useServerSettings();
+  const update = useUpdateSettings();
+  const lastRun = receiving.data?.lastRun;
+  return (
+    <SettingsBlock title={t("external.receiving.title")} hint={t("external.receiving.hint")}>
+      <div className="grid gap-5">
+        <div className="grid gap-1.5">
+          <span className="font-medium text-sm">{t("external.receiving.push")}</span>
+          <PushStatus push={receiving.data?.push} minutes={settings.data?.external.interval} />
+        </div>
+        <NumberSetting
+          label={t("external.receiving.interval")}
+          hint={t("external.receiving.intervalHint")}
+          unit={t("external.receiving.intervalUnit")}
+          value={settings.data?.external.interval}
+          range={EXTERNAL_INTERVAL}
+          onSave={(interval) => update.mutateAsync({ external: { interval } })}
+        />
+        <div className="grid gap-1.5">
+          <span className="font-medium text-sm">{t("external.receiving.lastRun")}</span>
+          <p className="text-sm">
+            {lastRun
+              ? t("external.receiving.lastRunBody", {
+                  time: formatListTime(lastRun.at, i18n.language, t("time.yesterday")),
+                  minutes: lastRun.minutes,
+                  accounts: lastRun.accounts,
+                  added: lastRun.added,
+                  failed: lastRun.failed,
+                })
+              : t("external.receiving.lastRunNone")}
+          </p>
+        </div>
+      </div>
+    </SettingsBlock>
   );
 }
 

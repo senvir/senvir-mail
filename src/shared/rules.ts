@@ -192,3 +192,6 @@ export const LATEST_MINUTES = { min: 1, max: 1440, fallback: 10 } as const;
 
 /** 开放 API 每把密钥每小时最多新建几个地址：可设范围和默认值 */
 export const API_NEW_ADDRESSES_PER_HOUR = { min: 1, max: 1000, fallback: 30 } as const;
+
+/** 外部邮箱兜底检查的间隔（分钟）：可设范围和默认值。最少 10 分钟，是为了接 100 个号时免费版也撑得住 */
+export const EXTERNAL_INTERVAL = { min: 10, max: 1440, fallback: 30 } as const;

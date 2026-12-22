@@ -105,6 +105,8 @@ export const keys = {
   apiKeyOptions: (q: string) => ["api-keys", "address-options", q] as const,
   /** 设置页的外部邮箱列表；侧栏按分类算未读、搜索结果显示所在分类也用它 */
   externalAccounts: ["external"] as const,
+  /** 设置页外部邮箱的"收信方式"：推送状态、检查间隔、上一轮检查 */
+  externalReceiving: ["external", "receiving"] as const,
 };
 
 /** 搜索结果的列表查询：键的第三项是 scopeKey，搜索的是 "search:条件" */
@@ -141,6 +143,7 @@ const fetchApiKeys = async () => (await call(api["api-keys"].$get())).items;
 const fetchApiKeyOptions = async (q: string) =>
   (await call(api["api-keys"]["address-options"].$get({ query: q ? { q } : {} }))).items;
 const fetchExternalAccounts = async () => (await call(api.external.$get())).accounts;
+const fetchExternalReceiving = () => call(api.external.receiving.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
 export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
@@ -161,6 +164,7 @@ export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
 export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
 export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
+export type ExternalReceiving = Awaited<ReturnType<typeof fetchExternalReceiving>>;
 export type ExternalDeviceStart = Awaited<ReturnType<typeof startExternalDevice>>;
 export type ExternalCheckResult = Awaited<ReturnType<typeof checkExternalAccount>>;
 
@@ -648,6 +652,15 @@ export function useExternalAccounts() {
   });
 }
 
+/** "收信方式"：推送刚建、还没结果时 3 秒问一次，平时半分钟一次（上一轮检查的结果会跟着变） */
+export function useExternalReceiving() {
+  return useQuery({
+    queryKey: keys.externalReceiving,
+    queryFn: fetchExternalReceiving,
+    refetchInterval: (query) => (query.state.data?.push.state === "pending" ? 3_000 : 30_000),
+  });
+}
+
 /** 输码登录第一步：向微软要一个码（会话和令牌都在后端，这里只拿页面要显示的东西） */
 export const startExternalDevice = () => call(api.external.device.$post());
 
@@ -695,6 +708,8 @@ export function useUpdateSettings() {
       api?: { perMinute?: number; newAddressesPerHour?: number };
       /** 稍后提醒里"早上""晚些时候"是几点：从零点起的分钟数 */
       snooze?: { morning?: number; evening?: number };
+      /** 外部邮箱：兜底检查的间隔（分钟） */
+      external?: { interval?: number };
     }) => call(api.settings.$patch({ json: patch })),
     // 点了就该立刻变的几项，先改页面上的，等服务器回来再对一遍。
     // 白名单：以后新加一组"点保存才生效"的设置（像新建邮箱那组）不会被顺手先改到页面上
