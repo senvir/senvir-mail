@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/senvir/senvir-mail/compare/v0.8.0...v0.9.0) (2026-12-22)
+
+
+### Features
+
+* 接入外部邮箱（Outlook）：在设置里接号，新信推送进收件箱 ([#53](https://github.com/senvir/senvir-mail/issues/53)) ([f0bd5af](https://github.com/senvir/senvir-mail/commit/f0bd5af229f705c2da57c083bedaebae38bc8a09))
+
 ## [0.8.0](https://github.com/senvir/senvir-mail/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
