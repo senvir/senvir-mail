@@ -53,7 +53,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/senvir/senvir-mail)
 
-1. Click the **Deploy to Cloudflare** button above and follow the prompts.
+1. Click the **Deploy to Cloudflare** button above and follow the prompts. The first time you connect GitHub, if you land on a “Select a repository” page after authorizing, click the button above again.
 2. Open the URL Cloudflare assigns to the app (`*.workers.dev`).
 3. Complete the setup wizard: set the admin password, connect Cloudflare, select domains, and send a test email to confirm that mail is received.
 

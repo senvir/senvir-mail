@@ -53,7 +53,7 @@ SenvirMail 是一个基于 Cloudflare Workers 的自托管域名邮箱，用于�
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/senvir/senvir-mail)
 
-1. 点击上方的 **Deploy to Cloudflare** 按钮，按提示完成部署。
+1. 点击上方的 **Deploy to Cloudflare** 按钮，按提示完成部署。首次连接 GitHub 时，授权后如果停在“Select a repository”页面，重新点击上方按钮即可。
 2. 打开 Cloudflare 分配的访问地址（`*.workers.dev`）。
 3. 按照首次设置向导完成配置：设置管理员密码、连接 Cloudflare、选择域名，最后发送一封测试邮件以确认收信正常。
 
