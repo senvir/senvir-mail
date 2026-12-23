@@ -20,6 +20,7 @@ export default defineConfig(async () => {
       __APP_VERSION__: JSON.stringify("1.2.3"),
       __UPSTREAM_REPO__: JSON.stringify("upstream-owner/upstream-repo"),
       __REPO_URL__: JSON.stringify("https://github.com/my-owner/my-mail"),
+      __DEMO__: false,
     },
     test: {
       include: ["src/worker/**/*.test.ts", "src/web/lib/**/*.test.ts"],

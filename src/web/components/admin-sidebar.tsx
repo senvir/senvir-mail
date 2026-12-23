@@ -44,6 +44,7 @@ import {
   useMoveCategory,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { DemoAccount } from "../../../demo/ui/account";
 
 const navItemClass =
   "group flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sidebar-foreground/70 text-sm outline-none transition-colors hover:bg-foreground/6 hover:text-sidebar-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50";
@@ -256,7 +257,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="flex shrink-0 items-center gap-1 px-2 pb-2">
-        <AccountMenu />
+        {__DEMO__ ? <DemoAccount /> : <AccountMenu />}
         <SettingsLink onNavigate={onNavigate} />
       </div>
 

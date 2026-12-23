@@ -42,6 +42,7 @@ import {
   useUpdateSettings,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { DemoPasswordHint } from "../../../demo/ui/password-hint";
 import {
   API_KEY_ADDRESSES_MAX,
   API_KEY_NAME_MAX,
@@ -315,7 +316,7 @@ function usePasswordFailure(setPassword: (value: string) => void, setError: (val
 function PasswordField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const { t } = useTranslation();
   return (
-    <Field label={t("auth.password")} hint={t("apiKeys.passwordHint")}>
+    <Field label={t("auth.password")} hint={__DEMO__ ? <DemoPasswordHint /> : t("apiKeys.passwordHint")}>
       {(id) => (
         <Input
           id={id}

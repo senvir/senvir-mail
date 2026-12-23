@@ -1,0 +1,116 @@
+import { useTranslation } from "react-i18next";
+
+/**
+ * 演示版自己的文字，中英文各一份，跟着界面语言走。放在这里而不是 src/web/i18n，
+ * 是为了正式版的打包里不带这些文字。样例邮件本身不分语言，不在这里。
+ */
+
+const zh = {
+  title: "SenvirMail 演示",
+  badge: "演示",
+  panelTitle: "关于演示版",
+  panelBody: "这里的邮件都是样例，不能收发信。改动只存在这个浏览器里，清掉浏览器数据或者用无痕窗口就会丢。",
+  storage: "保存位置：本浏览器",
+  storageMemory: "保存位置：不保存（关掉页面就恢复）",
+  version: `版本：v${__APP_VERSION__}`,
+  deploy: "部署自己的",
+  reset: "重置演示数据",
+  resetBody: "你在演示版里的所有改动都会清掉，换成新的样例数据。",
+  resetFailed: "重置失败，请刷新页面后再试。",
+  welcomeTitle: "欢迎来到 SenvirMail 演示版",
+  welcomePoints: [
+    "你已经自动登录，就是管理员。",
+    "可以随便改，改动存在这个浏览器里。",
+    "想重来，点标志旁的“演示”，再点“重置演示数据”。",
+    "演示版不能收发信。",
+    "点收件箱顶部的“模拟来信”图标试试。",
+  ],
+  welcomeMemory: "这个浏览器存不了数据，改动只留到关掉页面为止。",
+  welcomeStart: "开始体验",
+  simulate: "模拟来信",
+  simulateFailedTitle: "模拟来信没成功",
+  simulateNoMailbox: "收件箱里没有能收信的邮箱。先在收件箱里新建一个邮箱，再试一次。",
+  simulateFailed: "出了点问题，请刷新页面后再试一次。",
+  blockedTitle: "演示版里不能用这个功能",
+  blockedExternal: "它要连接 Cloudflare、微软、GitHub 这些外部服务。",
+  blockedTotp: "开了以后，下次进演示版就要输验证码。",
+  gotIt: "知道了",
+  passwordHint: "演示密码：",
+  deployUrl: `https://github.com/${__UPSTREAM_REPO__}#部署`,
+  repoUrl: `https://github.com/${__UPSTREAM_REPO__}`,
+  recovered: "演示版已更新，演示数据已恢复成新样例",
+  stageDownload: "下载演示程序",
+  stagePrepare: "准备样例数据",
+  progress: (stage: string, percent: number) => `${stage}：${percent}%`,
+  otherTabTitle: "演示版已在另一个标签页里打开",
+  otherTabBody: "演示版同一时间只能在一个标签页里用。点“在这里继续”，改用这个标签页。",
+  otherTabContinue: "在这里继续",
+  oldTitle: "这个浏览器打不开演示版",
+  oldBody: "演示版需要较新的浏览器。请用最新版的 Chrome、Edge、Firefox 或 Safari 打开。",
+  oldLink: "在 GitHub 上查看项目",
+  downloadTitle: "演示版没能加载",
+  downloadBody: "检查网络，或者关掉拦截广告、脚本的扩展后重试。",
+  archiveTitle: "演示版的存档读不出来",
+  archiveBody: "浏览器里保存的演示数据读不出来了。重置后会换成新的样例数据。",
+  archiveReset: "重置演示数据并重试",
+  errorLine: (error: string) => `错误：${error}`,
+};
+
+const en: typeof zh = {
+  title: "SenvirMail Demo",
+  badge: "Demo",
+  panelTitle: "About the demo",
+  panelBody:
+    "All mail here is sample data, and nothing can be sent or received. Changes are saved only in this browser, and are lost if you clear browser data or use a private window.",
+  storage: "Storage: This browser",
+  storageMemory: "Storage: Not saved (restored when you close the page)",
+  version: `Version: v${__APP_VERSION__}`,
+  deploy: "Deploy your own",
+  reset: "Reset demo data",
+  resetBody: "Every change you made in the demo will be erased and replaced with fresh sample data.",
+  resetFailed: "Reset failed. Refresh the page and try again.",
+  welcomeTitle: "Welcome to the SenvirMail demo",
+  welcomePoints: [
+    "You are already signed in as the administrator.",
+    "Change anything you like. Changes are saved in this browser.",
+    "To start over, click “Demo” next to the logo, then “Reset demo data”.",
+    "No mail can be sent or received in the demo.",
+    "Try the “Simulate mail” icon at the top of the inbox.",
+  ],
+  welcomeMemory: "This browser can't save data, so changes last only until you close the page.",
+  welcomeStart: "Start exploring",
+  simulate: "Simulate mail",
+  simulateFailedTitle: "Couldn't simulate mail",
+  simulateNoMailbox: "No mailbox in the inbox can receive mail. Create one in the inbox first, then try again.",
+  simulateFailed: "Something went wrong. Refresh the page and try again.",
+  blockedTitle: "This feature isn't available in the demo",
+  blockedExternal: "It needs to connect to outside services such as Cloudflare, Microsoft or GitHub.",
+  blockedTotp: "Once enabled, you would need a verification code the next time you open the demo.",
+  gotIt: "Got it",
+  passwordHint: "Demo password: ",
+  deployUrl: `https://github.com/${__UPSTREAM_REPO__}/blob/main/README.en.md#deployment`,
+  repoUrl: `https://github.com/${__UPSTREAM_REPO__}`,
+  recovered: "The demo was updated, and the demo data has been restored to fresh samples",
+  stageDownload: "Downloading the demo",
+  stagePrepare: "Preparing sample data",
+  progress: (stage: string, percent: number) => `${stage}: ${percent}%`,
+  otherTabTitle: "The demo is open in another tab",
+  otherTabBody: "The demo can only be used in one tab at a time. Click “Continue here” to use this tab instead.",
+  otherTabContinue: "Continue here",
+  oldTitle: "This browser can't open the demo",
+  oldBody: "The demo needs a more recent browser. Open it in the latest Chrome, Edge, Firefox or Safari.",
+  oldLink: "View the project on GitHub",
+  downloadTitle: "The demo couldn't load",
+  downloadBody: "Check your network, or turn off extensions that block ads or scripts, then try again.",
+  archiveTitle: "The demo's saved data can't be read",
+  archiveBody: "The demo data saved in this browser can't be read. Resetting replaces it with fresh sample data.",
+  archiveReset: "Reset demo data and retry",
+  errorLine: (error: string) => `Error: ${error}`,
+};
+
+export const demoText = (language: string) => (language.startsWith("zh") ? zh : en);
+
+/** 当前界面语言的演示文字；切换语言时跟着换 */
+export function useDemoText() {
+  return demoText(useTranslation().i18n.language);
+}

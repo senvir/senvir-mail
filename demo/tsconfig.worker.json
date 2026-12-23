@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.demo-worker.tsbuildinfo",
+    // 和 tsconfig.worker.json 一样用 Workers 的类型：浏览器里的后台跑的是同一份 src/worker，只是运行环境换成了 Web Worker
+    "lib": ["ES2023"],
+    "types": ["../worker-configuration.d.ts", "vite/client"]
+  },
+  "include": ["worker", "protocol.ts", "../src/worker", "../src/shared", "../worker-configuration.d.ts"],
+  "exclude": ["../src/worker/**/*.test.ts", "../src/worker/test"]
+}

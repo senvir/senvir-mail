@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 在线演示（demo.senvir.org）：只有静态文件，没有 Worker 脚本、数据库、存储和定时任务。
+  // 先 `pnpm demo:build`，再 `wrangler deploy --config wrangler.demo.jsonc --domain demo.senvir.org`。
+  // 自定义域名故意不写在文件里，部署时用 --domain 传
+  "name": "senvir-mail-demo",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./demo/dist",
+    // 没匹配到静态文件的路径（页面里的各个网址）都回到 index.html
+    "not_found_handling": "single-page-application",
+    // 样例邮件里的链接是 /sample/link.html?token=…，默认的 HTML 处理会把它 307 跳到 /sample/link，所以关掉
+    "html_handling": "none"
+  }
+}

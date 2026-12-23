@@ -75,6 +75,7 @@ export function UpdateBlock() {
   // 没人点过"升级方式"时，有新版本又还没设置钩子就自动展开；点过就听用户的
   const [toggled, setToggled] = useState<boolean>();
 
+  if (__DEMO__) return null;
   const info = query.data;
   if (!info) {
     return (
