@@ -26,7 +26,15 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
 /** 第一次开机时放进去的样例：分类、邮箱、信、设置页里的内容（数据在 samples.ts）。能调后台接口的都调后台自己的接口 */
-export async function seed(env: Env, call: Call, { origin, password }: { origin: string; password: string }) {
+export async function seed(
+  env: Env,
+  call: Call,
+  {
+    origin,
+    password,
+    onProgress,
+  }: { origin: string; password: string; onProgress: (done: number, total: number) => void },
+) {
   const db = getDb(env);
   const now = Date.now();
   const need = <T>(value: T | null | undefined, what: string): T => {
@@ -141,6 +149,7 @@ export async function seed(env: Env, call: Call, { origin, password }: { origin:
       new Blob([raw]).stream(),
     );
     ids.push(need(id, mail.subject));
+    onProgress(index + 1, samples.length);
   }
 
   // 已读、星标、归档、稍后提醒：用批量接口改

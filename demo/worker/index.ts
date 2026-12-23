@@ -4,8 +4,17 @@ import type { Database } from "@sqlite.org/sqlite-wasm";
 import { app } from "../../src/worker/api";
 import { createSession, SESSION_COOKIE } from "../../src/worker/auth";
 import { getDb } from "../../src/worker/db";
-import { type BlockReason, DEMO_PASSWORD, type ToPage, type ToWorker, type Headers as WireHeaders } from "../protocol";
-import { openDatabase, wipeDatabase } from "./db";
+import {
+  type BlockReason,
+  type BootFailure,
+  DEMO_PASSWORD,
+  describeError,
+  type StorageKind,
+  type ToPage,
+  type ToWorker,
+  type Headers as WireHeaders,
+} from "../protocol";
+import { loadSqlite, mountStorage, openDatabase, releaseDatabase, wipeDatabase } from "./db";
 import { createEnv } from "./durable";
 import { seed } from "./seed";
 import { simulateMail } from "./simulate";
@@ -51,10 +60,10 @@ function blockedReason(method: string, pathname: string): BlockReason | null {
   return external ? "external" : null;
 }
 
-let db: Database;
+let db: Database | undefined;
 let env: Env;
-/** 正在重置：库已经（或马上要）清掉，页面马上会重新载入；这期间别的请求一律回 503，不去碰已经关掉的库 */
-let resetting = false;
+/** 库已经（或马上要）关掉：重置后页面马上会重新载入，或者另一个标签页接手了；这期间别的请求一律回 503，不去碰已经关掉的库 */
+let closed = false;
 let realtime: ReturnType<typeof createEnv>["realtime"];
 /** 登录状态：浏览器的 Response 会丢掉 Set-Cookie，所以不靠登录接口发的 cookie，开机时直接建一个会话，每个请求都带上 */
 let cookie = "";
@@ -65,14 +74,14 @@ const executionCtx = {
 
 async function serve(method: string, path: string, headers: WireHeaders, body: BodyInit | null): Promise<Response> {
   const { pathname } = new URL(path, scope.location.origin);
-  if (resetting) return new Response(null, { status: 503 });
+  if (closed) return new Response(null, { status: 503 });
   // 演示版自己的两个接口（页面上的"模拟来信"和"重置演示数据"），不属于后台
   if (method === "POST" && pathname === "/api/demo/simulate") {
     const sent = await simulateMail(env);
     return sent ? Response.json(sent) : Response.json({ error: "no_inbox_mailbox" }, { status: 409 });
   }
   if (method === "POST" && pathname === "/api/demo/reset") {
-    resetting = true;
+    closed = true;
     await wipeDatabase(db);
     return Response.json({ ok: true });
   }
@@ -113,24 +122,29 @@ async function newSession() {
   return `${SESSION_COOKIE}=${(await createSession(getDb(env))).token}`;
 }
 
-async function boot() {
-  db = await openDatabase();
-  ({ env, realtime } = createEnv(db, post));
+/** 库打开以后的开机：造出各个替身、登录，存档里没有管理员密码就当第一次开机，放样例 */
+async function boot(database: Database) {
+  ({ env, realtime } = createEnv(database, post));
   if ((await call<{ hasPassword: boolean }>("GET", "/api/auth/state")).hasPassword) {
+    // 每次开机都新建一个会话来登录：存档里的会话过期了也没关系
     cookie = await newSession();
     return;
   }
   // 第一次开机：设管理员密码、走完设置向导、放样例。放在一个事务里，中途关掉页面也不会留下一半
-  db.exec("BEGIN");
+  database.exec("BEGIN");
   try {
     await call("POST", "/api/auth/setup", { password: DEMO_PASSWORD });
     cookie = await newSession();
     await call("POST", "/api/setup/finish");
-    await seed(env, call, { origin: scope.location.origin, password: DEMO_PASSWORD });
-    db.exec("COMMIT");
+    await seed(env, call, {
+      origin: scope.location.origin,
+      password: DEMO_PASSWORD,
+      onProgress: (done, total) => post({ kind: "progress", done, total }),
+    });
+    database.exec("COMMIT");
   } catch (cause) {
     try {
-      db.exec("ROLLBACK");
+      database.exec("ROLLBACK");
     } catch {
       // SQLite 已经自己回滚了：别让"没有进行中的事务"盖住真正的原因
     }
@@ -138,13 +152,78 @@ async function boot() {
   }
 }
 
-boot().then(
-  () => post({ kind: "ready" }),
-  (cause) => post({ kind: "fatal", message: cause instanceof Error ? (cause.stack ?? cause.message) : String(cause) }),
-);
+/** 开机的那一串（页面发来 init 才开始）。另一个标签页要接手（release）时，要等它走完再关库，不然会在中途把库关掉、或者在清存档的当口放开文件 */
+let starting: Promise<void> | undefined;
+
+function fatal(reason: BootFailure, cause: unknown) {
+  console.error("[demo] boot failed:", cause);
+  post({ kind: "fatal", reason, error: describeError(cause) });
+}
+
+/**
+ * 开机：载入 SQLite、挂上存储、开库（补上还没跑过的迁移）、登录。
+ * 只有开库或迁移出错（存档坏了、版本升级没成功）才清掉存档重来一次，放新样例，开机后页面会告诉访客。
+ * 开库以后的出错（建会话、放样例……）不清存档，让访客自己决定要不要重置。
+ */
+async function start(wasm: ArrayBuffer) {
+  try {
+    await loadSqlite(wasm);
+  } catch (cause) {
+    return fatal("download", cause);
+  }
+  let storage: StorageKind;
+  try {
+    storage = await mountStorage();
+  } catch (cause) {
+    return fatal("archive", cause);
+  }
+  let recovered = false;
+  try {
+    db = openDatabase();
+  } catch (cause) {
+    console.warn("[demo] the saved data could not be opened, starting over with fresh sample data:", cause);
+    try {
+      await wipeDatabase();
+      db = openDatabase();
+      recovered = true;
+    } catch (again) {
+      return fatal("archive", again);
+    }
+  }
+  try {
+    await boot(db);
+  } catch (cause) {
+    return fatal("archive", cause);
+  }
+  post({ kind: "ready", storage, recovered });
+}
+
+/** 正在处理的页面请求有几个：让位（release）要等它们处理完，再关库 */
+let inflight = 0;
+let idle: (() => void) | undefined;
+
+/**
+ * 另一个标签页要接手：等开机走完、手上的请求处理完（最多等 2 秒），再关库、放开浏览器里的数据文件。
+ * 文件没放开就不能回话说放开了（页面会把存档交给另一个标签页），所以放不开时回的是 release-failed
+ */
+async function release() {
+  await starting;
+  closed = true; // 之后来的请求一律回 503
+  if (inflight > 0) await Promise.race([new Promise<void>((resolve) => (idle = resolve)), sleep(2000)]);
+  try {
+    releaseDatabase(db);
+    post({ kind: "released" });
+  } catch (cause) {
+    console.error("[demo] could not let go of the saved data:", cause);
+    post({ kind: "release-failed", error: describeError(cause) });
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** 处理页面转来的一个 /api/* 请求。不管哪一步出错都要回一个结果，不然页面那边的 fetch 会一直等下去 */
 async function reply({ id, method, path, headers, body }: Extract<ToWorker, { kind: "fetch" }>) {
+  inflight++;
   try {
     const res = await serve(method, path, headers, body);
     const out = await res.arrayBuffer();
@@ -154,12 +233,23 @@ async function reply({ id, method, path, headers, body }: Extract<ToWorker, { ki
   } catch (cause) {
     console.error("[demo] request failed:", method, path, cause);
     post({ kind: "fetch", id, status: 500, statusText: "", headers: [], body: new ArrayBuffer(0) });
+  } finally {
+    if (--inflight === 0) idle?.();
   }
 }
 
-// 页面在收到 ready 之后才会发消息，所以这里不用再等 boot
+// 请求和实时推送的消息，页面在收到 ready 之后才会发，所以这里不用再等开机
 scope.onmessage = ({ data }) => {
   switch (data.kind) {
+    case "init":
+      starting = start(data.wasm);
+      return;
+    case "release":
+      return void release();
+    case "wipe":
+      return void wipeDatabase(db)
+        .catch((cause) => console.error("[demo] wipe failed:", cause))
+        .then(() => post({ kind: "wiped" }));
     case "fetch":
       return void reply(data);
     case "ws-open":

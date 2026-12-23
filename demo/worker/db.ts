@@ -1,26 +1,93 @@
-import sqlite3InitModule, { type BindingSpec, type Database, type SAHPoolUtil } from "@sqlite.org/sqlite-wasm";
+import sqlite3InitModule, {
+  type BindingSpec,
+  type Database,
+  type SAHPoolUtil,
+  type Sqlite3Static,
+} from "@sqlite.org/sqlite-wasm";
+
+import type { StorageKind } from "../protocol";
 
 /** 数据库文件放在这个浏览器的私有文件系统（OPFS）里的哪个目录 */
 const VFS_DIRECTORY = "/senvir-mail-demo";
 const DB_FILE = "/demo.sqlite3";
 
+let sqlite3: Sqlite3Static;
 let pool: SAHPoolUtil | undefined;
 
-/** 打开（没有就新建）存在浏览器里的 SQLite 库，补上还没跑过的迁移 */
-export async function openDatabase(): Promise<Database> {
-  const sqlite3 = await sqlite3InitModule();
-  pool = await sqlite3.installOpfsSAHPoolVfs({ directory: VFS_DIRECTORY });
-  const db = new pool.OpfsSAHPoolDb(DB_FILE);
-  // D1 默认强制外键，SQLite 默认不强制：不打开的话，级联删除和触发器的行为就和线上不一样
-  db.exec("PRAGMA foreign_keys = ON");
-  migrate(db);
-  return db;
+/** 载入 SQLite（WASM 由页面下好传进来，下载进度才能让页面报）。出错多半是下回来的文件不对 */
+export async function loadSqlite(wasm: ArrayBuffer) {
+  // instantiateWasm 只给成功的回调，出错得自己接，不然载入会一直等下去。
+  // 这个文件按 Workers 的类型检查，那里的 WebAssembly.instantiate 不收字节；浏览器的收，所以换个类型来调
+  const instantiate = WebAssembly.instantiate as unknown as (
+    bytes: ArrayBuffer,
+    imports: WebAssembly.Imports,
+  ) => Promise<{ instance: WebAssembly.Instance }>;
+  sqlite3 = await new Promise<Sqlite3Static>((resolve, reject) => {
+    (sqlite3InitModule as (options: object) => Promise<Sqlite3Static>)({
+      instantiateWasm: (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) =>
+        instantiate(wasm, imports).then(({ instance }) => done(instance), reject),
+    }).then(resolve, reject);
+  });
+}
+
+/** 浏览器有没有存数据要用的功能（在后台线程里读写文件的 OPFS） */
+function hasOpfs() {
+  const handle = (globalThis as { FileSystemFileHandle?: { prototype: object } }).FileSystemFileHandle;
+  const storage = (navigator as { storage?: { getDirectory?: unknown } }).storage;
+  return Boolean(handle && "createSyncAccessHandle" in handle.prototype && storage?.getDirectory);
+}
+
+/**
+ * 挂上浏览器里存数据的地方。只有浏览器没有这个功能、或者不让用（SecurityError，有的无痕窗口）时，才退到内存库：
+ * 整库放内存里，照样能用，关掉页面就恢复。别的错都往外抛：悄悄退到内存的话，会把存得好好的存档藏起来。
+ */
+export async function mountStorage(): Promise<StorageKind> {
+  if (!hasOpfs()) return fallBackToMemory("this browser has no OPFS");
+  // preserveOnInitFailure：挂不上时别让它顺手删掉存档（默认会）。forceReinit：不然重试只会拿到上一次缓存的失败
+  const options = { directory: VFS_DIRECTORY, preserveOnInitFailure: true, forceReinitIfPreviouslyFailed: true };
+  for (let attempt = 1; ; attempt++) {
+    try {
+      pool = await sqlite3.installOpfsSAHPoolVfs(options);
+      return "browser";
+    } catch (cause) {
+      const name = cause instanceof Error ? cause.name : "";
+      if (name === "SecurityError") return fallBackToMemory(cause);
+      // 刷新或重置后马上重新打开时，上一个页面的后台可能还没放开文件：等一下再试
+      if (name !== "NoModificationAllowedError" || attempt === 5) throw cause;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
+function fallBackToMemory(reason: unknown): StorageKind {
+  console.warn("[demo] browser storage is unavailable, using an in-memory database:", reason);
+  return "memory";
+}
+
+/** 打开（没有就新建）库，补上还没跑过的迁移。任何一步出错，库都先关上再往外抛：留着没关的话，之后清不掉它的文件 */
+export function openDatabase(): Database {
+  const db = pool ? new pool.OpfsSAHPoolDb(DB_FILE) : new sqlite3.oo1.DB(":memory:", "c");
+  try {
+    // D1 默认强制外键，SQLite 默认不强制：不打开的话，级联删除和触发器的行为就和线上不一样
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db);
+    return db;
+  } catch (cause) {
+    db.close();
+    throw cause;
+  }
 }
 
 /** 关掉库、清掉浏览器里存的全部数据（含文件存储那张表）。之后要重新载入页面，才会重新放样例 */
-export async function wipeDatabase(db: Database) {
-  db.close();
+export async function wipeDatabase(db?: Database) {
+  db?.close();
   await pool?.wipeFiles();
+}
+
+/** 关掉库、放开浏览器里的数据文件，好让另一个标签页接手。这个后台之后不能再用了 */
+export function releaseDatabase(db?: Database) {
+  db?.close();
+  pool?.pauseVfs();
 }
 
 /**

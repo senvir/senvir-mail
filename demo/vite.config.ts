@@ -44,6 +44,32 @@ export default defineConfig({
       },
     },
     {
+      // 加载画面的进度条要知道"后台程序 + WASM 一共多少字节"，写进页面（见 page.ts）：只记 .js 和 .wasm 这两类产物文件的名字和大小
+      name: "demo-download-bytes",
+      apply: "build",
+      transformIndexHtml: {
+        order: "post",
+        handler: (_html, { bundle }) => [
+          {
+            tag: "meta",
+            attrs: {
+              name: "demo-download-bytes",
+              content: JSON.stringify(
+                Object.fromEntries(
+                  Object.values(bundle ?? {}).flatMap((file) =>
+                    file.type === "asset" && /\.(js|wasm)$/.test(file.fileName)
+                      ? [[file.fileName.split("/").pop(), Buffer.byteLength(file.source)]]
+                      : [],
+                  ),
+                ),
+              ),
+            },
+            injectTo: "head",
+          },
+        ],
+      },
+    },
+    {
       // 样例邮件里的说明页和图片（demo/static/sample）：原样放进产物根目录。网址不能带哈希，存档里的旧邮件还指着它们
       name: "demo-sample-files",
       apply: "build",

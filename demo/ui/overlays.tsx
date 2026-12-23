@@ -9,8 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { type BlockedDetail, ready } from "../page";
+import type { BlockedDetail } from "../page";
 import { useDemoText } from "../text";
+import { BootScreen } from "./boot-screen";
+import { useBoot } from "./use-boot";
 
 /** 记在浏览器里：欢迎说明同一个浏览器只弹一次 */
 const WELCOME_KEY = "senvir-mail:demo-welcome";
@@ -24,25 +26,30 @@ function welcomeSeen() {
   }
 }
 
-/** 第一次进来的欢迎说明：等后台开好机（`ready`）再弹，不等列表画出来；同一个浏览器只弹一次 */
-function WelcomeDialog() {
+/**
+ * 第一次进来的欢迎说明：等后台开好机再弹，不等列表画出来；同一个浏览器只弹一次。浏览器存不了数据时，多一句说明。
+ * waiting：另一个弹窗（"已恢复成新样例"）还开着，等它关了再弹，不叠在一起
+ */
+function WelcomeDialog({ waiting }: { waiting: boolean }) {
   const text = useDemoText();
+  const boot = useBoot();
   const [open, setOpen] = useState(false);
+  const ready = boot.phase === "ready";
 
+  // 后台开机失败时不弹，页面上另有说明
   useEffect(() => {
-    if (welcomeSeen()) return;
-    ready.then(
-      () => {
-        setOpen(true);
-        try {
-          localStorage.setItem(WELCOME_KEY, "1");
-        } catch {
-          // 记不下来就下次再弹
-        }
-      },
-      () => {}, // 后台开机失败时不弹，页面上另有说明
-    );
-  }, []);
+    if (!ready || waiting || welcomeSeen()) return;
+    setOpen(true);
+    try {
+      localStorage.setItem(WELCOME_KEY, "1");
+    } catch {
+      // 记不下来就下次再弹
+    }
+  }, [ready, waiting]);
+  const points =
+    boot.phase === "ready" && boot.storage === "memory"
+      ? [...text.welcomePoints, text.welcomeMemory]
+      : text.welcomePoints;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -51,7 +58,7 @@ function WelcomeDialog() {
           <DialogTitle>{text.welcomeTitle}</DialogTitle>
         </DialogHeader>
         <ul className="grid list-disc gap-1.5 pl-5 text-foreground-2 text-sm">
-          {text.welcomePoints.map((point) => (
+          {points.map((point) => (
             <li key={point}>{point}</li>
           ))}
         </ul>
@@ -103,12 +110,38 @@ function BlockedDialog() {
   );
 }
 
-/** 演示版自己挂在页面上的弹窗：欢迎说明、"不能用这个功能"。和正式页面各自一棵 React 树，由 ../main.tsx 挂上去 */
+/** 存档升级或读取失败、自动清掉重放了新样例以后弹一次，告诉访客发生了什么 */
+function RecoveredDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const text = useDemoText();
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent aria-describedby={undefined} hideClose>
+        <DialogHeader className="pr-0">
+          <DialogTitle>{text.recovered}</DialogTitle>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" onClick={onClose}>
+            {text.gotIt}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 演示版自己挂在页面上的东西：加载画面、欢迎说明、"不能用这个功能"、"已恢复成新样例"。和正式页面各自一棵 React 树，由 ../main.tsx 挂上去 */
 export function DemoOverlays() {
+  const boot = useBoot();
+  const [recoveredClosed, setRecoveredClosed] = useState(false);
+  const recoveredOpen = boot.phase === "ready" && boot.recovered && !recoveredClosed;
+
   return (
     <>
-      <WelcomeDialog />
+      <BootScreen />
+      <WelcomeDialog waiting={recoveredOpen} />
       <BlockedDialog />
+      <RecoveredDialog open={recoveredOpen} onClose={() => setRecoveredClosed(true)} />
     </>
   );
 }

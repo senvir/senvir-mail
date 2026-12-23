@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useDemoText } from "../text";
+import { useBoot } from "./use-boot";
 
 /** 点了确认就清掉浏览器里存的全部数据，重新载入页面，样例数据会重新放一份 */
 function ResetDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -58,6 +59,7 @@ function ResetDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
 /** 品牌旁边的"演示"小标记：点开是说明面板（保存位置、版本、"部署自己的"和"重置演示数据"） */
 export function DemoBadge() {
   const text = useDemoText();
+  const boot = useBoot();
   const [panel, setPanel] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -80,7 +82,7 @@ export function DemoBadge() {
             <DialogDescription>{text.panelBody}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-1 text-sm">
-            <p>{text.storage}</p>
+            <p>{boot.phase === "ready" && boot.storage === "memory" ? text.storageMemory : text.storage}</p>
             <p>{text.version}</p>
           </div>
           <DialogFooter>
