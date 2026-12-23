@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- 手机状态栏的颜色，src/web/theme.ts 会按当前深浅色改掉 -->
+    <meta name="theme-color" content="#0f0f10" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>SenvirMail</title>
+    <script>
+      // 在首屏绘制前应用深浅色和语言，避免闪一下。和正式版 index.html 里的是同一段
+      (() => {
+        try {
+          const mode = localStorage.getItem("senvir-mail:theme") || "system";
+          const dark =
+            mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+          const pref = localStorage.getItem("senvir-mail:lang");
+          const langs = navigator.languages?.length ? navigator.languages : [navigator.language];
+          const first = langs.map((l) => l.toLowerCase()).find((l) => l.startsWith("zh") || l.startsWith("en"));
+          const lang = pref === "zh" || pref === "en" ? pref : first?.startsWith("zh") ? "zh" : "en";
+          document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        } catch {
+          // 浏览器禁用了本地存储时按默认值显示，不影响使用
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- 先换掉 fetch 和 WebSocket、启动浏览器里的后台，再启动页面：两个模块脚本按这个顺序执行 -->
+    <script type="module" src="/demo/page.ts"></script>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
+</html>

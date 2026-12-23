@@ -4,6 +4,9 @@
     { "path": "./tsconfig.app.json" },
     { "path": "./tsconfig.worker.json" },
     { "path": "./tsconfig.node.json" },
-    { "path": "./tsconfig.test.json" }
+    { "path": "./tsconfig.test.json" },
+    { "path": "./demo/tsconfig.node.json" },
+    { "path": "./demo/tsconfig.page.json" },
+    { "path": "./demo/tsconfig.worker.json" }
   ]
 }
