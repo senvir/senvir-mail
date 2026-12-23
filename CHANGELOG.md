@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/senvir/senvir-mail/compare/v0.9.0...v0.10.0) (2026-12-23)
+
+
+### Features
+
+* 在线演示版 ([#55](https://github.com/senvir/senvir-mail/issues/55)) ([8a87619](https://github.com/senvir/senvir-mail/commit/8a876194602b971288a4de4da4aeffc220590041))
+
 ## [0.9.0](https://github.com/senvir/senvir-mail/compare/v0.8.0...v0.9.0) (2026-12-22)
 
 
