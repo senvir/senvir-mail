@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- 演示版不让搜索引擎收录；这里也不放"添加到主屏幕"要用的两个链接（正式版 index.html 里有），所以不能添加到主屏幕 -->
+    <meta name="robots" content="noindex" />
     <!-- 手机状态栏的颜色，src/web/theme.ts 会按当前深浅色改掉 -->
     <meta name="theme-color" content="#0f0f10" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -30,8 +32,9 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- 先换掉 fetch 和 WebSocket、启动浏览器里的后台，再启动页面：两个模块脚本按这个顺序执行 -->
+    <!-- 先换掉 fetch 和 WebSocket、启动浏览器里的后台，再启动页面，最后挂演示版自己的弹窗、改标签页标题：三个模块脚本按这个顺序执行 -->
     <script type="module" src="/demo/page.ts"></script>
     <script type="module" src="/src/web/main.tsx"></script>
+    <script type="module" src="/demo/main.tsx"></script>
   </body>
 </html>

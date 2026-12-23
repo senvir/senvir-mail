@@ -1,10 +1,15 @@
-import type { FetchReply, ToPage, ToWorker } from "./protocol";
+import type { BlockReason, FetchReply, ToPage, ToWorker } from "./protocol";
 
 /**
  * 演示版页面这一头：启动浏览器里的后台（专用 Web Worker），再把页面发给 /api/* 的请求和实时推送的连接都转给它。
- * 页面代码（src/web）一行不改：它照常调 fetch、new WebSocket，只是这两样被换掉了。
+ * 页面代码（src/web）发请求、连实时推送的写法不用改：它照常调 fetch、new WebSocket，只是这两样被换掉了。
  * 要在页面代码之前执行（见 index.html 里的顺序）。
  */
+
+/** window 上的 "demo-blocked" 事件带的内容：哪一类功能被拦下了 */
+export interface BlockedDetail {
+  reason: BlockReason;
+}
 
 const worker = new Worker(new URL("./worker/index.ts", import.meta.url), { type: "module" });
 const send = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
@@ -16,8 +21,8 @@ const sockets = new Map<number, DemoWebSocket>();
 let failed: Error | null = null;
 let markReady!: () => void;
 let markFailed!: (cause: Error) => void;
-/** 后台开好机（数据库就绪、已自动登录）才算 ready；页面发的请求都等它 */
-const ready = new Promise<void>((resolve, reject) => {
+/** 后台开好机（数据库就绪、已自动登录）才算 ready；页面发的请求都等它，欢迎说明也等它 */
+export const ready = new Promise<void>((resolve, reject) => {
   markReady = resolve;
   markFailed = reject;
 });
@@ -51,8 +56,10 @@ worker.onmessage = ({ data }: MessageEvent<ToPage>) => {
       return socket?.onclose?.();
     }
     case "blocked":
-      console.warn("[demo] outbound request blocked:", data.url);
-      return void window.dispatchEvent(new CustomEvent("demo-blocked", { detail: data.url }));
+      console.warn("[demo] blocked:", data.url);
+      return void window.dispatchEvent(
+        new CustomEvent<BlockedDetail>("demo-blocked", { detail: { reason: data.reason } }),
+      );
   }
 };
 

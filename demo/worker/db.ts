@@ -1,18 +1,26 @@
-import sqlite3InitModule, { type BindingSpec, type Database } from "@sqlite.org/sqlite-wasm";
+import sqlite3InitModule, { type BindingSpec, type Database, type SAHPoolUtil } from "@sqlite.org/sqlite-wasm";
 
 /** 数据库文件放在这个浏览器的私有文件系统（OPFS）里的哪个目录 */
 const VFS_DIRECTORY = "/senvir-mail-demo";
 const DB_FILE = "/demo.sqlite3";
 
+let pool: SAHPoolUtil | undefined;
+
 /** 打开（没有就新建）存在浏览器里的 SQLite 库，补上还没跑过的迁移 */
 export async function openDatabase(): Promise<Database> {
   const sqlite3 = await sqlite3InitModule();
-  const pool = await sqlite3.installOpfsSAHPoolVfs({ directory: VFS_DIRECTORY });
+  pool = await sqlite3.installOpfsSAHPoolVfs({ directory: VFS_DIRECTORY });
   const db = new pool.OpfsSAHPoolDb(DB_FILE);
   // D1 默认强制外键，SQLite 默认不强制：不打开的话，级联删除和触发器的行为就和线上不一样
   db.exec("PRAGMA foreign_keys = ON");
   migrate(db);
   return db;
+}
+
+/** 关掉库、清掉浏览器里存的全部数据（含文件存储那张表）。之后要重新载入页面，才会重新放样例 */
+export async function wipeDatabase(db: Database) {
+  db.close();
+  await pool?.wipeFiles();
 }
 
 /**

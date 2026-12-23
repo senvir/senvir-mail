@@ -76,6 +76,8 @@ export default defineConfig(({ command, isPreview }) => {
       __APP_VERSION__: JSON.stringify(version),
       __UPSTREAM_REPO__: JSON.stringify(upstream),
       __REPO_URL__: JSON.stringify(detectRepoUrl()),
+      // 只有演示版的打包（demo/vite.config.ts）是 true
+      __DEMO__: false,
     },
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) },
