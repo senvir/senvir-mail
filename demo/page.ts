@@ -332,4 +332,7 @@ async function start() {
 }
 
 channel?.addEventListener("message", onTakeover);
-start().catch((cause) => showFailure("download", describeError(cause)));
+start().catch((cause) => {
+  showFailure("download", describeError(cause));
+  fail(cause instanceof Error ? cause : new Error(String(cause)));
+});

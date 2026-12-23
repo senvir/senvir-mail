@@ -19,7 +19,10 @@ export function createBucket(db: Database): R2Bucket {
         : db.selectArray("SELECT body FROM demo_objects WHERE key = ?", [key]);
       if (!row) return null;
       const bytes = row[0] as Uint8Array;
-      return { body: new Response(bytes).body, arrayBuffer: async () => bytes.buffer };
+      return {
+        body: new Response(bytes).body,
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      };
     },
     async put(key: string, value: ArrayBuffer) {
       db.exec({
