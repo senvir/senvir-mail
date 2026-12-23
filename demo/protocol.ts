@@ -23,5 +23,5 @@ export type ToPage =
   | FetchReply
   | { kind: "ws-message"; id: number; data: string }
   | { kind: "ws-close"; id: number; code: number; reason: string }
-  /** 后台往外部服务发的请求被拦下了（第三步的弹窗听这个） */
+  /** 后台往外部服务发的请求被拦下了（页面据此弹出"演示版里不能用这个功能"的小窗） */
   | { kind: "blocked"; url: string };

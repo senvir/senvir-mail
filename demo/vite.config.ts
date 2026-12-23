@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, rmdirSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -41,6 +41,14 @@ export default defineConfig({
         if (!existsSync(built)) return;
         renameSync(built, `${outDir}/index.html`);
         rmdirSync(`${outDir}/demo`);
+      },
+    },
+    {
+      // 样例邮件里的说明页和图片（demo/static/sample）：原样放进产物根目录。网址不能带哈希，存档里的旧邮件还指着它们
+      name: "demo-sample-files",
+      apply: "build",
+      writeBundle() {
+        cpSync(fileURLToPath(new URL("./static", import.meta.url)), outDir, { recursive: true });
       },
     },
   ],

@@ -95,7 +95,7 @@ async function boot() {
     await call("POST", "/api/auth/setup", { password: DEMO_PASSWORD });
     cookie = await newSession();
     await call("POST", "/api/setup/finish");
-    await seed(env, call);
+    await seed(env, call, { origin: scope.location.origin, password: DEMO_PASSWORD });
     db.exec("COMMIT");
   } catch (cause) {
     try {
