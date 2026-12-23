@@ -8,7 +8,7 @@ An open-source, self-hosted mailbox for your own domain, built on Cloudflare
 
 [![CI](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml/badge.svg)](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Features](#features) · [Getting Started](#getting-started) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Local Development](#local-development)
+[Live demo](https://demo.senvir.org) · [Features](#features) · [Getting Started](#getting-started) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Local Development](#local-development)
 
 [简体中文](README.md) | English
 
@@ -20,6 +20,8 @@ An open-source, self-hosted mailbox for your own domain, built on Cloudflare
 </picture>
 
 SenvirMail is a self-hosted mailbox for receiving email on your own domain, built on Cloudflare Workers. The application and all of its data live in your own Cloudflare account, and the free plan is sufficient for personal use. Whoever deploys it is the administrator: create mailboxes such as `me@example.com` in the admin console, organize them into categories, or generate a random-prefix address in one click for website sign-ups and verification codes.
+
+> **Live demo**: [demo.senvir.org](https://demo.senvir.org). Unlike a real deployment, it can't send or receive mail, and every change stays in your own browser.
 
 ## Features
 
@@ -82,7 +84,7 @@ The following is planned roughly in order, and the order may change; see [Releas
   - Sending and replying, signatures, templates, auto-reply
   - Multiple users, invitation codes, login history and session management
   - Telegram notifications for new mail
-  - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen mailbox), additional themes and custom styling, statistics and logs, a public demo site, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
+  - Browser push notifications, webhooks, one-off addresses (no separate inbox; mail goes directly to a chosen mailbox), additional themes and custom styling, statistics and logs, display of small inline images without attachment storage, resizable columns and keyboard shortcuts
 - **Long term**: mail client access (IMAP / SMTP); fetching mail from other external mailboxes such as Gmail or QQ Mail (Outlook is already supported, see [Connect Outlook](docs/guide/outlook.en.md); for the others, use their automatic forwarding for now, see the [FAQ](docs/guide/faq.en.md#how-do-i-bring-in-mail-from-outlook-gmail-or-qq-mail))
 
 Feature requests and bug reports are welcome via [GitHub Issues](https://github.com/senvir/senvir-mail/issues).

@@ -38,6 +38,14 @@ jobs:
         run: pnpm exec wrangler types --check
       - name: Build (also generates the route tree)
         run: pnpm build
+      - name: The production build has no demo code
+        run: |
+          if grep -rIlE 'demo-blocked|demo-boot|opfs-sahpool|sqlite-wasm|senvir-mail-demo|__DEMO__' dist; then
+            echo "::error::demo code leaked into the production build"
+            exit 1
+          fi
+      - name: Demo build
+        run: pnpm demo:build
       - name: Typecheck
         run: pnpm typecheck
       - name: Test

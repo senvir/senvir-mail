@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml/badge.svg)](https://github.com/senvir/senvir-mail/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[功能特性](#功能特性) · [快速开始](#快速开始) · [文档](#文档) · [路线图](#路线图) · [本地开发](#本地开发)
+[在线演示](https://demo.senvir.org) · [功能特性](#功能特性) · [快速开始](#快速开始) · [文档](#文档) · [路线图](#路线图) · [本地开发](#本地开发)
 
 简体中文 | [English](README.en.md)
 
@@ -20,6 +20,8 @@
 </picture>
 
 SenvirMail 是一个基于 Cloudflare Workers 的自托管域名邮箱，用于接收发往自有域名的邮件。应用与数据完全部署在你自己的 Cloudflare 账号中，免费套餐即可满足个人使用。部署者即管理员，可在管理后台创建邮箱（如 `me@example.com`），按分类整理，也可以一键生成随机前缀的地址，用于注册网站、接收验证码。
+
+> **在线演示**：[demo.senvir.org](https://demo.senvir.org)。和自己部署的版本不同，它不能收发邮件，所有改动只保存在你自己的浏览器里。
 
 ## 功能特性
 
@@ -82,7 +84,7 @@ SenvirMail 是一个基于 Cloudflare Workers 的自托管域名邮箱，用于�
   - 发信与回信、签名、模板、自动回复
   - 多用户、邀请码、登录历史与会话管理
   - Telegram 新邮件通知
-  - 浏览器推送、Webhook、一次性地址（不单独创建收件箱，邮件直接投递到指定的邮箱）、更多主题与自定义样式、统计与日志、公开演示站点、未启用附件存储时显示随信附带的小图片、可拖动调整的栏宽与键盘快捷键
+  - 浏览器推送、Webhook、一次性地址（不单独创建收件箱，邮件直接投递到指定的邮箱）、更多主题与自定义样式、统计与日志、未启用附件存储时显示随信附带的小图片、可拖动调整的栏宽与键盘快捷键
 - **远期**：邮件客户端接入（IMAP / SMTP）；收取 Gmail、QQ 邮箱等其他外部邮箱的邮件（Outlook 已支持，见[接入 Outlook](docs/guide/outlook.md)；其他邮箱目前可借助自动转发实现，见[常见问题](docs/guide/faq.md#如何转入-outlookgmailqq-邮箱的邮件)）
 
 如有功能建议或问题反馈，欢迎[提交 Issue](https://github.com/senvir/senvir-mail/issues)。

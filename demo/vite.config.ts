@@ -70,7 +70,8 @@ export default defineConfig({
       },
     },
     {
-      // 样例邮件里的说明页和图片（demo/static/sample）：原样放进产物根目录。网址不能带哈希，存档里的旧邮件还指着它们
+      // demo/static 里的文件原样放进产物根目录：样例邮件里的说明页和图片（sample/，网址不能带哈希，存档里的旧邮件还指着它们），
+      // 和静态托管读的 _headers（不让搜索引擎收录；assets/ 下带哈希的文件长期缓存，后台程序的脚本第二次取才直接读缓存）
       name: "demo-sample-files",
       apply: "build",
       writeBundle() {
