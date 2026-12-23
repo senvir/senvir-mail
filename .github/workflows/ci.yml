@@ -40,6 +40,7 @@ jobs:
         run: pnpm build
       - name: The production build has no demo code
         run: |
+          test -d dist || { echo "::error::dist is missing, so nothing was checked"; exit 1; }
           if grep -rIlE 'demo-blocked|demo-boot|opfs-sahpool|sqlite-wasm|senvir-mail-demo|__DEMO__' dist; then
             echo "::error::demo code leaked into the production build"
             exit 1

@@ -32,5 +32,5 @@ jobs:
           if [ -z "$DEMO_DEPLOY_HOOK" ]; then
             echo "DEMO_DEPLOY_HOOK is not set, skipping the demo rebuild."
           else
-            curl --fail --silent --show-error --request POST "$DEMO_DEPLOY_HOOK"
+            curl --fail --silent --show-error --max-time 30 --retry 2 --request POST "$DEMO_DEPLOY_HOOK"
           fi

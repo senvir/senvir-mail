@@ -81,7 +81,20 @@ export function openDatabase(): Database {
 /** 关掉库、清掉浏览器里存的全部数据（含文件存储那张表）。之后要重新载入页面，才会重新放样例 */
 export async function wipeDatabase(db?: Database) {
   db?.close();
-  await pool?.wipeFiles();
+  if (pool) return void (await pool.wipeFiles());
+  // 存储没挂上（挂载时出错，pool 是空的）：没有现成的办法可用，直接删掉浏览器里存数据的目录，
+  // 不然"重置"什么都没清，下次开机还会遇到同一个错
+  if (!hasOpfs()) return;
+  const { storage } = navigator as unknown as {
+    storage: { getDirectory(): Promise<{ removeEntry(name: string, options: { recursive: boolean }): Promise<void> }> };
+  };
+  try {
+    await (await storage.getDirectory()).removeEntry(VFS_DIRECTORY.slice(1), { recursive: true });
+  } catch (cause) {
+    if (!(cause instanceof Error) || cause.name !== "NotFoundError") {
+      console.warn("[demo] could not remove the saved data:", cause);
+    }
+  }
 }
 
 /** 关掉库、放开浏览器里的数据文件，好让另一个标签页接手。这个后台之后不能再用了 */
