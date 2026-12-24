@@ -816,8 +816,7 @@ export const importExternalLine = (input: { address: string; clientId: string; t
   call(api.external.import.$post({ json: input }));
 
 type ExternalBatchInput =
-  | { action: "pause" | "resume" | "remove"; ids: number[] }
-  | { action: "move"; ids: number[]; categoryId: number };
+  { action: "pause" | "resume" | "remove"; ids: number[] } | { action: "move"; ids: number[]; categoryId: number };
 
 /**
  * 勾选多个号一起暂停、恢复、改分类、删除：后端一次改完状态，微软那边的善后在后台慢慢做，

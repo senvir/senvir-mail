@@ -91,7 +91,7 @@ Feature requests and bug reports are welcome via [GitHub Issues](https://github.
 
 ## Local Development
 
-Requires Node.js 22 or later and pnpm.
+Requires Node.js 22.19 or later and pnpm.
 
 ```bash
 pnpm install
