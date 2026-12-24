@@ -58,6 +58,20 @@ export const categories = sqliteTable("categories", {
 });
 
 /**
+ * 常用搜索：存下来的一次搜索，侧栏里点一下就打开。terms 是搜索结果页网址里那串条件（JSON，只留认识的项，
+ * 日期、大小按网址里的写法）；分类按编号记，分类改名不受影响。按 position 排序，名字可以重复。
+ */
+export const savedSearches = sqliteTable("saved_searches", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  terms: text("terms").notNull(),
+  position: integer("position").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/**
  * 地址的类型：正式邮箱（属于某个分类）/ 未认领（没建过、但域名设成了"收进未认领"）/
  * 外部邮箱（接进来的 Outlook 号，挂在占位域下，由适配器定时收取，不走 Cloudflare 收信）。
  */

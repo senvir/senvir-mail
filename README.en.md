@@ -29,7 +29,7 @@ SenvirMail is a self-hosted mailbox for receiving email on your own domain, buil
 - **Starred**: star mail you want to keep and find it all under Starred in the sidebar.
 - **Archive**: archive mail you have read but do not want to delete; it stops taking up space in your inbox and stays one click away under Archived in the sidebar.
 - **Snooze**: set a reminder on mail you cannot deal with yet (later today, tomorrow morning, next Monday morning or a time you pick; the usual times can be changed in settings). When the time comes, the mail returns to its original category, moves to the top and is marked unread. Mail that is snoozed is listed under Snoozed in the sidebar.
-- **Global search**: press ⌘K (Ctrl+K on Windows and Linux) on any page to search mailboxes and mail, including archived, snoozed and unclaimed mail but not the trash. The results page can be narrowed by sender, recipient address, subject, words, date, size, attachments, unread, starred and location; each condition shows as a tag you can remove. With a lot of mail, search works back through it in segments, and how many messages one search covers can be set in settings.
+- **Global search**: press ⌘K (Ctrl+K on Windows and Linux) on any page to search mailboxes and mail, including archived, snoozed and unclaimed mail but not the trash. The search box understands search syntax such as `from:github` and `is:unread`, and words separated by spaces are searched separately, all of them having to appear. The results page can be narrowed by sender, recipient address, subject, words, date, size, attachments, unread, starred and location; each condition shows as a tag you can remove, and every item in the conditions panel is labeled with its syntax. A search can be saved as a “saved search”, opened with one click in the sidebar and found by name in ⌘K; it is stored on the server, so it is there in any browser or on your phone. With a lot of mail, search works back through it in segments, and how many messages one search covers can be set in settings.
 - **Verification code detection**: codes are detected automatically and shown separately for one-click copying; verification links get an open button that names the site the link points to.
 - **Open API**: with a key, scripts can fetch codes or links, read mail and create addresses (optionally in a category); each key can be limited in permission and in the addresses it can reach.
 - **Outlook mailboxes**: connect Outlook personal mailboxes, and new mail from their inbox and junk folder appears in your inbox or a category you choose within seconds, with verification codes detected as usual; read-only, tokens can be imported in bulk, and many accounts are managed in one place. See [Connect Outlook](docs/guide/outlook.en.md).
@@ -77,8 +77,8 @@ See the [Deployment Guide](docs/guide/deploy.en.md) for step-by-step instruction
 The following is planned roughly in order, and the order may change; see [Releases](https://github.com/senvir/senvir-mail/releases) for the version in which each feature ships. Features that are not yet implemented are listed here only; the app does not show entry points for them.
 
 - **Later**:
-  - Mail organization: labels (applied mainly by scripts and mail rules), search syntax and saved searches
   - Mail rules and spam handling (block senders, mark as spam); display of sender authentication results (SPF / DKIM / DMARC)
+  - Labels (applied mainly by scripts and mail rules)
   - Mailbox management: pinning, a table-based management view; recovery of deleted mailboxes within a grace period; forwarding a mailbox to multiple addresses
   - Mail export and import; more configurable cleanup rules
   - Sending and replying, signatures, templates, auto-reply

@@ -25,7 +25,7 @@ export const Route = createFileRoute("/admin/snoozed")({
   component: SnoozedPage,
 });
 
-/** 稍后提醒：所有邮箱里还在等提醒的邮件，提醒时间近的排前面；头部下拉可以只看某个邮箱，没有全部 / 未读 / 星标筛选 */
+/** 稍后提醒：所有邮箱里还在等提醒的邮件，提醒时间近的排前面；头部下拉可以只看某个邮箱，没有全部 / 未读筛选 */
 function SnoozedPage() {
   const { t } = useTranslation();
   const { mail, mailbox: mailboxId } = Route.useSearch();

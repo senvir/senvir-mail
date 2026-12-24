@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Bookmark, Search } from "lucide-react";
 import {
   createContext,
   type KeyboardEvent,
@@ -24,26 +24,36 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api, call } from "@/lib/api";
 import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { type MailItem, useMailboxes, useUnclaimedList } from "@/lib/queries";
-import { type SearchTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
+import {
+  type MailItem,
+  type SavedSearch,
+  useCategories,
+  useMailboxes,
+  useSavedSearches,
+  useUnclaimedList,
+} from "@/lib/queries";
+import { parseSearchInput, SEARCH_INPUT_MAX, type SearchIssue, termsToText } from "@/lib/search-query";
+import { isEmptyTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { useImeInput } from "@/lib/use-ime-input";
 import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
-import { SEARCH_TEXT_MAX } from "../../shared/rules";
+import { splitSearchWords } from "../../shared/search-words";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** 界面上写的快捷键：Mac 是 ⌘K，其他是 Ctrl K */
 const SHORTCUT = MAC ? "⌘K" : "Ctrl K";
 
+const SAVED_CAP = 5;
 const MAILBOX_CAP = 5;
 const UNCLAIMED_CAP = 3;
 const PREVIEW_COUNT = 6;
 
-const OpenContext = createContext<(initial?: string, filters?: SearchTerms) => void>(() => {});
+const OpenContext = createContext<(initial?: string, saved?: number) => void>(() => {});
 
 /**
- * 打开全局搜索弹窗（initial 是先填进去的词；filters 是要保留的搜索条件：结果页改搜索词时，条件不丢，
- * 弹窗里预览的邮件和最后去到的结果页都按这些条件）。在后台页面之外调用不会有任何效果
+ * 打开全局搜索弹窗（initial 是先填进去的内容：结果页改搜索时，把字词和全部条件写成搜索写法填进来；
+ * saved 是这次搜索从哪个常用搜索打开的，带着它去结果页，改完还能"更新"那一项）。
+ * 在后台页面之外调用不会有任何效果
  */
 export const useGlobalSearch = () => useContext(OpenContext);
 
@@ -52,8 +62,8 @@ export const useGlobalSearch = () => useContext(OpenContext);
  * 输入框里、别的弹窗开着时也能按；挂在后台布局上，弹窗只在打开时才渲染（关了再开是干净的）。
  */
 export function GlobalSearchProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<{ initial: string; filters?: SearchTerms } | null>(null);
-  const open = useCallback((initial = "", filters?: SearchTerms) => setSession({ initial, filters }), []);
+  const [session, setSession] = useState<{ initial: string; saved?: number } | null>(null);
+  const open = useCallback((initial = "", saved?: number) => setSession({ initial, saved }), []);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -70,7 +80,7 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
     <OpenContext.Provider value={open}>
       {children}
       {session ? (
-        <GlobalSearchDialog initial={session.initial} filters={session.filters} onClose={() => setSession(null)} />
+        <GlobalSearchDialog initial={session.initial} saved={session.saved} onClose={() => setSession(null)} />
       ) : null}
     </OpenContext.Provider>
   );
@@ -100,27 +110,28 @@ export function ShortcutMark() {
 }
 
 type Row =
+  | { key: string; kind: "saved"; saved: SavedSearch }
   | { key: string; kind: "mailbox"; id: number; address: string; memo: string; unread: number; unclaimed: boolean }
   | { key: string; kind: "mail"; mail: MailItem }
   | { key: "all"; kind: "all" };
+type SavedRow = Extract<Row, { kind: "saved" }>;
 type BoxRow = Extract<Row, { kind: "mailbox" }>;
 type MailRow = Extract<Row, { kind: "mail" }>;
 
 const ROW_CLASS = "block w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sm transition-colors duration-100";
 
+/** 搜索条件里的字词：去掉引号，只剩字本身（找邮箱、未认领地址用） */
+const wordsText = (q?: string) =>
+  splitSearchWords(q ?? "")
+    .map((word) => word.value)
+    .join(" ");
+
 /**
- * 弹窗本体。三块：邮箱（按地址、备注，含未认领，选中直接去那个邮箱）、邮件（最近的几封，选中去结果页并打开它）、
+ * 弹窗本体。四块：常用搜索（按名字，选中打开那个搜索，排在最上面）、邮箱（按地址、备注，含未认领，选中直接去那个邮箱）、邮件（最近的几封，选中去结果页并打开它）、
  * 最下面的"查看全部结果"。↑↓ 移动，Enter 选中，Esc 关闭；手机上占满整个屏幕。
+ * 输入里可以写搜索写法（from:github is:unread），认出来的条件用来查邮件；邮箱只按其中的字词找。
  */
-function GlobalSearchDialog({
-  initial,
-  filters,
-  onClose,
-}: {
-  initial: string;
-  filters?: SearchTerms;
-  onClose: () => void;
-}) {
+function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; saved?: number; onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(initial);
@@ -129,23 +140,42 @@ function GlobalSearchDialog({
   const settled = useDebounced(term, 300);
   const place = useMailPlace();
   const mailboxes = useMailboxes().data;
-  const unclaimed = useUnclaimedList(settled, true, settled !== "");
-  // 结果里带上它是按哪个词查的：打字时新结果还没回来，旧结果先留着（淡一点），选中它时按旧词去结果页才对得上
+  const savedSearches = useSavedSearches().data;
+  const categories = useCategories().data ?? [];
+  const inboxLabel = t("nav.inbox");
+  // 边打边认的（决定"查看全部结果"和邮箱）；停下来才认的（决定预览的邮件和提示，免得日期打到一半就报错）
+  const typed = parseSearchInput(term, categories, inboxLabel);
+  const parsed = parseSearchInput(settled, categories, inboxLabel);
+  const searchable = !isEmptyTerms(typed.terms);
+  const settledWords = wordsText(parsed.terms.q);
+  const unclaimed = useUnclaimedList(settledWords, true, settledWords !== "");
+  // 结果里带上它是按哪些条件查的：打字时新结果还没回来，旧结果先留着（淡一点），选中它时按旧条件去结果页才对得上
   const preview = useQuery({
-    queryKey: ["search", "preview", settled, searchKey(filters ?? {})],
+    queryKey: ["search", "preview", searchKey(parsed.terms)],
     queryFn: async () => ({
-      q: settled,
-      page: await call(
-        api.search.$get({ query: { ...searchApiQuery({ ...filters, q: settled }), limit: String(PREVIEW_COUNT) } }),
-      ),
+      terms: parsed.terms,
+      page: await call(api.search.$get({ query: { ...searchApiQuery(parsed.terms), limit: String(PREVIEW_COUNT) } })),
     }),
-    enabled: settled !== "",
+    enabled: !isEmptyTerms(parsed.terms),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
 
-  const needle = term.toLowerCase();
+  const needle = wordsText(typed.terms.q).toLowerCase();
+  // 常用搜索按名字找：打的每个词都要在名字里。输入里写了条件时不出这一组：
+  // 这时是在改搜索，回车要去带着条件的结果页，不能被名字匹配上的常用搜索抢走
+  const wordsOnly = isEmptyTerms({ ...typed.terms, q: undefined });
+  const savedRows: SavedRow[] = [];
+  if (needle && wordsOnly) {
+    const words = splitSearchWords(typed.terms.q ?? "").map((word) => word.value.toLowerCase());
+    for (const item of savedSearches ?? []) {
+      if (savedRows.length >= SAVED_CAP) break;
+      const name = item.name.toLowerCase();
+      if (words.every((word) => name.includes(word)))
+        savedRows.push({ key: `saved-${item.id}`, kind: "saved", saved: item });
+    }
+  }
   const boxRows: BoxRow[] = [];
   if (needle) {
     for (const m of mailboxes ?? []) {
@@ -177,13 +207,18 @@ function GlobalSearchDialog({
     }
   }
   const failed = preview.isError;
-  const items = needle && !failed ? (preview.data?.page.items ?? []) : [];
-  const stale = preview.data?.q !== term;
+  const items = searchable && !failed ? (preview.data?.page.items ?? []) : [];
+  const stale = searchKey(preview.data?.terms ?? {}) !== searchKey(typed.terms);
   const mailRows: MailRow[] = items.map((mail) => ({ key: `mail-${mail.id}`, kind: "mail", mail }));
-  const rows: Row[] = [...boxRows, ...mailRows, ...(needle ? [{ key: "all", kind: "all" } as const] : [])];
+  const rows: Row[] = [
+    ...savedRows,
+    ...boxRows,
+    ...mailRows,
+    ...(searchable ? [{ key: "all", kind: "all" } as const] : []),
+  ];
 
   let note: string | null = null;
-  if (needle) {
+  if (searchable) {
     if (failed) note = t("search.failed");
     else if (items.length === 0) {
       const page = stale ? null : preview.data?.page;
@@ -200,14 +235,19 @@ function GlobalSearchDialog({
 
   const pick = (row: Row) => {
     onClose();
-    if (row.kind === "mailbox" && row.unclaimed) {
+    if (row.kind === "saved") {
+      void navigate({ to: "/admin/search", search: { ...row.saved.terms, saved: row.saved.id } });
+    } else if (row.kind === "mailbox" && row.unclaimed) {
       void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(row.id) } });
     } else if (row.kind === "mailbox") {
       void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(row.id) } });
     } else if (row.kind === "mail") {
-      void navigate({ to: "/admin/search", search: { ...filters, q: preview.data?.q ?? term, mail: row.mail.id } });
+      void navigate({
+        to: "/admin/search",
+        search: { ...(preview.data?.terms ?? typed.terms), mail: row.mail.id, saved },
+      });
     } else {
-      void navigate({ to: "/admin/search", search: { ...filters, q: term } });
+      void navigate({ to: "/admin/search", search: { ...typed.terms, saved } });
     }
   };
   const move = (step: number) => {
@@ -229,6 +269,22 @@ function GlobalSearchDialog({
     }
   };
   const current = rows[active];
+  const issueText = (issue: SearchIssue) => {
+    switch (issue.kind) {
+      case "date":
+        return t("search.issueDate", { token: issue.token });
+      case "size":
+        return t("search.issueSize", { token: issue.token });
+      case "place":
+        return t("search.issuePlace", { token: issue.token });
+      case "flag":
+        return t("search.issueFlag", { token: issue.token });
+      case "repeat":
+        return t("search.issueRepeat", { name: issue.prefix });
+      case "tooMany":
+        return t("search.issueTooMany");
+    }
+  };
 
   const rowProps = (row: Row) => ({
     id: optionId(row.key),
@@ -262,7 +318,7 @@ function GlobalSearchDialog({
             autoComplete="off"
             enterKeyHint="search"
             autoFocus
-            maxLength={SEARCH_TEXT_MAX}
+            maxLength={SEARCH_INPUT_MAX}
             onKeyDown={onKeyDown}
             placeholder={t("search.placeholder")}
             className="h-12 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -274,7 +330,7 @@ function GlobalSearchDialog({
           </DialogPrimitive.Close>
         </div>
 
-        {needle ? (
+        {term ? (
           <div
             id={listId}
             role="listbox"
@@ -283,10 +339,42 @@ function GlobalSearchDialog({
             onMouseDown={(event) => event.preventDefault()}
             className="min-h-0 overflow-y-auto p-1.5 md:max-h-[min(28rem,60dvh)]"
           >
+            {parsed.issues.length > 0 ? (
+              <ul role="status" className="grid gap-0.5 px-2 pt-1 pb-1 text-muted-foreground text-xs">
+                {parsed.issues.map((issue) => (
+                  <li key={JSON.stringify(issue)}>{issueText(issue)}</li>
+                ))}
+              </ul>
+            ) : null}
+            {savedRows.length > 0 ? (
+              // biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组
+              <div role="group" aria-label={t("savedSearch.title")}>
+                <p aria-hidden="true" className="px-2 pt-1 pb-1 text-muted-foreground text-xs">
+                  {t("savedSearch.title")}
+                </p>
+                {savedRows.map((row) => (
+                  <div
+                    key={row.key}
+                    {...rowProps(row)}
+                    className={cn(ROW_CLASS, "flex items-center gap-2", row === current && "bg-accent")}
+                  >
+                    <Bookmark aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 truncate">{row.saved.name}</span>
+                    <span className="meta-text min-w-0 flex-1 truncate text-muted-foreground text-xs">
+                      {termsToText(row.saved.terms, categories, inboxLabel)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {boxRows.length > 0 ? (
               // biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组
               <div role="group" aria-label={t("search.mailboxes")}>
-                <p aria-hidden="true" className="px-2 pt-1 pb-1 text-muted-foreground text-xs">
+                <p
+                  aria-hidden="true"
+                  className={cn("px-2 pb-1 text-muted-foreground text-xs", savedRows.length > 0 ? "pt-2" : "pt-1")}
+                >
                   {t("search.mailboxes")}
                 </p>
                 {boxRows.map((row) => (
@@ -313,26 +401,28 @@ function GlobalSearchDialog({
               </div>
             ) : null}
 
-            {/* biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组 */}
-            <div role="group" aria-label={t("search.mails")}>
-              <p aria-hidden="true" className="px-2 pt-2 pb-1 text-muted-foreground text-xs">
-                {t("search.mails")}
-              </p>
-              {mailRows.map((row) => (
-                <div
-                  key={row.key}
-                  {...rowProps(row)}
-                  className={cn(ROW_CLASS, row === current && "bg-accent", stale && "opacity-60")}
-                >
-                  <MailOption mail={row.mail} place={place(row.mail)} />
-                </div>
-              ))}
-              {note ? (
-                <p role="status" className="px-2 py-2 text-muted-foreground text-sm">
-                  {note}
+            {searchable ? (
+              // biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组
+              <div role="group" aria-label={t("search.mails")}>
+                <p aria-hidden="true" className="px-2 pt-2 pb-1 text-muted-foreground text-xs">
+                  {t("search.mails")}
                 </p>
-              ) : null}
-            </div>
+                {mailRows.map((row) => (
+                  <div
+                    key={row.key}
+                    {...rowProps(row)}
+                    className={cn(ROW_CLASS, row === current && "bg-accent", stale && "opacity-60")}
+                  >
+                    <MailOption mail={row.mail} place={place(row.mail)} />
+                  </div>
+                ))}
+                {note ? (
+                  <p role="status" className="px-2 py-2 text-muted-foreground text-sm">
+                    {note}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             {rows.map((row) =>
               row.kind === "all" ? (
@@ -346,7 +436,9 @@ function GlobalSearchDialog({
                   )}
                 >
                   <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{t("search.viewAll", { q: term })}</span>
+                  <span className="min-w-0 truncate">
+                    {typed.terms.q ? t("search.viewAll", { q: typed.terms.q }) : t("search.viewAllConditions")}
+                  </span>
                 </div>
               ) : null,
             )}

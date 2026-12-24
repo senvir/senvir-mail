@@ -132,8 +132,20 @@ export const SEARCH_SEGMENT = { min: 100, max: 20_000, fallback: 2000 } as const
 /** 搜索里每个字词最多多少个字（包含的字词、发件人、收件人、主题） */
 export const SEARCH_TEXT_MAX = 100;
 
+/**
+ * 搜索的"包含的字词"最多认几个词，多出的不算。D1 一条语句最多 100 个参数，每个词在 5 处里比对、再加正文截取的长度，要占 6 个，
+ * 条件再带上日期、大小、翻页位置，词数不设上限时 100 字能拆出几十个词，会让语句超限报错
+ */
+export const SEARCH_WORDS_MAX = 8;
+
+/** 搜索条件里毫秒时间戳、字节数的上限：JS 日期能表示的最大毫秒数，再大的数不当条件 */
+export const SEARCH_NUMBER_MAX = 8.64e15;
+
 /** 搜索能限定的"在哪里"：archived、snoozed、unclaimed，或 category:分类编号 */
 export const SEARCH_PLACE = /^(?:archived|snoozed|unclaimed|category:[1-9]\d{0,15})$/;
+
+/** 常用搜索的名字最长多少字，和分类一样 */
+export const SAVED_SEARCH_NAME_MAX = CATEGORY_NAME_MAX;
 
 /**
  * 自动清理里还留在设置页的两条固定规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值）：

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { CATEGORY_NAME_MAX, CATEGORY_RETENTION, INBOX_CATEGORY_ID } from "../../shared/rules";
 import { findCategoryByName } from "../categories";
-import type { Db } from "../db";
+import { type Db, moveInOrder } from "../db";
 import { addresses, categories } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
@@ -112,31 +112,14 @@ export const categoryRoutes = new Hono<AppEnv>()
     return c.json({ ok: true, moved: moved[0].length });
   })
 
-  /** 上移 / 下移一个自建分类：和相邻的自建分类换位置 */
+  /** 上移 / 下移一个自建分类：和相邻的自建分类换位置；收件箱固定在最前面，不和它换 */
   .post("/:id/move", jsonBody(z.object({ direction: z.enum(["up", "down"]) })), async (c) => {
-    const db = c.var.db;
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     if (id === INBOX_CATEGORY_ID) return c.json({ error: "inbox_fixed" as const }, 400);
-    const rows = await db
-      .select(categoryColumns)
-      .from(categories)
-      .orderBy(asc(categories.position), asc(categories.id));
-    const index = rows.findIndex((row) => row.id === id);
-    if (index === -1) return c.json({ error: "not_found" as const }, 404);
-    // 只和同样自建的邻居换；收件箱固定在最前面
-    const step = c.req.valid("json").direction === "up" ? -1 : 1;
-    const swap = rows[index + step];
-    if (!swap || swap.id === INBOX_CATEGORY_ID) return c.json({ ok: true });
-    // 位置可能撞在一起（比如老数据都是 0）：重排成 0、1、2… 再换，结果才对
-    const order = rows.map((row) => row.id);
-    order[index] = swap.id;
-    order[index + step] = id;
-    const updates = order.map((rowId, position) =>
-      db.update(categories).set({ position }).where(eq(categories.id, rowId)),
-    );
-    const [first, ...rest] = updates;
-    if (first) await db.batch([first, ...rest]);
+    if (!(await moveInOrder(c.var.db, categories, id, c.req.valid("json").direction, INBOX_CATEGORY_ID))) {
+      return c.json({ error: "not_found" as const }, 404);
+    }
     return c.json({ ok: true });
   });
 

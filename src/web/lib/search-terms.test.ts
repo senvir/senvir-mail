@@ -39,6 +39,19 @@ describe("termsFromSearch", () => {
     ).toEqual({});
   });
 
+  it("日期只认 1971 到 9998 年：手写网址里更早的、更晚的当没写", () => {
+    expect(termsFromSearch({ since: "1960-01-01", until: "9999-12-31" })).toEqual({});
+    expect(termsFromSearch({ since: "1970-12-31", until: "10000-01-01" })).toEqual({});
+    expect(termsFromSearch({ since: "1971-01-01", until: "9998-12-31" })).toEqual({
+      since: "1971-01-01",
+      until: "9998-12-31",
+    });
+  });
+
+  it("大小最大到 8.64e15（和接口一致），再大的当没写", () => {
+    expect(termsFromSearch({ larger: 8.64e15, smaller: 8.64e15 + 2 })).toEqual({ larger: 8.64e15 });
+  });
+
   it("标准写法照认", () => {
     expect(
       termsFromSearch({
@@ -135,6 +148,10 @@ describe("日期换算", () => {
     expect(date && dayKey(date)).toBe("2026-03-09");
     expect(parseDay("2026-02-29")).toBeNull();
     expect(parseDay("2024-02-29")).not.toBeNull();
+    expect(parseDay("1970-12-31")).toBeNull();
+    expect(parseDay("1971-01-01")).not.toBeNull();
+    expect(parseDay("9998-12-31")).not.toBeNull();
+    expect(parseDay("9999-01-01")).toBeNull();
   });
 });
 

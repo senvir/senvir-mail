@@ -76,6 +76,14 @@ describe("演示版后台的样例", () => {
     expect(mails.filter((mail) => mail.link)).toHaveLength(6);
   });
 
+  it("带两个常用搜索，条件都搜得出信", async () => {
+    const { savedSearches } = await getJson("/api/saved-searches");
+    expect(savedSearches.map((item) => item.name)).toEqual(["收件箱未读", "带附件的邮件"]);
+    expect(savedSearches[0].terms).toEqual({ unread: true, place: "category:1" });
+    expect((await getJson("/api/search?unread=1&place=category:1")).items.length).toBeGreaterThan(0);
+    expect((await getJson("/api/search?attachment=1")).items.length).toBeGreaterThan(0);
+  });
+
   it("稍后提醒的时间都在将来", () => {
     const snoozed = mails.filter((mail) => mail.snoozedUntil !== null);
     expect(snoozed).toHaveLength(2);
