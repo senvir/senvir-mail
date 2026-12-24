@@ -93,6 +93,7 @@ export const keys = {
   detail: (id: number) => ["messages", "detail", id] as const,
   unclaimed: ["unclaimed"] as const,
   unclaimedList: (q: string) => ["unclaimed", "list", q] as const,
+  unclaimedOptions: (q: string) => ["unclaimed", "options", q] as const,
   unclaimedAddress: (id: number) => ["unclaimed", "address", id] as const,
   /** 首次引导走到第几步、测试邮件到了没有 */
   setup: ["setup"] as const,
@@ -127,6 +128,7 @@ const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
 const fetchStorage = () => call(api.storage.$get());
 const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q } : {} }));
+const fetchUnclaimedOptions = async (q: string) => (await call(api.unclaimed.options.$get({ query: { q } }))).items;
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
@@ -252,14 +254,24 @@ export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
   });
 }
 
-/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"）；enabled 给 false 就先不查 */
-export function useUnclaimedList(q: string, keep = false, enabled = true) {
+/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
+export function useUnclaimedList(q: string, keep = false) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
     queryFn: () => fetchUnclaimed(q),
     refetchInterval: usePollInterval(),
     placeholderData: keep ? keepPreviousData : undefined,
-    enabled,
+  });
+}
+
+/** 全局搜索里按地址找到的未认领地址（只有编号和地址，最多几个）。新结果回来前先留着上一批；q 为空不查 */
+export function useUnclaimedOptions(q: string) {
+  return useQuery({
+    queryKey: keys.unclaimedOptions(q),
+    queryFn: () => fetchUnclaimedOptions(q),
+    refetchInterval: usePollInterval(),
+    placeholderData: keepPreviousData,
+    enabled: q !== "",
   });
 }
 

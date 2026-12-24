@@ -31,7 +31,7 @@ import {
   useCategories,
   useMailboxes,
   useSavedSearches,
-  useUnclaimedList,
+  useUnclaimedOptions,
 } from "@/lib/queries";
 import { parseSearchInput, SEARCH_INPUT_MAX, type SearchIssue, termsToText } from "@/lib/search-query";
 import { isEmptyTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
@@ -46,7 +46,6 @@ const SHORTCUT = MAC ? "⌘K" : "Ctrl K";
 
 const SAVED_CAP = 5;
 const MAILBOX_CAP = 5;
-const UNCLAIMED_CAP = 3;
 const PREVIEW_COUNT = 6;
 
 const OpenContext = createContext<(initial?: string, saved?: number) => void>(() => {});
@@ -149,7 +148,7 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
   const parsed = parseSearchInput(settled, categories, inboxLabel);
   const searchable = !isEmptyTerms(typed.terms);
   const settledWords = wordsText(parsed.terms.q);
-  const unclaimed = useUnclaimedList(settledWords, true, settledWords !== "");
+  const unclaimed = useUnclaimedOptions(settledWords);
   // 结果里带上它是按哪些条件查的：打字时新结果还没回来，旧结果先留着（淡一点），选中它时按旧条件去结果页才对得上
   const preview = useQuery({
     queryKey: ["search", "preview", searchKey(parsed.terms)],
@@ -193,14 +192,14 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
         });
       }
     }
-    // 未认领的地址由服务端按词查；词刚变时拿到的还是上一批，所以这里再按现在的词筛一遍
-    const found = (unclaimed.data?.groups ?? []).filter((group) => group.address.includes(needle));
-    for (const group of found.slice(0, UNCLAIMED_CAP)) {
+    // 未认领的地址由服务端按词查，最多回几个；词刚变时拿到的还是上一批，所以这里再按现在的词筛一遍
+    for (const item of unclaimed.data ?? []) {
+      if (!item.address.includes(needle)) continue;
       boxRows.push({
-        key: `unclaimed-${group.id}`,
+        key: `unclaimed-${item.id}`,
         kind: "mailbox",
-        id: group.id,
-        address: group.address,
+        id: item.id,
+        address: item.address,
         memo: "",
         unread: 0,
         unclaimed: true,

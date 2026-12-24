@@ -14,8 +14,14 @@ import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, s
 const UNCLAIMED_GROUPS_MAX = 50;
 /** 每个地址下面直接露出最近几封，其余点进去看 */
 const UNCLAIMED_PREVIEW = 3;
+/** 全局搜索（⌘K）里最多露出几个未认领地址 */
+const OPTIONS_MAX = 3;
 
 const isUnclaimed = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "unclaimed"));
+/** 未认领的地址；q 不为空就只要地址里含 q 的 */
+const matching = (q?: string) =>
+  and(eq(addresses.kind, "unclaimed"), q ? contains(addresses.address, searchNeedle(q)) : undefined);
+const byAddress = queryParams(z.object({ q: z.string().trim().max(100).optional() }));
 
 /**
  * 后台的"未认领"：发到没建过的地址的邮件（域名要设成"收进未认领"才会有）。
@@ -25,24 +31,24 @@ export const unclaimedRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   /** 按地址分组，最近来信的排前面；q 按地址搜 */
-  .get("/", queryParams(z.object({ q: z.string().trim().max(100).optional() })), async (c) => {
+  .get("/", byAddress, async (c) => {
     const db = c.var.db;
     const { q } = c.req.valid("query");
-    const all = eq(addresses.kind, "unclaimed");
-    const last = lastMailAt.as("last_mail_at");
+    // 里面先按最近来信取出这一页的地址，外面才数封数：数封数要把这个地址的邮件读一遍，只给这一页的数，
+    // 不给所有未认领地址都数。外面这层也叫 addresses，mailCount 里写死的 addresses.id 才指到这一页上
+    const page = db
+      .select({ id: addresses.id, address: addresses.address, lastMailAt: lastMailAt.as("last_mail_at") })
+      .from(addresses)
+      .where(matching(q))
+      .orderBy(desc(sql`last_mail_at`), desc(addresses.id))
+      .limit(UNCLAIMED_GROUPS_MAX)
+      .as("addresses");
     const [groups, totalAddresses, totalMessages] = await db.batch([
       db
-        .select({
-          id: addresses.id,
-          address: addresses.address,
-          messages: mailCount,
-          lastMailAt: last,
-        })
-        .from(addresses)
-        .where(and(all, q ? contains(addresses.address, searchNeedle(q)) : undefined))
-        .orderBy(desc(sql`last_mail_at`), desc(addresses.id))
-        .limit(UNCLAIMED_GROUPS_MAX),
-      db.select({ n: count() }).from(addresses).where(all),
+        .select({ id: page.id, address: page.address, messages: mailCount, lastMailAt: page.lastMailAt })
+        .from(page)
+        .orderBy(desc(page.lastMailAt), desc(page.id)),
+      db.select({ n: count() }).from(addresses).where(matching()),
       db
         .select({ n: count() })
         .from(messages)
@@ -75,6 +81,17 @@ export const unclaimedRoutes = new Hono<AppEnv>()
       })),
       total: { addresses: totalAddresses[0]?.n ?? 0, messages: totalMessages[0]?.n ?? 0 },
     });
+  })
+
+  /** 全局搜索（⌘K）按地址找：只要编号和地址，顺序和上面的列表一样。要写在 /:id 前面，不然会被它接走 */
+  .get("/options", byAddress, async (c) => {
+    const items = await c.var.db
+      .select({ id: addresses.id, address: addresses.address })
+      .from(addresses)
+      .where(matching(c.req.valid("query").q))
+      .orderBy(desc(lastMailAt), desc(addresses.id))
+      .limit(OPTIONS_MAX);
+    return c.json({ items });
   })
 
   .get("/:id", async (c) => {
