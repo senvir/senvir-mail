@@ -215,6 +215,24 @@ describe("提示", () => {
     expect(parse(words.slice(0, SEARCH_WORDS_MAX).join(" ")).issues).toEqual([]);
   });
 
+  it("字词总长超过上限时按整词留：加上下一个词就超了，这个词和后面的都不要，提示一句", () => {
+    // 20 字的词 8 个：4 个共 83 字，加上第 5 个是 104 字，超过 100
+    const words = Array.from({ length: 8 }, (_, i) => String(i).repeat(20));
+    const { terms, issues } = parse(words.join(" "));
+    expect(terms.q).toBe(words.slice(0, 4).join(" "));
+    expect(issues).toEqual([{ kind: "tooMany" }]);
+    // 刚好 100 字的不算超
+    expect(parse(words.slice(0, 4).concat("x".repeat(16)).join(" ")).terms.q?.length).toBe(100);
+  });
+
+  it("最后一个词带引号又放不下：整个词连引号一起丢掉，不留半截引号；放得下的连结束引号一起留", () => {
+    const tooLong = `"${"x".repeat(97)}"`;
+    expect(parse(`ab ${tooLong}`)).toEqual({ terms: { q: "ab" }, issues: [{ kind: "tooMany" }] });
+    // "ab" 2 字 + 空格 + 97 字的带引号词（含两个引号）= 100 字，刚好放下
+    const fits = `"${"x".repeat(95)}"`;
+    expect(parse(`ab ${fits}`)).toEqual({ terms: { q: `ab ${fits}` }, issues: [] });
+  });
+
   it("写法不占字词的名额", () => {
     const input = `${Array.from({ length: SEARCH_WORDS_MAX }, (_, i) => `w${i}`).join(" ")} from:a is:unread`;
     expect(parse(input).issues).toEqual([]);

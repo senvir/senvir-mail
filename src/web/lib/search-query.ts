@@ -137,8 +137,16 @@ export function parseSearchInput(
     }
   }
 
-  if (plain.length > SEARCH_WORDS_MAX) report({ kind: "tooMany" });
-  const q = plain.slice(0, SEARCH_WORDS_MAX).join(" ").slice(0, SEARCH_TEXT_MAX).trim();
+  // 按整词留：个数不超过 SEARCH_WORDS_MAX，加上下一个词（连引号）总长就超过 SEARCH_TEXT_MAX 时，这个词和后面的都不要
+  const kept: string[] = [];
+  let length = 0;
+  for (const word of plain.slice(0, SEARCH_WORDS_MAX)) {
+    length += word.length + (kept.length ? 1 : 0);
+    if (length > SEARCH_TEXT_MAX) break;
+    kept.push(word);
+  }
+  if (kept.length < plain.length) report({ kind: "tooMany" });
+  const q = kept.join(" ").trim();
   if (q) terms.q = q;
   return { terms, issues };
 }
