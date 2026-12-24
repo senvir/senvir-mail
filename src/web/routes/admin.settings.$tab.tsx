@@ -7,7 +7,7 @@ import { CloudflareKeySettings } from "@/components/cf-key";
 import { DomainSettings } from "@/components/domain-settings";
 import { useExternalAlert } from "@/components/external-alert";
 import { ExternalSettings } from "@/components/external-settings";
-import { ErrorText, FieldLabel, linkClass, SwitchRow } from "@/components/form";
+import { ErrorText, FieldLabel, NewTabLink, SwitchRow } from "@/components/form";
 import { ForwardTargetSettings } from "@/components/forward-settings";
 import { NewMailboxSettings } from "@/components/new-mailbox-settings";
 import { PageHeader } from "@/components/page";
@@ -194,9 +194,9 @@ function GeneralSettings() {
           <p>{t("settings.version", { version: __APP_VERSION__ })}</p>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             {links.map(({ label, href }) => (
-              <a key={label} href={href} target="_blank" rel="noreferrer" className={linkClass}>
+              <NewTabLink key={label} href={href}>
                 {label}
-              </a>
+              </NewTabLink>
             ))}
           </div>
           <p className="meta-text break-all text-muted-foreground text-xs">

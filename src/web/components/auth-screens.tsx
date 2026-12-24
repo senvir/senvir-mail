@@ -66,7 +66,6 @@ export function SetupScreen() {
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
   const passwordId = useId();
-  const againId = useId();
   const hintId = useId();
 
   const submit = (event: FormEvent) => {
@@ -105,19 +104,18 @@ export function SetupScreen() {
             {t("auth.passwordHint")}
           </p>
         </div>
-        <div className="grid gap-1.5">
-          <label htmlFor={againId} className="font-medium text-sm">
-            {t("auth.passwordAgain")}
-          </label>
-          <Input
-            id={againId}
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(event) => setAgain(event.target.value)}
-            className="bg-card"
-          />
-        </div>
+        <Field label={t("auth.passwordAgain")}>
+          {(againId) => (
+            <Input
+              id={againId}
+              type="password"
+              autoComplete="new-password"
+              value={again}
+              onChange={(event) => setAgain(event.target.value)}
+              className="bg-card"
+            />
+          )}
+        </Field>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={setup.isPending}>
           {t("auth.setupSubmit")}

@@ -22,7 +22,7 @@ import { Brand } from "@/components/brand";
 import { CategoryDialog } from "@/components/category-dialogs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useExternalAlert } from "@/components/external-alert";
-import { DisclosureChevron } from "@/components/form";
+import { Collapse, DisclosureChevron } from "@/components/form";
 import { useGlobalSearch } from "@/components/global-search";
 import { IconAction } from "@/components/icon-action";
 import { ThemeToggle } from "@/components/prefs";
@@ -328,51 +328,40 @@ function SavedSearchGroup({ onNavigate }: { onNavigate?: () => void }) {
           <DisclosureChevron open={open} />
           {t("savedSearch.title")}
         </button>
-        <div
-          id={bodyId}
-          inert={!open}
-          aria-hidden={!open}
-          className={cn(
-            "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-          )}
-        >
-          {/* 四周多留一点裁剪边距，聚焦时的光环不会被裁掉 */}
-          <div className="-mx-1 min-h-0 overflow-hidden px-1">
-            <div className="flex flex-col gap-0.5 pt-0.5">
-              {saved.map((item, index) => (
-                <NavItem
-                  key={item.id}
-                  to="/admin/search"
-                  search={{ ...item.terms, saved: item.id }}
-                  icon={Bookmark}
-                  label={item.name}
-                  active={current !== null && current === searchKey(item.terms)}
-                  onNavigate={onNavigate}
-                  menu={
-                    <CategoryMenu
-                      label={item.name}
-                      items={[
-                        { label: t("savedSearch.rename"), onSelect: () => setRenaming(item) },
-                        {
-                          label: t("savedSearch.moveUp"),
-                          disabled: index === 0,
-                          onSelect: () => move.mutate({ id: item.id, direction: "up" }),
-                        },
-                        {
-                          label: t("savedSearch.moveDown"),
-                          disabled: index === saved.length - 1,
-                          onSelect: () => move.mutate({ id: item.id, direction: "down" }),
-                        },
-                        { label: t("savedSearch.delete"), onSelect: () => setDeleting(item) },
-                      ]}
-                    />
-                  }
-                />
-              ))}
-            </div>
+        <Collapse id={bodyId} open={open}>
+          <div className="flex flex-col gap-0.5 pt-0.5">
+            {saved.map((item, index) => (
+              <NavItem
+                key={item.id}
+                to="/admin/search"
+                search={{ ...item.terms, saved: item.id }}
+                icon={Bookmark}
+                label={item.name}
+                active={current !== null && current === searchKey(item.terms)}
+                onNavigate={onNavigate}
+                menu={
+                  <CategoryMenu
+                    label={item.name}
+                    items={[
+                      { label: t("savedSearch.rename"), onSelect: () => setRenaming(item) },
+                      {
+                        label: t("savedSearch.moveUp"),
+                        disabled: index === 0,
+                        onSelect: () => move.mutate({ id: item.id, direction: "up" }),
+                      },
+                      {
+                        label: t("savedSearch.moveDown"),
+                        disabled: index === saved.length - 1,
+                        onSelect: () => move.mutate({ id: item.id, direction: "down" }),
+                      },
+                      { label: t("savedSearch.delete"), onSelect: () => setDeleting(item) },
+                    ]}
+                  />
+                }
+              />
+            ))}
           </div>
-        </div>
+        </Collapse>
       </div>
 
       {renaming ? <RenameSavedSearchDialog saved={renaming} onClose={() => setRenaming(null)} /> : null}

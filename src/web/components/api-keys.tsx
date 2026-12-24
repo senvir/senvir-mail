@@ -1,11 +1,12 @@
 import type { InferResponseType } from "hono/client";
-import { Ellipsis, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton, CopyIcon } from "@/components/copy";
-import { ErrorText, Field, linkClass } from "@/components/form";
+import { ErrorText, Field, NewTabLink } from "@/components/form";
+import { MoreMenu } from "@/components/more-menu";
 import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { ToggleGroup } from "@/components/toggle-group";
@@ -18,12 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { type api, fallbackErrorKey } from "@/lib/api";
 import { pickDomain } from "@/lib/domains";
@@ -156,30 +152,16 @@ function ApiKeyList() {
                         : t("apiKeys.neverUsed")}
                     </td>
                     <td className={cn(settingsTable.td, "@max-lg:ml-auto text-right")}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t("apiKeys.more", { name: item.name })}
-                            title={t("apiKeys.more", { name: item.name })}
-                            className="size-8 text-muted-foreground"
-                          >
-                            <Ellipsis />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setRegenerating({ item, open: true })}>
-                            <RefreshCw />
-                            {t("apiKeys.regenerate")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setRemoving({ item, open: true })}>
-                            <Trash2 />
-                            {t("apiKeys.delete")}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <MoreMenu label={t("apiKeys.more", { name: item.name })} titled>
+                        <DropdownMenuItem onSelect={() => setRegenerating({ item, open: true })}>
+                          <RefreshCw />
+                          {t("apiKeys.regenerate")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setRemoving({ item, open: true })}>
+                          <Trash2 />
+                          {t("apiKeys.delete")}
+                        </DropdownMenuItem>
+                      </MoreMenu>
                     </td>
                   </tr>
                 ))}
@@ -648,9 +630,9 @@ function HowToUse() {
         </div>
         <p className="text-muted-foreground text-xs">{t(`apiKeys.notes.${endpoint}`)}</p>
         <p className="text-muted-foreground text-xs">{t("apiKeys.accessNote")}</p>
-        <a href={docs} target="_blank" rel="noreferrer" className={cn(linkClass, "w-fit text-xs")}>
+        <NewTabLink href={docs} className="w-fit text-xs">
           {t("apiKeys.docsLink")}
-        </a>
+        </NewTabLink>
       </div>
     </SettingsBlock>
   );

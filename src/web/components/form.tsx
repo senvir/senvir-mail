@@ -1,5 +1,5 @@
 import { ChevronRight, Info } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Switch } from "@/components/ui/switch";
@@ -13,6 +13,11 @@ export const textareaClass =
 /** 正文里的文字链接、长得像链接的按钮 */
 export const linkClass =
   "rounded-sm text-left text-foreground underline decoration-input underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50";
+
+/** 在新标签页打开的文字链接，样式同 linkClass；className 里可以再加别的样式 */
+export function NewTabLink({ className, ...props }: ComponentProps<"a">) {
+  return <a {...props} target="_blank" rel="noreferrer" className={cn(linkClass, className)} />;
+}
 
 /** 弹窗底部的删除这类危险操作：长得像链接的按钮，红色下划线 */
 export const destructiveLinkClass =
@@ -74,6 +79,27 @@ export function DisclosureChevron({ open }: { open?: boolean }) {
         open === undefined ? "[details[open]>summary>&]:rotate-90" : open && "rotate-90",
       )}
     />
+  );
+}
+
+/**
+ * 展开收起的一块内容：高度和透明度一起过渡，收起时 inert 让里面的控件不能聚焦。
+ * id 给触发它的按钮用（aria-controls）；open 由外面管
+ */
+export function Collapse({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
+  return (
+    <div
+      id={id}
+      inert={!open}
+      aria-hidden={!open}
+      className={cn(
+        "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+      )}
+    >
+      {/* 四周多留一点裁剪边距，里面控件的焦点光环不会被裁掉 */}
+      <div className="-mx-1 min-h-0 overflow-hidden px-1">{children}</div>
+    </div>
   );
 }
 
@@ -158,22 +184,11 @@ export function SwitchGroup({
           </button>
         }
       />
-      <div
-        id={id}
-        inert={!expanded}
-        aria-hidden={!expanded}
-        className={cn(
-          "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-        )}
-      >
-        {/* 四周多留一点裁剪边距，展开时控件的焦点光环不会被裁掉 */}
-        <div className="-mx-1 min-h-0 overflow-hidden px-1">
-          <div className="pt-4 pb-1">
-            <div className="ml-1.5 grid gap-4 border-l pl-4">{children}</div>
-          </div>
+      <Collapse id={id} open={expanded}>
+        <div className="pt-4 pb-1">
+          <div className="ml-1.5 grid gap-4 border-l pl-4">{children}</div>
         </div>
-      </div>
+      </Collapse>
     </div>
   );
 }

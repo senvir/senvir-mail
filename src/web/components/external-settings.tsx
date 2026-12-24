@@ -1,11 +1,11 @@
 import { MailPlus, Plus, Upload } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ExternalAccounts } from "@/components/external-accounts";
 import { ConnectDialog, outlookDocs } from "@/components/external-dialogs";
 import { ImportDialog } from "@/components/external-import-dialog";
-import { Disclosure, ErrorText, linkClass, SwitchRow } from "@/components/form";
+import { Disclosure, ErrorText, Field, NewTabLink, SwitchRow } from "@/components/form";
 import { EmptyState, LoadFailed } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { NumberSetting, SettingsBlock } from "@/components/settings-parts";
@@ -224,7 +224,6 @@ function ClientIdSetting() {
   const { t, i18n } = useTranslation();
   const settings = useServerSettings();
   const update = useUpdateSettings();
-  const inputId = useId();
   const saved = settings.data?.external.clientId ?? "";
   // 没在改的时候跟着存着的值走；开关关着时输入框里的字也留着，再打开还在
   const [draft, setDraft] = useState<{ own: boolean; id: string } | null>(null);
@@ -269,35 +268,30 @@ function ClientIdSetting() {
           setDraft({ own: checked, id });
         }}
       />
-      <a
-        href={outlookDocs(i18n.language, "ownApp")}
-        target="_blank"
-        rel="noreferrer"
-        className={cn(linkClass, "w-fit text-xs")}
-      >
+      <NewTabLink href={outlookDocs(i18n.language, "ownApp")} className="w-fit text-xs">
         {t("external.ownDocs")}
-      </a>
+      </NewTabLink>
       {own ? (
-        <div className="grid gap-1.5">
-          <label htmlFor={inputId} className="font-medium text-sm">
-            {t("external.clientId")}
-          </label>
-          <Input
-            id={inputId}
-            value={id}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="00000000-0000-0000-0000-000000000000"
-            aria-invalid={error ? true : undefined}
-            onChange={(event) => {
-              setError(null);
-              setDraft({ own, id: event.target.value });
-            }}
-            className="meta-text bg-card sm:max-w-sm"
-          />
-          <ErrorText>{error}</ErrorText>
-          <p className="text-muted-foreground text-xs">{t("external.ownNote")}</p>
-        </div>
+        <Field label={t("external.clientId")} hint={t("external.ownNote")}>
+          {(inputId) => (
+            <>
+              <Input
+                id={inputId}
+                value={id}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="00000000-0000-0000-0000-000000000000"
+                aria-invalid={error ? true : undefined}
+                onChange={(event) => {
+                  setError(null);
+                  setDraft({ own, id: event.target.value });
+                }}
+                className="meta-text bg-card sm:max-w-sm"
+              />
+              <ErrorText>{error}</ErrorText>
+            </>
+          )}
+        </Field>
       ) : null}
     </form>
   );

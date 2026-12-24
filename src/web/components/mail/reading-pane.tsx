@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Clock,
   Download,
-  Ellipsis,
   Mail,
   MailOpen,
   Paperclip,
@@ -27,14 +26,10 @@ import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
 import { MailTags } from "@/components/mail/mail-row";
 import { RawActions } from "@/components/mail/raw-actions";
 import { SnoozeDialog } from "@/components/mail/snooze-dialog";
+import { MoreMenu } from "@/components/more-menu";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
 import { adminFiles, safeFilename, useDownload } from "@/lib/mail-files";
@@ -187,37 +182,24 @@ export function ReadingPane({
                   <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
                   {/* 手机上图标排放不下更多按钮：归档、稍后提醒这类不常用的操作收进"⋯" */}
                   {canOrganize ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t("inbox.more")}
-                          className="size-8 text-muted-foreground md:hidden"
-                        >
-                          <Ellipsis />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {canArchive ? (
-                          <DropdownMenuItem onSelect={archive}>
-                            {mail.archived ? <ArchiveX /> : <Archive />}
-                            {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
-                          </DropdownMenuItem>
-                        ) : null}
-                        <DropdownMenuItem onSelect={() => setSnoozing(true)}>
-                          <Clock />
-                          {snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                    <MoreMenu label={t("inbox.more")} align="start" className="md:hidden">
+                      {canArchive ? (
+                        <DropdownMenuItem onSelect={archive}>
+                          {mail.archived ? <ArchiveX /> : <Archive />}
+                          {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
                         </DropdownMenuItem>
-                        {snoozedNow ? (
-                          <DropdownMenuItem onSelect={unsnooze}>
-                            <AlarmClockOff />
-                            {t("inbox.snoozeCancel")}
-                          </DropdownMenuItem>
-                        ) : null}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      ) : null}
+                      <DropdownMenuItem onSelect={() => setSnoozing(true)}>
+                        <Clock />
+                        {snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                      </DropdownMenuItem>
+                      {snoozedNow ? (
+                        <DropdownMenuItem onSelect={unsnooze}>
+                          <AlarmClockOff />
+                          {t("inbox.snoozeCancel")}
+                        </DropdownMenuItem>
+                      ) : null}
+                    </MoreMenu>
                   ) : null}
                 </>
               )

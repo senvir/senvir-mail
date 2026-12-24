@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Ellipsis, FolderInput, Forward, MailPlus, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { FolderInput, Forward, MailPlus, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,6 +11,7 @@ import { ErrorText } from "@/components/form";
 import { ForwardFields, MailboxSettingsDialog, NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { addressLinkClass, Chip, MemoInput } from "@/components/manage/memo-input";
 import { BatchButton, PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
+import { MoreMenu } from "@/components/more-menu";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import { matchesAddress } from "@/lib/format";
@@ -242,34 +238,20 @@ function MailboxRow({
         memo={mailbox.memo}
         onSave={(memo) => save.mutateAsync({ id: mailbox.id, memo })}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t("address.more")}
-            title={t("address.more")}
-            className="size-8 text-muted-foreground"
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={onSettings}>
-            <Settings2 />
-            {t("manage.settings")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onMove}>
-            <FolderInput />
-            {t("manage.move")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onDelete}>
-            <Trash2 />
-            {t("manage.delete")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <MoreMenu label={t("address.more")} titled>
+        <DropdownMenuItem onSelect={onSettings}>
+          <Settings2 />
+          {t("manage.settings")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onMove}>
+          <FolderInput />
+          {t("manage.move")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onDelete}>
+          <Trash2 />
+          {t("manage.delete")}
+        </DropdownMenuItem>
+      </MoreMenu>
     </li>
   );
 }

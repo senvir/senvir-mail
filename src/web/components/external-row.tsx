@@ -1,4 +1,4 @@
-import { Ellipsis, FolderInput, KeyRound, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { FolderInput, KeyRound, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,14 +7,9 @@ import { CopyIcon } from "@/components/copy";
 import { DeleteExternalDialog, MoveExternalDialog } from "@/components/external-dialogs";
 import { Chip, MemoInput } from "@/components/manage/memo-input";
 import { PickBox } from "@/components/manage/pick-bar";
+import { MoreMenu } from "@/components/more-menu";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import { reasonKey, STATUS_KEYS } from "@/lib/external-options";
@@ -177,45 +172,31 @@ export function ExternalRow({
           className="max-sm:ml-0"
         />
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t("external.more")}
-            title={t("external.more")}
-            className="size-8 text-muted-foreground"
-          >
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {canCheck ? (
-            <DropdownMenuItem disabled={check.isPending} onSelect={runCheck}>
-              <RefreshCw />
-              {t("external.check")}
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem onSelect={onReauth}>
-            <KeyRound />
-            {t("external.reauth")}
+      <MoreMenu label={t("external.more")} titled>
+        {canCheck ? (
+          <DropdownMenuItem disabled={check.isPending} onSelect={runCheck}>
+            <RefreshCw />
+            {t("external.check")}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog("move")}>
-            <FolderInput />
-            {t("external.moveCategory")}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={action.pause.isPending || action.resume.isPending} onSelect={togglePause}>
-            {paused ? <Play /> : <Pause />}
-            {t(paused ? "external.resume" : "external.pause")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDialog("remove")}>
-            <Trash2 className="text-destructive" />
-            {t("external.remove")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        ) : null}
+        <DropdownMenuItem onSelect={onReauth}>
+          <KeyRound />
+          {t("external.reauth")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setDialog("move")}>
+          <FolderInput />
+          {t("external.moveCategory")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={action.pause.isPending || action.resume.isPending} onSelect={togglePause}>
+          {paused ? <Play /> : <Pause />}
+          {t(paused ? "external.resume" : "external.pause")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDialog("remove")}>
+          <Trash2 className="text-destructive" />
+          {t("external.remove")}
+        </DropdownMenuItem>
+      </MoreMenu>
       {dialog === "move" ? (
         <MoveExternalDialog
           accounts={[account]}

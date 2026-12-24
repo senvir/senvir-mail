@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { Loader2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { CategorySelect } from "@/components/category-select";
-import { textareaClass } from "@/components/form";
+import { Field, textareaClass } from "@/components/form";
+import { Spinner } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -74,8 +73,6 @@ function ImportForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const categories = useCategories().data ?? [];
-  const textId = useId();
-  const categoryInputId = useId();
   const [text, setText] = useState("");
   const [categoryId, setCategoryId] = useState(INBOX_CATEGORY_ID);
   const [run, setRun] = useState<Run | null>(null);
@@ -225,59 +222,61 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         <DialogTitle>{t("external.import.title")}</DialogTitle>
         <DialogDescription>{t("external.import.intro")}</DialogDescription>
       </DialogHeader>
-      <div className="grid gap-1.5">
-        <label htmlFor={textId} className="font-medium text-sm">
-          {t("external.import.label")}
-        </label>
-        <textarea
-          id={textId}
-          rows={6}
-          wrap="off"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder={t("external.import.placeholder")}
-          spellCheck={false}
-          autoComplete="off"
-          className={cn(textareaClass, "text-xs md:text-xs")}
-        />
-        <div aria-live="polite" className="grid gap-1 text-sm">
-          {preview.lines === 0 ? (
-            <p className="text-muted-foreground">{t("external.import.previewEmpty")}</p>
-          ) : (
-            <p>
-              {preview.bad.length === 0
-                ? t("external.import.previewAll", { lines: preview.lines })
-                : t("external.import.previewSome", {
-                    lines: preview.lines,
-                    ok: preview.rows.length,
-                    bad: preview.bad.length,
-                  })}
-            </p>
-          )}
-          {tooMany ? (
-            <p className="text-destructive">{t("external.import.tooMany", { max: EXTERNAL_IMPORT_MAX })}</p>
-          ) : null}
-          {preview.bad.length > 0 ? (
-            <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-destructive text-xs leading-5">
-              {preview.bad.map((item) => (
-                <li key={item.line}>{t("external.import.badLine", { line: item.line, reason: badReason(t, item) })}</li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={categoryInputId} className="font-medium text-sm">
-          {t("external.category")}
-        </label>
-        <CategorySelect
-          id={categoryInputId}
-          value={categoryId}
-          onChange={setCategoryId}
-          categories={categories}
-          ariaLabel={t("external.category")}
-        />
-      </div>
+      <Field label={t("external.import.label")}>
+        {(id) => (
+          <>
+            <textarea
+              id={id}
+              rows={6}
+              wrap="off"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              placeholder={t("external.import.placeholder")}
+              spellCheck={false}
+              autoComplete="off"
+              className={cn(textareaClass, "text-xs md:text-xs")}
+            />
+            <div aria-live="polite" className="grid gap-1 text-sm">
+              {preview.lines === 0 ? (
+                <p className="text-muted-foreground">{t("external.import.previewEmpty")}</p>
+              ) : (
+                <p>
+                  {preview.bad.length === 0
+                    ? t("external.import.previewAll", { lines: preview.lines })
+                    : t("external.import.previewSome", {
+                        lines: preview.lines,
+                        ok: preview.rows.length,
+                        bad: preview.bad.length,
+                      })}
+                </p>
+              )}
+              {tooMany ? (
+                <p className="text-destructive">{t("external.import.tooMany", { max: EXTERNAL_IMPORT_MAX })}</p>
+              ) : null}
+              {preview.bad.length > 0 ? (
+                <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-destructive text-xs leading-5">
+                  {preview.bad.map((item) => (
+                    <li key={item.line}>
+                      {t("external.import.badLine", { line: item.line, reason: badReason(t, item) })}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </>
+        )}
+      </Field>
+      <Field label={t("external.category")}>
+        {(id) => (
+          <CategorySelect
+            id={id}
+            value={categoryId}
+            onChange={setCategoryId}
+            categories={categories}
+            ariaLabel={t("external.category")}
+          />
+        )}
+      </Field>
       <div className="grid gap-1 rounded-md border bg-muted/50 p-3 text-[13px]">
         <p>{t("external.import.warn")}</p>
         <p className="text-muted-foreground">{t("external.import.pace")}</p>
@@ -367,7 +366,7 @@ function RunView({
       ) : (
         <div className="grid gap-2">
           <p role="status" className="flex items-center gap-2 text-sm">
-            <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            <Spinner />
             {run.waiting === null
               ? t("external.import.running", { done, total: run.total })
               : t("external.import.rateWaiting", { seconds: run.waiting })}

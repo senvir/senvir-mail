@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Shuffle } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CategorySelect } from "@/components/category-select";
@@ -95,8 +95,6 @@ function NewMailboxForm({ fixedCategoryId, onClose }: { fixedCategoryId?: number
   const [categoryId, setCategoryId] = useState(fixedCategoryId ?? INBOX_CATEGORY_ID);
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const prefixId = useId();
-  const memoId = useId();
   const chosen = pickDomain(usable, domainId, config?.defaultDomainId);
   const categoryList = categories.data ?? [];
 
@@ -146,69 +144,66 @@ function NewMailboxForm({ fixedCategoryId, onClose }: { fixedCategoryId?: number
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={prefixId} className="font-medium text-sm">
-          {t("mailbox.address")}
-        </label>
-        <div className="flex items-center gap-1.5">
-          {/* 随机按钮放在输入框里面的右端：一看就是管这一格的，也不把"前缀@域名"断开 */}
-          <div className="relative min-w-0 flex-1">
-            <Input
-              id={prefixId}
-              value={localPart}
-              onChange={(event) => setLocalPart(event.target.value)}
-              placeholder={t("mailbox.randomPlaceholder")}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-invalid={error ? true : undefined}
-              className="meta-text bg-card pr-9"
-            />
-            <IconAction
-              icon={Shuffle}
-              label={t("mailbox.randomPrefix")}
-              onClick={() => {
-                setLocalPart(randomPrefixOf(config));
-                setError(null);
-              }}
-              className="absolute top-1/2 right-0.5 -translate-y-1/2"
-            />
+      <Field label={t("mailbox.address")} hint={t("mailbox.domainHint")}>
+        {(id) => (
+          <div className="flex items-center gap-1.5">
+            {/* 随机按钮放在输入框里面的右端：一看就是管这一格的，也不把"前缀@域名"断开 */}
+            <div className="relative min-w-0 flex-1">
+              <Input
+                id={id}
+                value={localPart}
+                onChange={(event) => setLocalPart(event.target.value)}
+                placeholder={t("mailbox.randomPlaceholder")}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-invalid={error ? true : undefined}
+                className="meta-text bg-card pr-9"
+              />
+              <IconAction
+                icon={Shuffle}
+                label={t("mailbox.randomPrefix")}
+                onClick={() => {
+                  setLocalPart(randomPrefixOf(config));
+                  setError(null);
+                }}
+                className="absolute top-1/2 right-0.5 -translate-y-1/2"
+              />
+            </div>
+            <span aria-hidden="true" className="meta-text text-muted-foreground">
+              @
+            </span>
+            <Select value={String(chosen.id)} onValueChange={(next) => setDomainId(Number(next))}>
+              <SelectTrigger aria-label={t("mailbox.domain")} className="meta-text flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="meta-text">
+                {usable.map((domain) => (
+                  <SelectItem key={domain.id} value={String(domain.id)}>
+                    {domain.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <span aria-hidden="true" className="meta-text text-muted-foreground">
-            @
-          </span>
-          <Select value={String(chosen.id)} onValueChange={(next) => setDomainId(Number(next))}>
-            <SelectTrigger aria-label={t("mailbox.domain")} className="meta-text flex-1">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="meta-text">
-              {usable.map((domain) => (
-                <SelectItem key={domain.id} value={String(domain.id)}>
-                  {domain.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <p className="text-muted-foreground text-xs">{t("mailbox.domainHint")}</p>
-      </div>
+        )}
+      </Field>
       {fixedCategoryId === undefined ? (
         <Field label={t("mailbox.category")}>
           {(id) => <CategorySelect id={id} value={categoryId} onChange={setCategoryId} categories={categoryList} />}
         </Field>
       ) : null}
-      <div className="grid gap-1.5">
-        <label htmlFor={memoId} className="font-medium text-sm">
-          {t("mailbox.memoOptional")}
-        </label>
-        <Input
-          id={memoId}
-          value={memo}
-          maxLength={MEMO_MAX}
-          onChange={(event) => setMemo(event.target.value)}
-          className="bg-card"
-        />
-      </div>
+      <Field label={t("mailbox.memoOptional")}>
+        {(id) => (
+          <Input
+            id={id}
+            value={memo}
+            maxLength={MEMO_MAX}
+            onChange={(event) => setMemo(event.target.value)}
+            className="bg-card"
+          />
+        )}
+      </Field>
       <ErrorText>{error}</ErrorText>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
@@ -261,38 +256,40 @@ export function ForwardFields({
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
-  const selectId = useId();
   return (
     <>
-      <div className="grid gap-1.5">
-        <label htmlFor={selectId} className="font-medium text-sm">
-          {t("mailbox.forwardTo")}
-        </label>
-        {/* 选项的值不能是空字符串，"不转发"用 none 代替 */}
-        <Select
-          value={String(targetId ?? "none")}
-          onValueChange={(next) => onTargetChange(next === "none" ? null : Number(next))}
-        >
-          <SelectTrigger id={selectId}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
-            {choices.map((target) => (
-              <SelectItem key={target.id} value={String(target.id)}>
-                {target.email}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-muted-foreground text-xs">
-          {t("mailbox.forwardHint")}
-          {t("common.gap")}
-          <Link {...settingsLink("forward")} onClick={onLeave} className={linkClass}>
-            {t("mailbox.forwardManage")}
-          </Link>
-        </p>
-      </div>
+      <Field
+        label={t("mailbox.forwardTo")}
+        hint={
+          <>
+            {t("mailbox.forwardHint")}
+            {t("common.gap")}
+            <Link {...settingsLink("forward")} onClick={onLeave} className={linkClass}>
+              {t("mailbox.forwardManage")}
+            </Link>
+          </>
+        }
+      >
+        {(id) => (
+          // 选项的值不能是空字符串，"不转发"用 none 代替
+          <Select
+            value={String(targetId ?? "none")}
+            onValueChange={(next) => onTargetChange(next === "none" ? null : Number(next))}
+          >
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t("mailbox.forwardNone")}</SelectItem>
+              {choices.map((target) => (
+                <SelectItem key={target.id} value={String(target.id)}>
+                  {target.email}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </Field>
       {targetId === null ? null : (
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -330,7 +327,6 @@ function MailboxSettingsForm({
   const [forwardKeep, setForwardKeep] = useState(mailbox.forwardKeep);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const memoId = useId();
   // 只能选验证过的；这个邮箱现在用着的那个不管怎样都留在选项里
   const choices = (targets.data ?? []).filter((target) => target.verified || target.id === mailbox.forwardTargetId);
   const stats = useQuery({
@@ -418,18 +414,17 @@ function MailboxSettingsForm({
         <DialogTitle>{t("mailbox.settingsTitle")}</DialogTitle>
         <DialogDescription className="meta-text break-all text-[13px]">{mailbox.address}</DialogDescription>
       </DialogHeader>
-      <div className="grid gap-1.5">
-        <label htmlFor={memoId} className="font-medium text-sm">
-          {t("mailbox.memo")}
-        </label>
-        <Input
-          id={memoId}
-          value={memo}
-          maxLength={MEMO_MAX}
-          onChange={(event) => setMemo(event.target.value)}
-          className="bg-card"
-        />
-      </div>
+      <Field label={t("mailbox.memo")}>
+        {(id) => (
+          <Input
+            id={id}
+            value={memo}
+            maxLength={MEMO_MAX}
+            onChange={(event) => setMemo(event.target.value)}
+            className="bg-card"
+          />
+        )}
+      </Field>
       <Field label={t("mailbox.category")}>
         {(id) => (
           <CategorySelect id={id} value={categoryId} onChange={setCategoryId} categories={categories.data ?? []} />

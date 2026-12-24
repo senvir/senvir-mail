@@ -1,11 +1,10 @@
-import { Loader2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Disclosure, ErrorText, Field, linkClass } from "@/components/form";
+import { Disclosure, ErrorText, Field, NewTabLink } from "@/components/form";
 import { LoadFailed } from "@/components/page";
-import { Loading } from "@/components/page-pending";
+import { Loading, Spinner } from "@/components/page-pending";
 import { SettingsBlock } from "@/components/settings-parts";
 import { useSettingsSave } from "@/components/settings-save";
 import { Button } from "@/components/ui/button";
@@ -117,14 +116,9 @@ export function UpdateBlock() {
             {info.newer ? (
               <>
                 {t("common.gap")}
-                <a
-                  href={`https://github.com/${info.upstream}/releases/tag/v${info.latest}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={linkClass}
-                >
+                <NewTabLink href={`https://github.com/${info.upstream}/releases/tag/v${info.latest}`}>
                   {t("update.notes")}
-                </a>
+                </NewTabLink>
               </>
             ) : null}
           </p>
@@ -137,7 +131,7 @@ export function UpdateBlock() {
 
         {info.status === "updating" ? (
           <p role="status" className="flex items-center gap-2 text-foreground-2 text-sm">
-            <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            <Spinner />
             {t("update.updating", { version: info.target })}
           </p>
         ) : info.status === "stalled" ? (
@@ -273,9 +267,7 @@ function HookMethod() {
         <>
           <ol className="grid list-decimal gap-1.5 pl-5 text-foreground-2">
             <li>
-              <a href={WORKER_SETTINGS_URL} target="_blank" rel="noreferrer" className={linkClass}>
-                {t("update.hookStep1Link")}
-              </a>
+              <NewTabLink href={WORKER_SETTINGS_URL}>{t("update.hookStep1Link")}</NewTabLink>
               {t("update.hookStep1")}
             </li>
             <li>{t("update.hookStep2")}</li>
@@ -327,9 +319,7 @@ function ActionMethod() {
       <p className="text-muted-foreground text-xs">{t("update.actionNote")}</p>
       {repoUrl ? (
         <p>
-          <a href={`${repoUrl}/actions/workflows/upgrade.yml`} target="_blank" rel="noreferrer" className={linkClass}>
-            {t("update.actionOpen")}
-          </a>
+          <NewTabLink href={`${repoUrl}/actions/workflows/upgrade.yml`}>{t("update.actionOpen")}</NewTabLink>
         </p>
       ) : (
         <p className="text-foreground-2">{t("update.actionFind")}</p>

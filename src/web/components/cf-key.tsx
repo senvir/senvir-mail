@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { CheckRow, ErrorText, Field, linkClass, textareaClass } from "@/components/form";
+import { CheckRow, ErrorText, Field, NewTabLink, textareaClass } from "@/components/form";
 import { Loading } from "@/components/page-pending";
 import { SettingsBlock } from "@/components/settings-parts";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,7 @@ export function CreateKeyLink() {
   const { t } = useTranslation();
   return (
     <p className="text-sm">
-      <a href={CREATE_TOKEN_URL} target="_blank" rel="noreferrer" className={linkClass}>
-        {t("cfkey.create")}
-      </a>
+      <NewTabLink href={CREATE_TOKEN_URL}>{t("cfkey.create")}</NewTabLink>
       <span className="ml-2 text-muted-foreground text-xs">{t("cfkey.newTab")}</span>
     </p>
   );
