@@ -1,25 +1,7 @@
-import { SEARCH_PLACE, SEARCH_TEXT_MAX } from "../../shared/rules";
+import { parseDay, type SearchTerms } from "../../shared/search-terms";
 
-/**
- * 搜索结果页的条件。网址里存的就是这些（可以收藏、分享），发给服务器的参数从它们换算出来。
- * 日期按本地时间的"天"存（YYYY-MM-DD，起止都含当天），大小按字节。
- */
-export interface SearchTerms {
-  /** 包含的字词：在发件人、收件人、主题、正文里找 */
-  q?: string;
-  from?: string;
-  to?: string;
-  subject?: string;
-  since?: string;
-  until?: string;
-  larger?: number;
-  smaller?: number;
-  attachment?: true;
-  unread?: true;
-  starred?: true;
-  /** archived、snoozed、unclaimed，或 category:分类编号；不写就是除回收站外的所有地方 */
-  place?: string;
-}
+// 条件的读取和校验前后端共用，在 shared 里；这里转出去，前端别处照旧从这里引
+export { isEmptyTerms, parseDay, type SearchTerms, termsFromSearch } from "../../shared/search-terms";
 
 /** 一个"条件"标签对应哪几项：日期占起止两项，其余各占一项 */
 const FIELDS = {
@@ -50,54 +32,9 @@ export function withoutCondition(terms: SearchTerms, condition: Condition): Sear
   return next;
 }
 
-/** 什么都没填：搜不了 */
-export const isEmptyTerms = (terms: SearchTerms) => Object.values(terms).every((value) => value === undefined);
-
-const text = (value: unknown) => {
-  // 网址里 ?q=123 会被读成数字
-  const s =
-    typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, SEARCH_TEXT_MAX) : "";
-  return s || undefined;
-};
-
-const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** "YYYY-MM-DD" → 那天本地零点；不是真有的日子返回 null */
-export function parseDay(value: string) {
-  const match = DAY.exec(value);
-  if (!match) return null;
-  const [year, month, day] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
-  const date = new Date(year, month, day);
-  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day ? date : null;
-}
-
 /** 本地的某一天 → "YYYY-MM-DD"（不能用 toISOString，那是 UTC，东八区早上会差一天） */
 export const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-const day = (value: unknown) => (typeof value === "string" && parseDay(value) ? value : undefined);
-// 0 也认，和接口一致（大于 0 基本等于不过滤，小于 0 什么都查不到）；条件面板里 0 当没填，所以只有手写网址会带 0
-const bytes = (value: unknown) =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-// 网址里 ?unread=true 或 ?unread=1 都认
-const flag = (value: unknown) => (value === true || value === 1 ? true : undefined);
-const place = (value: unknown) => (typeof value === "string" && SEARCH_PLACE.test(value) ? value : undefined);
-
-/** 从网址参数里读出条件：不认识的、格式不对的当没写 */
-export const termsFromSearch = (search: Record<string, unknown>): SearchTerms => ({
-  q: text(search.q),
-  from: text(search.from),
-  to: text(search.to),
-  subject: text(search.subject),
-  since: day(search.since),
-  until: day(search.until),
-  larger: bytes(search.larger),
-  smaller: bytes(search.smaller),
-  attachment: flag(search.attachment),
-  unread: flag(search.unread),
-  starred: flag(search.starred),
-  place: place(search.place),
-});
 
 /** 条件 → 搜索接口的参数（键的顺序固定，searchKey 靠它认"同一组条件"） */
 export function searchApiQuery(terms: SearchTerms) {

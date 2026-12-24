@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Archive,
+  Bookmark,
   ChevronsUpDown,
   Clock,
   Ellipsis,
@@ -14,15 +15,18 @@ import {
   Star,
   UserRound,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
 import { CategoryDialog } from "@/components/category-dialogs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useExternalAlert } from "@/components/external-alert";
+import { DisclosureChevron } from "@/components/form";
 import { useGlobalSearch } from "@/components/global-search";
 import { IconAction } from "@/components/icon-action";
 import { ThemeToggle } from "@/components/prefs";
+import { RenameSavedSearchDialog } from "@/components/saved-search-dialogs";
 import { useStorageAlert } from "@/components/storage-alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -37,12 +41,17 @@ import { useHasNewVersion } from "@/components/update";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
 import {
   type Category,
+  type SavedSearch,
   useCategories,
+  useDeleteSavedSearch,
   useExternalAccounts,
   useLogout,
   useMailboxes,
   useMoveCategory,
+  useMoveSavedSearch,
+  useSavedSearches,
 } from "@/lib/queries";
+import { searchKey, termsFromSearch } from "@/lib/search-terms";
 import { cn } from "@/lib/utils";
 import { DemoAccount } from "../../../demo/ui/account";
 
@@ -60,6 +69,7 @@ const moreButtonClass =
 function NavItem({
   to,
   params,
+  search,
   icon: Icon,
   label,
   count,
@@ -69,6 +79,8 @@ function NavItem({
 }: {
   to: string;
   params?: Record<string, string>;
+  /** 网址里的查询参数（常用搜索靠它带上条件） */
+  search?: Record<string, unknown>;
   icon: LucideIcon;
   label: string;
   /** 右边的灰色数字（未读数），0 不显示 */
@@ -87,6 +99,7 @@ function NavItem({
       <Link
         to={to}
         params={params}
+        search={search}
         onClick={onNavigate}
         className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 outline-none"
       >
@@ -254,6 +267,8 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
           />
           {/* 下面空着：以后加草稿、已发送这些邮件状态，哪个功能做了对应那一项才出现 */}
         </div>
+
+        <SavedSearchGroup onNavigate={onNavigate} />
       </nav>
 
       <div className="flex shrink-0 items-center gap-1 px-2 pb-2">
@@ -263,6 +278,127 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       {editing ? <CategoryDialog category={editing.category} onClose={() => setEditing(null)} /> : null}
     </div>
+  );
+}
+
+const SAVED_OPEN_KEY = "senvir-mail:saved-searches-open";
+
+/** 「常用搜索」组展开了没有：记在这个浏览器里，没记过就是展开 */
+function useSavedGroupOpen() {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SAVED_OPEN_KEY) !== "closed";
+    } catch {
+      return true;
+    }
+  });
+  const change = (next: boolean) => {
+    setOpen(next);
+    try {
+      localStorage.setItem(SAVED_OPEN_KEY, next ? "open" : "closed");
+    } catch {
+      // 存不进就只在这次生效，不影响使用
+    }
+  };
+  return [open, change] as const;
+}
+
+/**
+ * 侧栏最下面的「常用搜索」组：一条分隔线加可以折叠的一组，一个都没存过就整组不显示。不显示数字（每项都要查一遍才有数）。
+ * 正在看的搜索条件和某一项一样时，那一项高亮。每项的「⋯」里是重命名、上移、下移、删除。
+ */
+function SavedSearchGroup({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useTranslation();
+  const saved = useSavedSearches().data ?? [];
+  const move = useMoveSavedSearch();
+  const remove = useDeleteSavedSearch();
+  const [open, setOpen] = useSavedGroupOpen();
+  const [renaming, setRenaming] = useState<SavedSearch | null>(null);
+  const [deleting, setDeleting] = useState<SavedSearch | null>(null);
+  const bodyId = useId();
+  // 正在看的是搜索结果页时，它的条件换成一个字符串，和各项存的条件比
+  const current = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/admin/search" ? searchKey(termsFromSearch(state.location.search)) : null,
+  });
+  if (saved.length === 0) return null;
+
+  return (
+    <>
+      <hr className="my-2 border-sidebar-border" />
+      <div>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen(!open)}
+          className="flex h-7 w-full items-center gap-1 rounded-md px-2 text-left text-muted-foreground text-xs outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50"
+        >
+          <DisclosureChevron open={open} />
+          {t("savedSearch.title")}
+        </button>
+        <div
+          id={bodyId}
+          inert={!open}
+          aria-hidden={!open}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
+        >
+          {/* 四周多留一点裁剪边距，聚焦时的光环不会被裁掉 */}
+          <div className="-mx-1 min-h-0 overflow-hidden px-1">
+            <div className="flex flex-col gap-0.5 pt-0.5">
+              {saved.map((item, index) => (
+                <NavItem
+                  key={item.id}
+                  to="/admin/search"
+                  search={{ ...item.terms, saved: item.id }}
+                  icon={Bookmark}
+                  label={item.name}
+                  active={current !== null && current === searchKey(item.terms)}
+                  onNavigate={onNavigate}
+                  menu={
+                    <CategoryMenu
+                      label={item.name}
+                      items={[
+                        { label: t("savedSearch.rename"), onSelect: () => setRenaming(item) },
+                        {
+                          label: t("savedSearch.moveUp"),
+                          disabled: index === 0,
+                          onSelect: () => move.mutate({ id: item.id, direction: "up" }),
+                        },
+                        {
+                          label: t("savedSearch.moveDown"),
+                          disabled: index === saved.length - 1,
+                          onSelect: () => move.mutate({ id: item.id, direction: "down" }),
+                        },
+                        { label: t("savedSearch.delete"), onSelect: () => setDeleting(item) },
+                      ]}
+                    />
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {renaming ? <RenameSavedSearchDialog saved={renaming} onClose={() => setRenaming(null)} /> : null}
+      {deleting ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setDeleting(null);
+          }}
+          title={t("savedSearch.deleteTitle", { name: deleting.name })}
+          body={t("savedSearch.deleteBody")}
+          confirmLabel={t("savedSearch.delete")}
+          pending={remove.isPending}
+          onConfirm={() => remove.mutateAsync(deleting.id)}
+        />
+      ) : null}
+    </>
   );
 }
 

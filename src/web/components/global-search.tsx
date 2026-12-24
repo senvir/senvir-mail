@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Bookmark, Search } from "lucide-react";
 import {
   createContext,
   type KeyboardEvent,
@@ -24,8 +24,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api, call } from "@/lib/api";
 import { formatListTime, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { type MailItem, useCategories, useMailboxes, useUnclaimedList } from "@/lib/queries";
-import { parseSearchInput, SEARCH_INPUT_MAX, type SearchIssue } from "@/lib/search-query";
+import {
+  type MailItem,
+  type SavedSearch,
+  useCategories,
+  useMailboxes,
+  useSavedSearches,
+  useUnclaimedList,
+} from "@/lib/queries";
+import { parseSearchInput, SEARCH_INPUT_MAX, type SearchIssue, termsToText } from "@/lib/search-query";
 import { isEmptyTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { useImeInput } from "@/lib/use-ime-input";
 import { useMailPlace } from "@/lib/use-mail-place";
@@ -37,6 +44,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** 界面上写的快捷键：Mac 是 ⌘K，其他是 Ctrl K */
 const SHORTCUT = MAC ? "⌘K" : "Ctrl K";
 
+const SAVED_CAP = 5;
 const MAILBOX_CAP = 5;
 const UNCLAIMED_CAP = 3;
 const PREVIEW_COUNT = 6;
@@ -100,9 +108,11 @@ export function ShortcutMark() {
 }
 
 type Row =
+  | { key: string; kind: "saved"; saved: SavedSearch }
   | { key: string; kind: "mailbox"; id: number; address: string; memo: string; unread: number; unclaimed: boolean }
   | { key: string; kind: "mail"; mail: MailItem }
   | { key: "all"; kind: "all" };
+type SavedRow = Extract<Row, { kind: "saved" }>;
 type BoxRow = Extract<Row, { kind: "mailbox" }>;
 type MailRow = Extract<Row, { kind: "mail" }>;
 
@@ -115,7 +125,7 @@ const wordsText = (q?: string) =>
     .join(" ");
 
 /**
- * 弹窗本体。三块：邮箱（按地址、备注，含未认领，选中直接去那个邮箱）、邮件（最近的几封，选中去结果页并打开它）、
+ * 弹窗本体。四块：常用搜索（按名字，选中打开那个搜索，排在最上面）、邮箱（按地址、备注，含未认领，选中直接去那个邮箱）、邮件（最近的几封，选中去结果页并打开它）、
  * 最下面的"查看全部结果"。↑↓ 移动，Enter 选中，Esc 关闭；手机上占满整个屏幕。
  * 输入里可以写搜索写法（from:github is:unread），认出来的条件用来查邮件；邮箱只按其中的字词找。
  */
@@ -128,6 +138,7 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
   const settled = useDebounced(term, 300);
   const place = useMailPlace();
   const mailboxes = useMailboxes().data;
+  const savedSearches = useSavedSearches().data;
   const categories = useCategories().data ?? [];
   const inboxLabel = t("nav.inbox");
   // 边打边认的（决定"查看全部结果"和邮箱）；停下来才认的（决定预览的邮件和提示，免得日期打到一半就报错）
@@ -150,6 +161,17 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
   });
 
   const needle = wordsText(typed.terms.q).toLowerCase();
+  // 常用搜索按名字找：打的每个词都要在名字里
+  const savedRows: SavedRow[] = [];
+  if (needle) {
+    const words = splitSearchWords(typed.terms.q ?? "").map((word) => word.value.toLowerCase());
+    for (const saved of savedSearches ?? []) {
+      if (savedRows.length >= SAVED_CAP) break;
+      const name = saved.name.toLowerCase();
+      if (words.every((word) => name.includes(word)))
+        savedRows.push({ key: `saved-${saved.id}`, kind: "saved", saved });
+    }
+  }
   const boxRows: BoxRow[] = [];
   if (needle) {
     for (const m of mailboxes ?? []) {
@@ -184,7 +206,12 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
   const items = searchable && !failed ? (preview.data?.page.items ?? []) : [];
   const stale = searchKey(preview.data?.terms ?? {}) !== searchKey(typed.terms);
   const mailRows: MailRow[] = items.map((mail) => ({ key: `mail-${mail.id}`, kind: "mail", mail }));
-  const rows: Row[] = [...boxRows, ...mailRows, ...(searchable ? [{ key: "all", kind: "all" } as const] : [])];
+  const rows: Row[] = [
+    ...savedRows,
+    ...boxRows,
+    ...mailRows,
+    ...(searchable ? [{ key: "all", kind: "all" } as const] : []),
+  ];
 
   let note: string | null = null;
   if (searchable) {
@@ -204,7 +231,9 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
 
   const pick = (row: Row) => {
     onClose();
-    if (row.kind === "mailbox" && row.unclaimed) {
+    if (row.kind === "saved") {
+      void navigate({ to: "/admin/search", search: { ...row.saved.terms, saved: row.saved.id } });
+    } else if (row.kind === "mailbox" && row.unclaimed) {
       void navigate({ to: "/admin/unclaimed/$addressId", params: { addressId: String(row.id) } });
     } else if (row.kind === "mailbox") {
       void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(row.id) } });
@@ -310,10 +339,35 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
                 ))}
               </ul>
             ) : null}
+            {savedRows.length > 0 ? (
+              // biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组
+              <div role="group" aria-label={t("savedSearch.title")}>
+                <p aria-hidden="true" className="px-2 pt-1 pb-1 text-muted-foreground text-xs">
+                  {t("savedSearch.title")}
+                </p>
+                {savedRows.map((row) => (
+                  <div
+                    key={row.key}
+                    {...rowProps(row)}
+                    className={cn(ROW_CLASS, "flex items-center gap-2", row === current && "bg-accent")}
+                  >
+                    <Bookmark aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 truncate">{row.saved.name}</span>
+                    <span className="meta-text min-w-0 flex-1 truncate text-muted-foreground text-xs">
+                      {termsToText(row.saved.terms, categories, inboxLabel)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
             {boxRows.length > 0 ? (
               // biome-ignore lint/a11y/useSemanticElements: 这是 listbox 里的选项分组，不是表单分组
               <div role="group" aria-label={t("search.mailboxes")}>
-                <p aria-hidden="true" className="px-2 pt-1 pb-1 text-muted-foreground text-xs">
+                <p
+                  aria-hidden="true"
+                  className={cn("px-2 pb-1 text-muted-foreground text-xs", savedRows.length > 0 ? "pt-2" : "pt-1")}
+                >
                   {t("search.mailboxes")}
                 </p>
                 {boxRows.map((row) => (

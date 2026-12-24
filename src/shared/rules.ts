@@ -141,6 +141,9 @@ export const SEARCH_WORDS_MAX = 8;
 /** 搜索能限定的"在哪里"：archived、snoozed、unclaimed，或 category:分类编号 */
 export const SEARCH_PLACE = /^(?:archived|snoozed|unclaimed|category:[1-9]\d{0,15})$/;
 
+/** 常用搜索的名字最长多少字，和分类一样 */
+export const SAVED_SEARCH_NAME_MAX = CATEGORY_NAME_MAX;
+
 /**
  * 自动清理里还留在设置页的两条固定规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值）：
  * - trash：回收站里的邮件，从进回收站那天算；

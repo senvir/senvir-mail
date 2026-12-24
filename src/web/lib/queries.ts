@@ -79,6 +79,7 @@ export const keys = {
   health: ["health"] as const,
   domains: ["domains"] as const,
   categories: ["categories"] as const,
+  savedSearches: ["saved-searches"] as const,
   mailboxes: ["mailboxes"] as const,
   /** 邮箱管理里每个邮箱有几封信。挂在 mailboxes 下面，邮箱列表重拉时它也跟着重拉 */
   mailboxTotals: ["mailboxes", "totals"] as const,
@@ -118,6 +119,7 @@ const fetchAuth = () => call(api.auth.state.$get());
 const fetchHealth = () => call(api.health.$get());
 const fetchDomains = async () => (await call(api.domains.$get())).domains;
 const fetchCategories = async () => (await call(api.categories.$get())).categories;
+const fetchSavedSearches = async () => (await call(api["saved-searches"].$get())).savedSearches;
 const fetchMailboxes = async () => (await call(api.mailboxes.$get())).mailboxes;
 const fetchMailboxTotals = async () =>
   new Map((await call(api.mailboxes.totals.$get())).totals.map((row) => [row.id, row.messages]));
@@ -155,6 +157,7 @@ export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
 export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
 export type Category = Awaited<ReturnType<typeof fetchCategories>>[number];
+export type SavedSearch = Awaited<ReturnType<typeof fetchSavedSearches>>[number];
 export type Mailbox = Awaited<ReturnType<typeof fetchMailboxes>>[number];
 export type UnknownPolicy = Domain["unknownPolicy"];
 export type ServerSettings = Awaited<ReturnType<typeof fetchSettings>>;
@@ -185,6 +188,11 @@ export function useDomains() {
 
 export function useCategories() {
   return useQuery({ queryKey: keys.categories, queryFn: fetchCategories, refetchInterval: usePollInterval() });
+}
+
+/** 常用搜索：存在服务器上，只在管理员自己改的时候变，不用定时刷新 */
+export function useSavedSearches() {
+  return useQuery({ queryKey: keys.savedSearches, queryFn: fetchSavedSearches });
 }
 
 /*
@@ -582,6 +590,49 @@ export function useMoveCategory() {
     mutationFn: ({ id, direction }: { id: number; direction: "up" | "down" }) =>
       call(api.categories[":id"].move.$post({ param: { id: String(id) }, json: { direction } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.categories }),
+  });
+}
+
+/** 常用搜索新建、改名、更新条件、调顺序、删除：都只动这一张列表 */
+export function useCreateSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; terms: SearchTerms }) =>
+      (await call(api["saved-searches"].$post({ json: { name: input.name, terms: { ...input.terms } } }))).savedSearch,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.savedSearches }),
+  });
+}
+
+export function useUpdateSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, name, terms }: { id: number; name?: string; terms?: SearchTerms }) =>
+      (
+        await call(
+          api["saved-searches"][":id"].$patch({
+            param: { id: String(id) },
+            json: { name, terms: terms && { ...terms } },
+          }),
+        )
+      ).savedSearch,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.savedSearches }),
+  });
+}
+
+export function useDeleteSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => call(api["saved-searches"][":id"].$delete({ param: { id: String(id) } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.savedSearches }),
+  });
+}
+
+export function useMoveSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, direction }: { id: number; direction: "up" | "down" }) =>
+      call(api["saved-searches"][":id"].move.$post({ param: { id: String(id) }, json: { direction } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.savedSearches }),
   });
 }
 

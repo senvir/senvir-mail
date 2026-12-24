@@ -134,6 +134,13 @@
       "when": 1797916256681,
       "tag": "0018_sudden_mulholland_black",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798082962293,
+      "tag": "0019_illegal_tyger_tiger",
+      "breakpoints": true
     }
   ]
 }

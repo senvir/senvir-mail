@@ -16,6 +16,7 @@ import {
   FORWARD_TARGETS,
   INBOX,
   MAILBOXES,
+  SAVED_SEARCHES,
   SENDERS,
   sampleMails,
 } from "./samples";
@@ -25,7 +26,7 @@ type Call = <T>(method: string, path: string, json?: unknown) => Promise<T>;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** 第一次开机时放进去的样例：分类、邮箱、信、设置页里的内容（数据在 samples.ts）。能调后台接口的都调后台自己的接口 */
+/** 第一次开机时放进去的样例：分类、邮箱、常用搜索、信、设置页里的内容（数据在 samples.ts）。能调后台接口的都调后台自己的接口 */
 export async function seed(
   env: Env,
   call: Call,
@@ -79,6 +80,12 @@ export async function seed(
     if (forward) {
       await call("PATCH", `/api/mailboxes/${mailbox.id}`, { forwardTargetId: need(targetIds.get(forward), forward) });
     }
+  }
+
+  for (const { name, terms } of SAVED_SEARCHES) {
+    const { place, ...rest } = terms;
+    const where = place === undefined ? {} : { place: `category:${need(categoryIds.get(place), place)}` };
+    await call("POST", "/api/saved-searches", { name, terms: { ...rest, ...where } });
   }
 
   // 外部邮箱：令牌是假的，状态和最近来信时间在信放完以后再写

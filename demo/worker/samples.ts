@@ -1,7 +1,7 @@
 import type { MimeInput } from "./mime";
 
 /**
- * 演示版的样例数据：分类、邮箱、设置页里的样例，以及 48 封样例信。
+ * 演示版的样例数据：分类、邮箱、常用搜索、设置页里的样例，以及 48 封样例信。
  * 地址只用保留的示例域名（example.com、example.net、*.example），发件服务的名字全是虚构的。
  */
 
@@ -55,6 +55,22 @@ const mailboxes = [
   { address: "plain-otter-19@mail.example", category: "测试", memo: "接口调试" },
 ] as const satisfies readonly Mailbox[];
 export const MAILBOXES: readonly Mailbox[] = mailboxes;
+
+interface SavedSearch {
+  name: string;
+  terms: {
+    unread?: true;
+    attachment?: true;
+    /** 在哪个分类里（分类的名字） */
+    place?: Mailbox["category"];
+  };
+}
+
+/** 侧栏「常用搜索」里的两个样例 */
+export const SAVED_SEARCHES: readonly SavedSearch[] = [
+  { name: "收件箱未读", terms: { unread: true, place: INBOX } },
+  { name: "带附件的邮件", terms: { attachment: true } },
+];
 
 /** 设置页里的转发目标：两个已验证，一个还没验证（没有邮箱在转发到它） */
 export const FORWARD_TARGETS = [

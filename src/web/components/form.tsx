@@ -65,7 +65,7 @@ export function FieldLabel({ tip, className, children }: { tip?: string; classNa
 }
 
 /** 全站同款的折叠箭头，展开时转向下。open 不给时看它所在的 <details> 开没开（只看自己那一层，套在别的折叠块里也不会跟着转） */
-function DisclosureChevron({ open }: { open?: boolean }) {
+export function DisclosureChevron({ open }: { open?: boolean }) {
   return (
     <ChevronRight
       aria-hidden="true"
