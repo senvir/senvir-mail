@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import type { ExternalAccount } from "@/lib/queries";
+import { matchesAddress, unreadFirst } from "./format";
 
 type ReasonKey =
   | "external.reason.invalid_grant"
@@ -61,11 +62,7 @@ export function externalOptions(
 ): ExternalOption[] {
   const needle = query.trim().toLowerCase();
   return accounts
-    .filter(
-      (account) =>
-        account.categoryId === categoryId &&
-        (!needle || account.address.includes(needle) || account.memo.toLowerCase().includes(needle)),
-    )
+    .filter((account) => account.categoryId === categoryId && matchesAddress(account, needle))
     .map((account) => ({
       id: account.addressId,
       address: account.address,
@@ -74,5 +71,5 @@ export function externalOptions(
       reason: account.statusReason,
       unread: account.unread,
     }))
-    .sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0) || a.address.localeCompare(b.address));
+    .sort(unreadFirst);
 }

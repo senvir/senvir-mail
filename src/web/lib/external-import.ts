@@ -1,4 +1,4 @@
-import { EXTERNAL_CLIENT_ID_PATTERN, EXTERNAL_IMPORT_ADDRESS, EXTERNAL_TOKEN_MAX } from "../../shared/rules";
+import { EMAIL_MAX, EXTERNAL_CLIENT_ID_PATTERN, EXTERNAL_IMPORT_ADDRESS, EXTERNAL_TOKEN_MAX } from "../../shared/rules";
 
 /** 一行能导入的号：只留邮箱、应用编号、令牌。密码在这里就丢了，不会进页面状态，更不会送给服务器 */
 export interface ImportRow {
@@ -48,7 +48,7 @@ export function parseImport(text: string): ImportPreview {
     // 第二段是密码：不读、不留
     const [email = "", , clientId = "", token = ""] = parts;
     const address = email.toLowerCase();
-    if (address.length > 254 || !EXTERNAL_IMPORT_ADDRESS.test(address)) reject("address");
+    if (address.length > EMAIL_MAX || !EXTERNAL_IMPORT_ADDRESS.test(address)) reject("address");
     else if (!EXTERNAL_CLIENT_ID_PATTERN.test(clientId)) reject("clientId");
     else if (!token || token.length > EXTERNAL_TOKEN_MAX || /\s/.test(token)) reject("token");
     else if (firstLine.has(address)) reject("duplicate", firstLine.get(address));

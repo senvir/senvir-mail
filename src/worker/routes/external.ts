@@ -3,10 +3,10 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 
 import {
+  EMAIL_MAX,
   EXTERNAL_CLIENT_ID_PATTERN,
   EXTERNAL_IMPORT_ADDRESS,
   EXTERNAL_TOKEN_MAX,
-  INBOX_CATEGORY_ID,
   MEMO_MAX,
 } from "../../shared/rules";
 import { categoryExists } from "../categories";
@@ -22,13 +22,13 @@ import {
 import { externalHub, type StartError } from "../external/hub";
 import { OUTLOOK_CLIENT_ID } from "../external/outlook/adapter";
 import { pushSummary } from "../external/push";
-import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, categoryIdOrInbox, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 /** 登录会话的编号（输码、复制网址都一样）：ExternalHub 生成的 UUID */
 const SESSION_ID = /^[0-9a-f-]{36}$/;
 /** 粘回来的网址最长这么长：微软跳回的网址只有一两千个字符 */
 const PASTED_MAX = 4096;
-const categoryBody = z.object({ categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID) });
+const categoryBody = z.object({ categoryId: categoryIdOrInbox });
 /**
  * 按实际读到的字节数限请求体（分块传输没有 content-length 也挡得住）：
  * 导入一行最多一个 8192 字符的令牌，批量操作最多 200 个编号，都远用不到这么多
@@ -45,14 +45,14 @@ const batchIds = addressIds.transform((ids) => [...new Set(ids)]);
  * 格式不对一律回 400，不把请求里的内容带进回复
  */
 const importLine = z.object({
-  address: z.string().trim().toLowerCase().max(254).regex(EXTERNAL_IMPORT_ADDRESS),
+  address: z.string().trim().toLowerCase().max(EMAIL_MAX).regex(EXTERNAL_IMPORT_ADDRESS),
   clientId: z
     .string()
     .trim()
     .regex(EXTERNAL_CLIENT_ID_PATTERN)
     .transform((id) => id.toLowerCase()),
   token: z.string().trim().min(1).max(EXTERNAL_TOKEN_MAX),
-  categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID),
+  categoryId: categoryIdOrInbox,
 });
 
 /**

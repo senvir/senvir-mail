@@ -385,10 +385,6 @@ export const en: Messages = {
     notFoundTitle: "No such mailbox",
     notFoundBody: "It may have been deleted.",
   },
-  live: {
-    label: "Live",
-    hint: "New mail shows up on its own, no refresh needed",
-  },
   address: {
     switch: "Switch address",
     noMatch: "No matching address",

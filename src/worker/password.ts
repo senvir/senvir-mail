@@ -3,7 +3,7 @@
  * 只在 Durable Object 里调用：普通 Worker 免费套餐每次只有 10 ms CPU，实测算一次约 17 ms，会超。
  */
 
-import { fromBase64, toBase64 } from "./crypto";
+import { fromBase64, toBase64 } from "../shared/base64";
 
 export interface PasswordRecord {
   algo: "pbkdf2-sha256";

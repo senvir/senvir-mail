@@ -1,12 +1,12 @@
-import { asc, eq, max } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { SAVED_SEARCH_NAME_MAX } from "../../shared/rules";
 import { isEmptyTerms, type SearchTerms, termsFromSearch } from "../../shared/search-terms";
-import { moveInOrder } from "../db";
+import { moveInOrder, nextPosition } from "../db";
 import { savedSearches } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
+import { type AppEnv, idParam, jsonBody, moveBody, requireAuth } from "./common";
 
 const savedName = z.string().trim().min(1).max(SAVED_SEARCH_NAME_MAX);
 // 条件按搜索结果页网址里的写法收：认识的留下，格式不对的当没写；一个条件都没有的存了也搜不了
@@ -44,13 +44,13 @@ export const savedSearchRoutes = new Hono<AppEnv>()
   .post("/", jsonBody(z.object({ name: savedName, terms: savedTerms })), async (c) => {
     const db = c.var.db;
     const input = c.req.valid("json");
-    const last = await db
-      .select({ position: max(savedSearches.position) })
-      .from(savedSearches)
-      .get();
     const row = await db
       .insert(savedSearches)
-      .values({ name: input.name, terms: JSON.stringify(input.terms), position: (last?.position ?? 0) + 1 })
+      .values({
+        name: input.name,
+        terms: JSON.stringify(input.terms),
+        position: await nextPosition(db, savedSearches),
+      })
       .returning(savedColumns)
       .get();
     return c.json({ savedSearch: toSaved(row) }, 201);
@@ -70,10 +70,7 @@ export const savedSearchRoutes = new Hono<AppEnv>()
       const input = c.req.valid("json");
       const row = await c.var.db
         .update(savedSearches)
-        .set({
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.terms !== undefined ? { terms: JSON.stringify(input.terms) } : {}),
-        })
+        .set({ name: input.name, terms: input.terms === undefined ? undefined : JSON.stringify(input.terms) })
         .where(eq(savedSearches.id, id))
         .returning(savedColumns)
         .get();
@@ -95,7 +92,7 @@ export const savedSearchRoutes = new Hono<AppEnv>()
   })
 
   /** 上移 / 下移：和相邻的一项换位置 */
-  .post("/:id/move", jsonBody(z.object({ direction: z.enum(["up", "down"]) })), async (c) => {
+  .post("/:id/move", jsonBody(moveBody), async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null || !(await moveInOrder(c.var.db, savedSearches, id, c.req.valid("json").direction))) {
       return c.json({ error: "not_found" as const }, 404);

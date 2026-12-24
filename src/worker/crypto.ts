@@ -1,23 +1,12 @@
-/** 几个小的密码学帮手：算摘要、签名、比较。都用运行时自带的 Web Crypto。（生成随机串在 shared/random.ts，页面也要用） */
+/** 几个小的密码学帮手：算摘要、比较。都用运行时自带的 Web Crypto。（生成随机串在 shared/random.ts，页面也要用） */
 
 const encoder = new TextEncoder();
 
 const toHex = (buffer: ArrayBuffer) =>
   Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
 
-export const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-export const fromBase64 = (value: string) => Uint8Array.from(atob(value), (ch) => ch.charCodeAt(0));
-
 export async function sha256Hex(value: string): Promise<string> {
   return toHex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
-}
-
-/** 用密钥给一段文字签名（HMAC-SHA256）。别人不知道密钥就伪造不出同样的签名 */
-export async function hmacHex(secret: string, value: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
-  return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
 }
 
 /**

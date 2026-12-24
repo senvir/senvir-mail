@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Clock,
   Download,
-  Ellipsis,
   Mail,
   MailOpen,
   Paperclip,
@@ -27,17 +26,13 @@ import { type EmbeddedImages, MailBody } from "@/components/mail/mail-body";
 import { MailTags } from "@/components/mail/mail-row";
 import { RawActions } from "@/components/mail/raw-actions";
 import { SnoozeDialog } from "@/components/mail/snooze-dialog";
+import { MoreMenu } from "@/components/more-menu";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ApiError } from "@/lib/api";
 import { formatFullTime, formatSize } from "@/lib/format";
-import { adminFiles, type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
+import { adminFiles, safeFilename, useDownload } from "@/lib/mail-files";
 import {
   leavesScope,
   type MailDetail,
@@ -187,37 +182,24 @@ export function ReadingPane({
                   <IconAction icon={Trash2} label={t("inbox.delete")} onClick={() => setConfirmTrash(true)} />
                   {/* 手机上图标排放不下更多按钮：归档、稍后提醒这类不常用的操作收进"⋯" */}
                   {canOrganize ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t("inbox.more")}
-                          className="size-8 text-muted-foreground md:hidden"
-                        >
-                          <Ellipsis />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {canArchive ? (
-                          <DropdownMenuItem onSelect={archive}>
-                            {mail.archived ? <ArchiveX /> : <Archive />}
-                            {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
-                          </DropdownMenuItem>
-                        ) : null}
-                        <DropdownMenuItem onSelect={() => setSnoozing(true)}>
-                          <Clock />
-                          {snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                    <MoreMenu label={t("inbox.more")} align="start" className="md:hidden">
+                      {canArchive ? (
+                        <DropdownMenuItem onSelect={archive}>
+                          {mail.archived ? <ArchiveX /> : <Archive />}
+                          {mail.archived ? t("inbox.unarchive") : t("inbox.archive")}
                         </DropdownMenuItem>
-                        {snoozedNow ? (
-                          <DropdownMenuItem onSelect={unsnooze}>
-                            <AlarmClockOff />
-                            {t("inbox.snoozeCancel")}
-                          </DropdownMenuItem>
-                        ) : null}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      ) : null}
+                      <DropdownMenuItem onSelect={() => setSnoozing(true)}>
+                        <Clock />
+                        {snoozedNow ? t("inbox.snoozeChange") : t("inbox.snooze")}
+                      </DropdownMenuItem>
+                      {snoozedNow ? (
+                        <DropdownMenuItem onSelect={unsnooze}>
+                          <AlarmClockOff />
+                          {t("inbox.snoozeCancel")}
+                        </DropdownMenuItem>
+                      ) : null}
+                    </MoreMenu>
                   ) : null}
                 </>
               )
@@ -247,7 +229,6 @@ export function ReadingPane({
                 <RawActions
                   key={mail.id}
                   mail={mail}
-                  files={adminFiles}
                   missingHint={mail.storageEnabled ? t("inbox.noRaw") : t("inbox.needStorage")}
                 />
               </>
@@ -267,7 +248,6 @@ export function ReadingPane({
           <MailArticle
             key={mail.id}
             mail={mail}
-            files={adminFiles}
             blockImages={settings.data?.blockRemoteImages ?? true}
             // 只看一个邮箱时整页都是同一个号，读信时也不标 Outlook
             outlookTag={scope.kind !== "mailbox"}
@@ -339,8 +319,8 @@ function EnvelopeArt() {
   );
 }
 
-/** 一封信没读出来（后台和匿名页共用）：信已经不在了就直说，别的情况给一个"重试" */
-export function MailLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+/** 一封信没读出来：信已经不在了就直说，别的情况给一个"重试" */
+function MailLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
@@ -365,7 +345,7 @@ const EMBEDDED_MAX = 40;
  * 正文里用 cid: 引用的随信图片：一张张从附件里取回来，变成本页面的临时地址，交给正文去填。
  * 这封信没有原文（取不了）时返回 null。
  */
-function useEmbeddedImages(mail: MailDetail, files: MailFiles): EmbeddedImages | null {
+function useEmbeddedImages(mail: MailDetail): EmbeddedImages | null {
   const [urls, setUrls] = useState<EmbeddedImages>({});
   const { id, hasRaw, htmlBody, attachments } = mail;
   const wanted = useMemo(
@@ -383,7 +363,7 @@ function useEmbeddedImages(mail: MailDetail, files: MailFiles): EmbeddedImages |
     let alive = true;
     const made: string[] = [];
     for (const { cid, index } of wanted) {
-      files.attachment(id, index).then(
+      adminFiles.attachment(id, index).then(
         (blob) => {
           if (!alive) return;
           const url = URL.createObjectURL(blob);
@@ -398,26 +378,18 @@ function useEmbeddedImages(mail: MailDetail, files: MailFiles): EmbeddedImages |
       alive = false;
       for (const url of made) URL.revokeObjectURL(url);
     };
-  }, [wanted, files, id]);
+  }, [wanted, id]);
   return hasRaw ? urls : null;
 }
 
-/**
- * 一封邮件的内容：主题、发件人、验证码、正文、附件。后台的读信区和匿名页的读信页共用。
- * files：从哪儿取这封信的附件。isAdmin：看信的是不是后台里登录的管理员（匿名页的访客不是），
- * 决定提示里带不带"去设置"的链接、说不说"开通附件存储"这种只有管理员能办的事。
- */
-export function MailArticle({
+/** 一封邮件的内容：主题、发件人、验证码、正文、附件 */
+function MailArticle({
   mail,
-  files,
   blockImages,
-  isAdmin = true,
   outlookTag = true,
 }: {
   mail: MailDetail;
-  files: MailFiles;
   blockImages: boolean;
-  isAdmin?: boolean;
   /** 外部邮箱的信要不要标 Outlook */
   outlookTag?: boolean;
 }) {
@@ -428,10 +400,10 @@ export function MailArticle({
   // 附件在接口里的位置（第几个）要留着：下载时按它取
   const attached = mail.attachments.flatMap((file, index) => (file.inline ? [] : [{ file, index }]));
   const column = useRef<HTMLDivElement>(null);
-  const embedded = useEmbeddedImages(mail, files);
+  const embedded = useEmbeddedImages(mail);
   const { busy, failed, download } = useDownload();
-  // 这封信没有原文时，能不能靠"开通附件存储"解决：只有管理员、而且确实还没开通时才这么说
-  const canEnable = isAdmin && !mail.storageEnabled;
+  // 这封信没有原文时，能不能靠"开通附件存储"解决：只有确实还没开通时才这么说
+  const canEnable = !mail.storageEnabled;
 
   return (
     <article className={cn("pt-6 pb-10 md:pt-8 md:pb-12", PANE_PADDING)}>
@@ -469,7 +441,6 @@ export function MailArticle({
           text={mail.textBody}
           truncatedNote={mail.truncated ? t(mail.hasRaw ? "read.truncatedEml" : "read.truncated") : null}
           blockImages={blockImages}
-          isAdmin={isAdmin}
           title={subject}
           column={column}
           embedded={embedded}
@@ -509,7 +480,7 @@ export function MailArticle({
                         onClick={() =>
                           void download(
                             what,
-                            () => files.attachment(mail.id, index),
+                            () => adminFiles.attachment(mail.id, index),
                             safeFilename(file.filename, "attachment"),
                           )
                         }

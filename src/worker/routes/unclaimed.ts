@@ -5,17 +5,23 @@ import { z } from "zod";
 import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
 import { idIn } from "../db";
 import { addresses, messages } from "../db/schema";
-import { unclaimedMail } from "../mail/kind";
+import { lastMailAt, mailCount, unclaimedMail } from "../mail/kind";
+import { listColumns, toListItem } from "../mail/list";
+import { contains, searchNeedle } from "../mail/search";
 import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
-import { lastMailAt, mailCount } from "./mailboxes";
-import { contains, listColumns, searchNeedle, toListItem } from "./messages";
 
 /** 一次最多列出多少个地址；再多就靠搜索 */
 const UNCLAIMED_GROUPS_MAX = 50;
 /** 每个地址下面直接露出最近几封，其余点进去看 */
 const UNCLAIMED_PREVIEW = 3;
+/** 全局搜索（⌘K）里最多露出几个未认领地址 */
+const OPTIONS_MAX = 3;
 
 const isUnclaimed = (id: number) => and(eq(addresses.id, id), eq(addresses.kind, "unclaimed"));
+/** 未认领的地址；q 不为空就只要地址里含 q 的 */
+const matching = (q?: string) =>
+  and(eq(addresses.kind, "unclaimed"), q ? contains(addresses.address, searchNeedle(q)) : undefined);
+const byAddress = queryParams(z.object({ q: z.string().trim().max(100).optional() }));
 
 /**
  * 后台的"未认领"：发到没建过的地址的邮件（域名要设成"收进未认领"才会有）。
@@ -25,28 +31,24 @@ export const unclaimedRoutes = new Hono<AppEnv>()
   .use(requireAuth)
 
   /** 按地址分组，最近来信的排前面；q 按地址搜 */
-  .get("/", queryParams(z.object({ q: z.string().trim().max(100).optional() })), async (c) => {
+  .get("/", byAddress, async (c) => {
     const db = c.var.db;
     const { q } = c.req.valid("query");
-    const all = eq(addresses.kind, "unclaimed");
-    const last = lastMailAt.as("last_mail_at");
-    const [groups, totalAddresses, totalMessages] = await db.batch([
+    // 里面先按最近来信取出这一页的地址，外面才数封数：数封数要把这个地址的邮件读一遍，只给这一页的数，
+    // 不给所有未认领地址都数。外面这层也叫 addresses，mailCount 里写死的 addresses.id 才指到这一页上
+    const page = db
+      .select({ id: addresses.id, address: addresses.address, lastMailAt: lastMailAt.as("last_mail_at") })
+      .from(addresses)
+      .where(matching(q))
+      .orderBy(desc(sql`last_mail_at`), desc(addresses.id))
+      .limit(UNCLAIMED_GROUPS_MAX)
+      .as("addresses");
+    const [groups, totalAddresses] = await db.batch([
       db
-        .select({
-          id: addresses.id,
-          address: addresses.address,
-          messages: mailCount,
-          lastMailAt: last,
-        })
-        .from(addresses)
-        .where(and(all, q ? contains(addresses.address, searchNeedle(q)) : undefined))
-        .orderBy(desc(sql`last_mail_at`), desc(addresses.id))
-        .limit(UNCLAIMED_GROUPS_MAX),
-      db.select({ n: count() }).from(addresses).where(all),
-      db
-        .select({ n: count() })
-        .from(messages)
-        .where(and(isNull(messages.deletedAt), unclaimedMail(db))),
+        .select({ id: page.id, address: page.address, messages: mailCount, lastMailAt: page.lastMailAt })
+        .from(page)
+        .orderBy(desc(page.lastMailAt), desc(page.id)),
+      db.select({ n: count() }).from(addresses).where(matching()),
     ]);
 
     // 每个地址最近的几封：按地址一个个去取它最新的那几行，不会把这些地址的邮件全读一遍
@@ -73,8 +75,32 @@ export const unclaimedRoutes = new Hono<AppEnv>()
         ...g,
         latest: latest.filter((m) => m.addressId === g.id).map(toListItem),
       })),
-      total: { addresses: totalAddresses[0]?.n ?? 0, messages: totalMessages[0]?.n ?? 0 },
+      total: { addresses: totalAddresses[0]?.n ?? 0 },
     });
+  })
+
+  /**
+   * 未认领里一共有几封信（回收站里的不算），未认领页头部的合计用。要把这些信都数一遍，
+   * 所以不放进上面那个来一封新信就重拉的列表里。和下面的 /options 一样要写在 /:id 前面
+   */
+  .get("/totals", async (c) => {
+    const row = await c.var.db
+      .select({ n: count() })
+      .from(messages)
+      .where(and(isNull(messages.deletedAt), unclaimedMail(c.var.db)))
+      .get();
+    return c.json({ messages: row?.n ?? 0 });
+  })
+
+  /** 全局搜索（⌘K）按地址找：只要编号和地址，顺序和上面的列表一样。要写在 /:id 前面，不然会被它接走 */
+  .get("/options", byAddress, async (c) => {
+    const items = await c.var.db
+      .select({ id: addresses.id, address: addresses.address })
+      .from(addresses)
+      .where(matching(c.req.valid("query").q))
+      .orderBy(desc(lastMailAt), desc(addresses.id))
+      .limit(OPTIONS_MAX);
+    return c.json({ items });
   })
 
   .get("/:id", async (c) => {

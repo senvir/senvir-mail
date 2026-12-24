@@ -8,7 +8,7 @@ import { CodeInput, ResetSteps } from "@/components/totp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
-import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
+import { newPasswordProblem, passwordFailureText, usePasswordFailure } from "@/lib/errors";
 import { useLogin, useResetAdmin, useSetupPassword } from "@/lib/queries";
 
 /** 登录前那几个页面共用的顶栏：logo，右边是语言和外观；中间可以放一句"现在在做什么" */
@@ -66,7 +66,6 @@ export function SetupScreen() {
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
   const passwordId = useId();
-  const againId = useId();
   const hintId = useId();
 
   const submit = (event: FormEvent) => {
@@ -105,19 +104,18 @@ export function SetupScreen() {
             {t("auth.passwordHint")}
           </p>
         </div>
-        <div className="grid gap-1.5">
-          <label htmlFor={againId} className="font-medium text-sm">
-            {t("auth.passwordAgain")}
-          </label>
-          <Input
-            id={againId}
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(event) => setAgain(event.target.value)}
-            className="bg-card"
-          />
-        </div>
+        <Field label={t("auth.passwordAgain")}>
+          {(againId) => (
+            <Input
+              id={againId}
+              type="password"
+              autoComplete="new-password"
+              value={again}
+              onChange={(event) => setAgain(event.target.value)}
+              className="bg-card"
+            />
+          )}
+        </Field>
         <ErrorText>{error}</ErrorText>
         <Button type="submit" disabled={setup.isPending}>
           {t("auth.setupSubmit")}
@@ -148,11 +146,7 @@ function ResetForm() {
       { code, password },
       {
         onError: (cause) =>
-          setError(
-            errorCode(cause) === "no_reset"
-              ? t("auth.noReset")
-              : (passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause))),
-          ),
+          setError(errorCode(cause) === "no_reset" ? t("auth.noReset") : passwordFailureText(t, cause)),
       },
     );
   };
@@ -215,6 +209,7 @@ export function LoginScreen({ totp, reset }: { totp: boolean; reset: boolean }) 
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(reset);
+  const failPassword = usePasswordFailure(setPassword, setError);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -227,8 +222,7 @@ export function LoginScreen({ totp, reset }: { totp: boolean; reset: boolean }) 
           const reason = errorCode(cause);
           // 验证码每 30 秒换一个，错了一定要重输；密码只在它自己错了或被限制时才清掉
           if (reason === "wrong_code" || reason === "locked") setCode("");
-          if (reason === "wrong_password" || reason === "locked") setPassword("");
-          setError(passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause)));
+          failPassword(cause);
         },
       },
     );

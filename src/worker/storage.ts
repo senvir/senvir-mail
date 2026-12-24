@@ -1,8 +1,6 @@
-import { inArray } from "drizzle-orm";
-
 import { randomToken } from "../shared/random";
 import { FILES_LIMIT_GB, percentOf, STORAGE_FULL_RATIO, STORAGE_WARN_RATIO, type StorageLevel } from "../shared/rules";
-import { type Db, getSetting, IDS_PER_STATEMENT } from "./db";
+import { type Db, getSetting, idIn } from "./db";
 import { rawOrphans } from "./db/schema";
 
 /**
@@ -71,8 +69,6 @@ export async function sweepRawOrphans(env: Env, db: Db, max = 1000): Promise<num
   const keys = rows.map((row) => row.key);
   // R2 一次最多删 1000 个；删一个本来就不在的文件不算错
   await bucket.delete(keys);
-  for (let i = 0; i < keys.length; i += IDS_PER_STATEMENT) {
-    await db.delete(rawOrphans).where(inArray(rawOrphans.key, keys.slice(i, i + IDS_PER_STATEMENT)));
-  }
+  await db.delete(rawOrphans).where(idIn(rawOrphans.key, keys));
   return keys.length;
 }

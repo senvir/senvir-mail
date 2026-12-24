@@ -19,8 +19,8 @@ import { findCategory } from "../categories";
 import { sha256Hex } from "../crypto";
 import { type Db, getSetting, realDomain } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, domains, messages } from "../db/schema";
+import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "../mail/list";
 import { idParam, queryParams } from "./common";
-import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
 
 /** 设置里"每把密钥每分钟最多几次请求"存在这个键下 */
 export const API_PER_MINUTE_KEY = "api.perMinute";

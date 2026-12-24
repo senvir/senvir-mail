@@ -93,6 +93,9 @@ export const keys = {
   detail: (id: number) => ["messages", "detail", id] as const,
   unclaimed: ["unclaimed"] as const,
   unclaimedList: (q: string) => ["unclaimed", "list", q] as const,
+  unclaimedMatches: (q: string) => ["unclaimed", "options", q] as const,
+  /** 未认领页头部的封数合计。键不挂在 unclaimed 下面：来新邮件时未认领列表会跟着重拉，这个要把信都数一遍，不跟着刷新 */
+  unclaimedTotal: ["unclaimed-total"] as const,
   unclaimedAddress: (id: number) => ["unclaimed", "address", id] as const,
   /** 首次引导走到第几步、测试邮件到了没有 */
   setup: ["setup"] as const,
@@ -127,6 +130,8 @@ const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
 const fetchStorage = () => call(api.storage.$get());
 const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q } : {} }));
+const fetchUnclaimedMatches = async (q: string) => (await call(api.unclaimed.options.$get({ query: { q } }))).items;
+const fetchUnclaimedTotal = async () => (await call(api.unclaimed.totals.$get())).messages;
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
@@ -152,7 +157,6 @@ const fetchExternalTotals = async () =>
 const fetchExternalReceiving = () => call(api.external.receiving.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
-export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
 export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
 export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
@@ -169,7 +173,6 @@ export type MailDetail = Awaited<ReturnType<typeof fetchDetail>>;
 export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"][number];
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
-export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
 export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
 export type ExternalReceiving = Awaited<ReturnType<typeof fetchExternalReceiving>>;
 
@@ -254,14 +257,37 @@ export function useMailList(scope: MailScope, filter: MailFilter, q: string) {
   });
 }
 
-/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"）；enabled 给 false 就先不查 */
-export function useUnclaimedList(q: string, keep = false, enabled = true) {
+/** keep：搜索词变了、新结果还没回来时先接着给上一批（地址下拉里边打字边搜用，不闪"加载中"） */
+export function useUnclaimedList(q: string, keep = false) {
   return useQuery({
     queryKey: keys.unclaimedList(q),
     queryFn: () => fetchUnclaimed(q),
     refetchInterval: usePollInterval(),
     placeholderData: keep ? keepPreviousData : undefined,
-    enabled,
+  });
+}
+
+/** 全局搜索里按地址找到的未认领地址（只有编号和地址，最多几个）。新结果回来前先留着上一批；q 为空不查 */
+export function useUnclaimedMatches(q: string) {
+  return useQuery({
+    queryKey: keys.unclaimedMatches(q),
+    queryFn: () => fetchUnclaimedMatches(q),
+    refetchInterval: usePollInterval(),
+    placeholderData: keepPreviousData,
+    enabled: q !== "",
+  });
+}
+
+/**
+ * 未认领里一共几封信，只有未认领页头部的合计用。要把信都数一遍，所以不定时刷新、不跟着新邮件刷新：
+ * 打开页面时拉一次，删除、建成邮箱之后再拉（refreshMailData）
+ */
+export function useUnclaimedTotal() {
+  return useQuery({
+    queryKey: keys.unclaimedTotal,
+    queryFn: fetchUnclaimedTotal,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -275,16 +301,28 @@ export function useUnclaimedAddress(id: number) {
 
 /**
  * 把分类、邮箱、邮件列表、未认领和各处的数字都重新拉一遍。两种时候用：
- * 来了新邮件（或者实时连接断过又连上）；未认领里的地址变了（删除、建成邮箱）。
+ * 实时连接断过又连上（断着时别的设备可能改过分类）；未认领里的地址变了（删除、建成邮箱）。
  * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
+  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed, keys.unclaimedTotal]) {
     void qc.invalidateQueries({ queryKey });
   }
   // 外部邮箱列表的键是"收信方式"的前缀：不加 exact 会连带它一起重拉，每封新信都多叫一次 ExternalHub
   void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true });
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
+}
+
+/**
+ * 实时连接推来了新邮件：重拉邮件列表、未认领、邮箱和各处的数字。新邮件改不了分类，所以不碰分类。
+ * 页面在后台时只标成过期、不重拉，切回来时窗口焦点的重拉会补上
+ */
+export function refreshOnNewMail(qc: QueryClient) {
+  const refetchType = document.visibilityState === "hidden" ? "none" : "active";
+  for (const queryKey of [keys.lists, keys.counts, keys.unclaimed, keys.mailboxes]) {
+    void qc.invalidateQueries({ queryKey, refetchType });
+  }
+  void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true, refetchType });
 }
 
 /** 外部邮箱有号的状态变了：重新拉红点和页签上的数字（计数）、外部邮箱列表、推送状态。不动邮件列表 */
@@ -439,9 +477,11 @@ export function useMailAction() {
     },
     onSettled: (_data, error, { ids, action, quiet }, outcome) => {
       if (error && outcome) outcome.failed = true;
-      // 未读数（侧栏、分类、邮箱下拉）和未认领的数字要跟着变；星标不影响这些，就不用重新数
+      // 未读数（侧栏、邮箱下拉）要跟着变；星标不影响，就不用重新数。
+      // 未认领和存储的数字只在邮件被删或恢复时变；分类里没有未读数，这里不用管
       if (action !== "star" && action !== "unstar") {
-        for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
+        void qc.invalidateQueries({ queryKey: keys.mailboxes });
+        if (movesMail(action)) void qc.invalidateQueries({ queryKey: keys.counts });
       }
       // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除、归档、取消归档、设置和取消提醒也让列表重新拉（已归档页、稍后提醒页和各分类都要变）
       const snoozing = action === "snooze" || action === "unsnooze";
@@ -493,7 +533,8 @@ function refreshAfterMailboxPatch(
     void qc.invalidateQueries({ queryKey: keys.forwardTargets });
   }
   if (patch.categoryId !== undefined) return refreshAfterMove(qc);
-  return qc.invalidateQueries({ queryKey: keys.mailboxes });
+  // 加 exact：键前缀下还挂着每个邮箱的封数，这些改动改不了它，不跟着重拉
+  return qc.invalidateQueries({ queryKey: keys.mailboxes, exact: true });
 }
 
 export function useUpdateMailbox() {
@@ -751,13 +792,11 @@ export const startExternalDevice = () => call(api.external.device.$post());
 export const pollExternalDevice = (sessionId: string, categoryId: number) =>
   call(api.external.device[":id"].poll.$post({ param: { id: sessionId }, json: { categoryId } }));
 
-const checkExternalAccount = (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } }));
-
 /** 立即检查一个号；查完新信可能已经收进来了，邮件列表和各处未读都重拉 */
 export function useCheckExternalAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => checkExternalAccount(id),
+    mutationFn: (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } })),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.externalTotals });
       return refreshMailData(qc);
@@ -834,14 +873,11 @@ export function useExternalBatch() {
 /** 批量删除前要告诉用户一共会删几封信（回收站里的也算） */
 export async function fetchExternalStatsMany(ids: number[]) {
   let messages = 0;
-  for (let i = 0; i < ids.length; i += ADDRESS_BATCH_MAX) {
-    messages += (await call(api.external.stats.$post({ json: { ids: ids.slice(i, i + ADDRESS_BATCH_MAX) } }))).messages;
-  }
+  await inBatches(ids, async (chunk) => {
+    messages += (await call(api.external.stats.$post({ json: { ids: chunk } }))).messages;
+  });
   return { messages };
 }
-
-/** 新建邮箱设置里能改的项 */
-export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 
 /** 改设置：只传要改的那几项，服务器返回改完后的全部设置 */
 export function useUpdateSettings() {
@@ -849,7 +885,7 @@ export function useUpdateSettings() {
   return useMutation({
     mutationFn: (patch: {
       blockRemoteImages?: boolean;
-      newMailbox?: NewMailboxSettingsPatch;
+      newMailbox?: Partial<NewMailboxSettings>;
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;

@@ -2,17 +2,6 @@ import { useCallback, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 
-/**
- * 取一封信的原文和附件（要接了附件存储才取得到）。
- * 后台和匿名页走的接口不一样（匿名页要带设备钥匙），所以各有一套；读信的界面只认这个形状，不管自己在哪一边。
- */
-export interface MailFiles {
-  /** 整封原文。view：只要开头一段（"查看原始邮件"用）；否则是完整的 .eml */
-  raw(id: number, view: boolean): Promise<Blob>;
-  /** 第 index 个附件（按读信接口给的 attachments 的顺序数） */
-  attachment(id: number, index: number): Promise<Blob>;
-}
-
 interface FileResponse {
   ok: boolean;
   status: number;
@@ -20,7 +9,7 @@ interface FileResponse {
 }
 
 /** 发一个请求，把回来的内容当文件收下；失败（网络不通或接口报错）时抛 ApiError，和 call() 一样 */
-export async function fetchFile(request: Promise<FileResponse>): Promise<Blob> {
+async function fetchFile(request: Promise<FileResponse>): Promise<Blob> {
   let res: FileResponse;
   try {
     res = await request;
@@ -31,10 +20,13 @@ export async function fetchFile(request: Promise<FileResponse>): Promise<Blob> {
   return res.blob();
 }
 
-export const adminFiles: MailFiles = {
-  raw: (id, view) =>
+/** 取一封信的原文和附件（要接了附件存储才取得到） */
+export const adminFiles = {
+  /** 整封原文。view：只要开头一段（"查看原始邮件"用）；否则是完整的 .eml */
+  raw: (id: number, view: boolean) =>
     fetchFile(api.messages[":id"].raw.$get({ param: { id: String(id) }, query: view ? { view: "1" } : {} })),
-  attachment: (id, index) =>
+  /** 第 index 个附件（按读信接口给的 attachments 的顺序数） */
+  attachment: (id: number, index: number) =>
     fetchFile(api.messages[":id"].attachments[":index"].$get({ param: { id: String(id), index: String(index) } })),
 };
 

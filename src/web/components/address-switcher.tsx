@@ -2,9 +2,9 @@ import { Check, ChevronDown, type LucideIcon, Search } from "lucide-react";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressText } from "@/components/address-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +19,7 @@ export interface AddressOption {
   group?: string;
 }
 
-/** 按搜索词查出能切过去的地址。长期邮箱、匿名地址、未认领各接各的列表查询，这个组件不关心数据从哪来。 */
+/** 按搜索词查出能切过去的地址。邮箱、未认领各接各的列表查询，这个组件不关心数据从哪来。 */
 export type UseAddressOptions = (q: string) => { options: AddressOption[]; more: boolean; pending: boolean };
 
 /** 面板最底下的一个入口（新建、去管理页） */
@@ -67,7 +67,6 @@ export function AddressSwitcher({
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [local, domain] = address ? splitAddress(address) : ["", ""];
   // 收起后把焦点还给标题，键盘用户不会"丢"到页面开头
   const close = () => {
     setOpen(false);
@@ -101,8 +100,7 @@ export function AddressSwitcher({
             <span className="min-w-0 truncate">{all?.label}</span>
           ) : (
             <span className="meta-text min-w-0 truncate">
-              {local}
-              <span className="font-normal text-muted-foreground">{domain}</span>
+              <AddressText address={address} />
             </span>
           )}
           <ChevronDown
@@ -229,7 +227,6 @@ function SwitchPanel({
           className="max-h-[min(18rem,50dvh)] overflow-y-auto p-1 pt-0"
         >
           {rows.map((row, index) => {
-            const [local, domain] = splitAddress(row.address);
             const isAll = row.id === ALL_ID;
             const heading = row.group && row.group !== rows[index - 1]?.group ? row.group : null;
             return (
@@ -259,8 +256,7 @@ function SwitchPanel({
                   ) : (
                     <>
                       <span className="meta-text min-w-0 truncate">
-                        {local}
-                        <span className="text-muted-foreground">{domain}</span>
+                        <AddressText address={row.address} />
                       </span>
                       <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.hint}</span>
                     </>

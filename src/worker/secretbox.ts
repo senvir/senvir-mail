@@ -4,7 +4,7 @@
  * 只在 Durable Object 里调用：实测算一次约 17 ms CPU，普通 Worker 免费套餐会超。
  */
 
-import { fromBase64, toBase64 } from "./crypto";
+import { fromBase64, toBase64 } from "../shared/base64";
 import { ITERATIONS } from "./password";
 
 export interface SecretBox {

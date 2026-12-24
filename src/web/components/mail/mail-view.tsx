@@ -350,7 +350,6 @@ export function MailView({
                   picked={picked?.has(mail.id) ?? false}
                   selecting={selecting}
                   showTo={scope.kind !== "mailbox"}
-                  toLink={scope.kind !== "mailbox"}
                   place={searching ? place(mail) : null}
                   canStar={!inTrash}
                   showArchived={mixed}

@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import { EMAIL_MAX } from "../../shared/rules";
 import { createAddress, listAddresses, listZones } from "../cloudflare";
 import { type Db, realDomain } from "../db";
 import { domains, forwardTargets } from "../db/schema";
@@ -64,7 +65,7 @@ export const forwardTargetRoutes = new Hono<AppEnv>()
   })
 
   /** 加一个转发目标。要用到 Cloudflare 密钥：没有解开着的密钥时回 key_required，页面会先要密码或让粘贴一把 */
-  .post("/", jsonBody(z.object({ email: z.email().max(254).toLowerCase() })), async (c) => {
+  .post("/", jsonBody(z.object({ email: z.email().max(EMAIL_MAX).toLowerCase() })), async (c) => {
     const db = c.var.db;
     const { email } = c.req.valid("json");
     // 转给自己这里收信的域名会绕圈：信转出去又被送回来

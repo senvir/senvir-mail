@@ -1,11 +1,12 @@
 import type { InferResponseType } from "hono/client";
-import { Ellipsis, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyButton, CopyIcon } from "@/components/copy";
-import { ErrorText, Field, linkClass } from "@/components/form";
+import { ErrorText, Field, NewTabLink } from "@/components/form";
+import { MoreMenu } from "@/components/more-menu";
 import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
 import { ToggleGroup } from "@/components/toggle-group";
@@ -18,16 +19,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
+import { type api, fallbackErrorKey } from "@/lib/api";
 import { pickDomain } from "@/lib/domains";
-import { passwordErrorText } from "@/lib/errors";
+import { usePasswordFailure } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import {
@@ -156,30 +152,16 @@ function ApiKeyList() {
                         : t("apiKeys.neverUsed")}
                     </td>
                     <td className={cn(settingsTable.td, "@max-lg:ml-auto text-right")}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t("apiKeys.more", { name: item.name })}
-                            title={t("apiKeys.more", { name: item.name })}
-                            className="size-8 text-muted-foreground"
-                          >
-                            <Ellipsis />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setRegenerating({ item, open: true })}>
-                            <RefreshCw />
-                            {t("apiKeys.regenerate")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setRemoving({ item, open: true })}>
-                            <Trash2 />
-                            {t("apiKeys.delete")}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <MoreMenu label={t("apiKeys.more", { name: item.name })} titled>
+                        <DropdownMenuItem onSelect={() => setRegenerating({ item, open: true })}>
+                          <RefreshCw />
+                          {t("apiKeys.regenerate")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setRemoving({ item, open: true })}>
+                          <Trash2 />
+                          {t("apiKeys.delete")}
+                        </DropdownMenuItem>
+                      </MoreMenu>
                     </td>
                   </tr>
                 ))}
@@ -302,15 +284,6 @@ function RadioList<T extends string>({
       ))}
     </fieldset>
   );
-}
-
-/** 密码出错时的说法，和两步验证那里一样；密码错了、被锁了就把密码框清空 */
-function usePasswordFailure(setPassword: (value: string) => void, setError: (value: string) => void) {
-  const { t } = useTranslation();
-  return (cause: unknown) => {
-    if (["wrong_password", "locked"].includes(errorCode(cause))) setPassword("");
-    setError(passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause)));
-  };
 }
 
 function PasswordField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -657,9 +630,9 @@ function HowToUse() {
         </div>
         <p className="text-muted-foreground text-xs">{t(`apiKeys.notes.${endpoint}`)}</p>
         <p className="text-muted-foreground text-xs">{t("apiKeys.accessNote")}</p>
-        <a href={docs} target="_blank" rel="noreferrer" className={cn(linkClass, "w-fit text-xs")}>
+        <NewTabLink href={docs} className="w-fit text-xs">
           {t("apiKeys.docsLink")}
-        </a>
+        </NewTabLink>
       </div>
     </SettingsBlock>
   );

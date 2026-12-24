@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { PASSWORD_MIN, TOTP_CODE } from "../../shared/rules";
+import { PASSWORD_MAX, PASSWORD_MIN, TOTP_CODE } from "../../shared/rules";
 import { createSession, deleteSession, getPasswordRecord, PASSWORD_KEY, savePasswordIfUnset } from "../auth";
 import { getSettings } from "../db";
 import type { PasswordRecord } from "../password";
@@ -16,6 +16,7 @@ import {
   confirmPassword,
   currentSession,
   jsonBody,
+  password,
   requireAuth,
   sessionToken,
   setSessionCookie,
@@ -23,8 +24,7 @@ import {
 } from "./common";
 
 /** 上限只是为了不让人拿超长字符串来耗 CPU */
-const newPassword = z.string().min(PASSWORD_MIN).max(256);
-const password = z.string().min(1).max(256);
+const newPassword = z.string().min(PASSWORD_MIN).max(PASSWORD_MAX);
 const code = z.string().trim().regex(TOTP_CODE);
 
 /** 库里记着的"上次重置用过的那个值"的摘要；没重置过是 null */
@@ -106,23 +106,27 @@ export const authRoutes = new Hono<AppEnv>()
    * 忘记密码 / 丢了两步验证时的重置（办法见 reset.ts）：填对在 Cloudflare 后台设的那串字，就换成新密码并直接登录。
    * 那串字猜错和密码输错共用一套次数限制，免得有人趁重置等着的那一会儿来猜。
    */
-  .post("/reset", jsonBody(z.object({ code: z.string().min(1).max(256), password: newPassword })), async (c) => {
-    const db = c.var.db;
-    const input = c.req.valid("json");
-    const mark = await pendingReset(c.env, appliedResetMark(await getSettings(db, [RESET_MARK_KEY])));
-    if (!mark) return c.json({ error: "no_reset" as const }, 409);
+  .post(
+    "/reset",
+    jsonBody(z.object({ code: z.string().min(1).max(PASSWORD_MAX), password: newPassword })),
+    async (c) => {
+      const db = c.var.db;
+      const input = c.req.valid("json");
+      const mark = await pendingReset(c.env, appliedResetMark(await getSettings(db, [RESET_MARK_KEY])));
+      if (!mark) return c.json({ error: "no_reset" as const }, 409);
 
-    const attempt = await takeAttempt(c, db);
-    if (attempt.locked) return attempt.locked;
-    if (!(await matchesReset(mark, input.code))) return attempt.failed("wrong_reset_code");
+      const attempt = await takeAttempt(c, db);
+      if (attempt.locked) return attempt.locked;
+      if (!(await matchesReset(mark, input.code))) return attempt.failed("wrong_reset_code");
 
-    // 重置会把所有登录状态和输错次数一起清掉，所以这里不用再单独清一次
-    await applyReset(db, mark, await hub(c.env).hashPassword(input.password));
-    clearActiveKey(c);
-    const session = await createSession(db);
-    setSessionCookie(c, session.token, session.expiresAt);
-    return c.json({ ok: true });
-  })
+      // 重置会把所有登录状态和输错次数一起清掉，所以这里不用再单独清一次
+      await applyReset(db, mark, await hub(c.env).hashPassword(input.password));
+      clearActiveKey(c);
+      const session = await createSession(db);
+      setSessionCookie(c, session.token, session.expiresAt);
+      return c.json({ ok: true });
+    },
+  )
 
   .post("/logout", async (c) => {
     const token = sessionToken(c);

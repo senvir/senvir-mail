@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 
 import { WS_PROTOCOL } from "../../shared/realtime";
-import { ADMIN_TAG, hub, TAGS_HEADER } from "../realtime";
+import { hub } from "../realtime";
 import { type AppEnv, currentSession } from "./common";
 
 /**
@@ -21,8 +21,6 @@ export const realtimeRoutes = new Hono<AppEnv>().get("/", async (c) => {
   if (!offered.includes(WS_PROTOCOL)) return c.json({ error: "invalid_input" as const }, 400);
   if (!(await currentSession(c, c.var.db))) return c.json({ error: "unauthorized" as const }, 401);
 
-  // 重新拼一个请求交过去：只带"升级成 WebSocket"和频道，cookie 不往后传
-  return hub(c.env).fetch("https://hub/connect", {
-    headers: { Upgrade: "websocket", [TAGS_HEADER]: ADMIN_TAG },
-  });
+  // 重新拼一个请求交过去：只带"升级成 WebSocket"，cookie 不往后传
+  return hub(c.env).fetch("https://hub/connect", { headers: { Upgrade: "websocket" } });
 });

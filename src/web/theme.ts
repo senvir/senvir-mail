@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { readLocal, writeLocal } from "./lib/local-storage";
+
 /** 深浅色三种选择：跟随系统 / 浅色 / 深色。存在浏览器本地，默认跟随系统。 */
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -8,12 +10,8 @@ const isMode = (value: string | null): value is ThemeMode =>
   value === "system" || value === "light" || value === "dark";
 
 function readMode(): ThemeMode {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return isMode(stored) ? stored : "system";
-  } catch {
-    return "system";
-  }
+  const stored = readLocal(STORAGE_KEY);
+  return isMode(stored) ? stored : "system";
 }
 
 let mode: ThemeMode = readMode();
@@ -42,11 +40,7 @@ export function getThemeMode(): ThemeMode {
 
 export function setThemeMode(next: ThemeMode) {
   mode = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, next);
-  } catch {
-    // 存不进就只在这次生效，不影响使用
-  }
+  writeLocal(STORAGE_KEY, next);
   apply();
   emit();
 }

@@ -531,6 +531,7 @@ export class ExternalService {
     return this.queues.run(accountQueueKey(accountId), async () => {
       // 没预料到的错：也要把下次检查往后排，不然闹钟会一直围着它转
       let result: ExternalCheckResult = { added: 0, failed: 0, status: "error", reason: "unknown", more: false };
+      let merged = false;
       try {
         result = await checkAccount(this.store, quota.env, accountId, {
           budget: quota.budget,
@@ -538,12 +539,23 @@ export class ExternalService {
           reauthorize: options.reauthorize,
           onReauthorized: options.onReauthorized,
           refresh: options.refresh,
+          nextCheckAt: (more) => {
+            merged = true;
+            return this.nextCheckAt(quota, more);
+          },
         });
         return result;
       } finally {
-        await this.scheduleNext(accountId, quota, result);
+        // 成功的检查已经把下次检查时间并进存结果的那次更新；那次写失败或写完之后出错的，结果都不是 ok，照旧在这里排
+        if (!(merged && result.status === "ok")) await this.scheduleNext(accountId, quota, result);
       }
     });
+  }
+
+  /** 下次检查时间：还有信没收完就几秒后，否则一个间隔（带随机）后 */
+  private async nextCheckAt(quota: Quota, more: boolean): Promise<Date> {
+    const delay = more ? MORE_DELAY_MS : nextDelayMs(await quota.interval());
+    return new Date(Date.now() + delay);
   }
 
   private async scheduleNext(accountId: number, quota: Quota, result: ExternalCheckResult): Promise<void> {
@@ -557,8 +569,7 @@ export class ExternalService {
       const until = new Date(Date.now() + result.retryAfterMs);
       return patchExternalAccount(db, accountId, { nextCheckAt: until, backoffUntil: until });
     }
-    const delay = result.more ? MORE_DELAY_MS : nextDelayMs(await quota.interval());
-    await patchExternalAccount(db, accountId, { nextCheckAt: new Date(Date.now() + delay) });
+    await patchExternalAccount(db, accountId, { nextCheckAt: await this.nextCheckAt(quota, result.more) });
   }
 
   private async recordRun(record: RunRecord, intervalMinutes: number): Promise<void> {

@@ -1,6 +1,6 @@
+import { fromBase64Url, toBase64Url } from "../../../shared/base64";
 import { randomToken } from "../../../shared/random";
 import type { ClientProblem } from "../../../shared/rules";
-import { fromBase64, toBase64 } from "../../crypto";
 import type {
   DeviceLoginCode,
   DevicePollResult,
@@ -114,9 +114,7 @@ function idTokenClaims(idToken: unknown): Record<string, unknown> {
   if (typeof idToken !== "string") return {};
   try {
     const payload = idToken.split(".")[1] ?? "";
-    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-    return JSON.parse(new TextDecoder().decode(fromBase64(padded))) as Record<string, unknown>;
+    return JSON.parse(new TextDecoder().decode(fromBase64Url(payload))) as Record<string, unknown>;
   } catch {
     return {};
   }
@@ -343,7 +341,7 @@ export const outlookAdapter: ExternalAdapter = {
     // PKCE：verifier 只在我们这里留着，微软只拿到它的 SHA-256；换令牌时拿 verifier 证明是同一个人
     const verifier = randomToken(48);
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-    const challenge = toBase64(digest).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const challenge = toBase64Url(digest);
     const state = randomToken(16);
     const query = new URLSearchParams({
       client_id: clientId,

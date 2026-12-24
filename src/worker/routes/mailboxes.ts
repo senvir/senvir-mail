@@ -2,7 +2,7 @@ import { and, asc, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { INBOX_CATEGORY_ID, LOCAL_PART, MEMO_MAX } from "../../shared/rules";
+import { LOCAL_PART, MEMO_MAX } from "../../shared/rules";
 import {
   defaultDomain,
   getAddressConfig,
@@ -18,15 +18,9 @@ import { countReauthAccounts } from "../external/accounts";
 import { unreadCount } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { dbUsage } from "../storage";
-import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
+import { type AppEnv, addressIds, categoryIdOrInbox, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
-
-/** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
-export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
-export const lastMailAt = sql<
-  number | null
->`(SELECT max(m.received_at) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
 
 const mailboxColumns = {
   id: addresses.id,
@@ -53,16 +47,9 @@ const mailboxPatch = z.object({
   categoryId: z.number().int().positive().optional(),
 });
 
-/** 只留传了的字段；一个都没传、转发目标还没验证、分类不存在，就给出错误码 */
+/** 一个都没传、转发目标还没验证、分类不存在，就给出错误码；没传的字段写库时会被跳过 */
 async function checkPatch(db: Db, input: z.infer<typeof mailboxPatch>) {
-  const patch = {
-    ...(input.memo !== undefined ? { memo: input.memo } : {}),
-    ...(input.paused !== undefined ? { paused: input.paused } : {}),
-    ...(input.forwardTargetId !== undefined ? { forwardTargetId: input.forwardTargetId } : {}),
-    ...(input.forwardKeep !== undefined ? { forwardKeep: input.forwardKeep } : {}),
-    ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-  };
-  if (Object.keys(patch).length === 0) return { error: "invalid_input" as const };
+  if (Object.values(input).every((value) => value === undefined)) return { error: "invalid_input" as const };
   if (input.forwardTargetId != null) {
     // 没验证的目标 Cloudflare 不给转，选了也白选，所以不让选
     const target = await db
@@ -75,7 +62,7 @@ async function checkPatch(db: Db, input: z.infer<typeof mailboxPatch>) {
   if (input.categoryId !== undefined && !(await categoryExists(db, input.categoryId))) {
     return { error: "category_not_found" as const };
   }
-  return { patch };
+  return { patch: input };
 }
 
 export const mailboxRoutes = new Hono<AppEnv>()
@@ -145,7 +132,7 @@ export const mailboxRoutes = new Hono<AppEnv>()
         localPart: z.string().trim().toLowerCase().regex(LOCAL_PART).optional(),
         domainId: z.number().int().positive().optional(),
         memo: memo.default(""),
-        categoryId: z.number().int().positive().default(INBOX_CATEGORY_ID),
+        categoryId: categoryIdOrInbox,
       }),
     ),
     async (c) => {

@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ExternalLink, Loader2, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Check, ExternalLink, RefreshCw } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { CategorySelect } from "@/components/category-select";
 import { CopyButton } from "@/components/copy";
-import { ErrorText, linkClass, textareaClass } from "@/components/form";
+import { ErrorText, Field, linkClass, NewTabLink, textareaClass } from "@/components/form";
+import { Spinner } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -166,8 +166,6 @@ function ConnectForm({
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const categories = useCategories().data ?? [];
-  const categoryIdInput = useId();
-  const urlInput = useId();
   // 重新授权时不让选分类：登录的要是别的号，就放进这个号所在的分类
   const [categoryId, setCategoryId] = useState(target?.categoryId ?? INBOX_CATEGORY_ID);
   const categoryRef = useRef(categoryId);
@@ -391,7 +389,7 @@ function ConnectForm({
       <div className="grid gap-4">
         {header}
         <p className="flex items-center gap-2 text-muted-foreground text-sm">
-          <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+          <Spinner />
           {t("external.starting")}
         </p>
         <DialogFooter>{cancelButton}</DialogFooter>
@@ -400,18 +398,17 @@ function ConnectForm({
   }
 
   const categoryField = target ? null : (
-    <div className="grid gap-1.5">
-      <label htmlFor={categoryIdInput} className="font-medium text-sm">
-        {t("external.category")}
-      </label>
-      <CategorySelect
-        id={categoryIdInput}
-        value={categoryId}
-        onChange={setCategoryId}
-        categories={categories}
-        ariaLabel={t("external.category")}
-      />
-    </div>
+    <Field label={t("external.category")}>
+      {(id) => (
+        <CategorySelect
+          id={id}
+          value={categoryId}
+          onChange={setCategoryId}
+          categories={categories}
+          ariaLabel={t("external.category")}
+        />
+      )}
+    </Field>
   );
 
   if (phase.name === "url") {
@@ -445,24 +442,25 @@ function ConnectForm({
           <Step n={2}>{t("external.urlStep2")}</Step>
           <Step n={3}>{t("external.urlStep3")}</Step>
         </ol>
-        <div className="grid gap-1.5">
-          <label htmlFor={urlInput} className="font-medium text-sm">
-            {t("external.urlLabel")}
-          </label>
-          <textarea
-            id={urlInput}
-            rows={3}
-            value={text}
-            placeholder={t("external.urlPlaceholder")}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={error ? true : undefined}
-            onChange={(event) => setPhase({ ...phase, text: event.target.value, error: null })}
-            className={textareaClass}
-          />
-          <ErrorText>{error ? t(error.key) : expired ? t("external.urlExpired") : null}</ErrorText>
-          {error?.advanced ? <div>{advancedButton("sm")}</div> : null}
-        </div>
+        <Field label={t("external.urlLabel")}>
+          {(id) => (
+            <>
+              <textarea
+                id={id}
+                rows={3}
+                value={text}
+                placeholder={t("external.urlPlaceholder")}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={error ? true : undefined}
+                onChange={(event) => setPhase({ ...phase, text: event.target.value, error: null })}
+                className={textareaClass}
+              />
+              <ErrorText>{error ? t(error.key) : expired ? t("external.urlExpired") : null}</ErrorText>
+              {error?.advanced ? <div>{advancedButton("sm")}</div> : null}
+            </>
+          )}
+        </Field>
         {categoryField}
         <div className="rounded-md border bg-muted/50 p-3 text-[13px]">
           <p>{current.ownApp ? t("external.noticeOwn") : t("external.notice")}</p>
@@ -530,7 +528,7 @@ function ConnectForm({
         <Step n={3}>{t("external.stepSignIn")}</Step>
       </ol>
       <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
-        <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <Spinner />
         {t("external.waiting")}
       </p>
       {categoryField}
@@ -543,14 +541,9 @@ function ConnectForm({
             <details className="mt-2">
               <summary className="w-fit cursor-pointer text-muted-foreground">{t("external.whyThunderbird")}</summary>
               <p className="mt-1.5 text-muted-foreground">{t("external.whyThunderbirdBody")}</p>
-              <a
-                href={outlookDocs(i18n.language, "thunderbird")}
-                target="_blank"
-                rel="noreferrer"
-                className={`${linkClass} mt-1.5 inline-block`}
-              >
+              <NewTabLink href={outlookDocs(i18n.language, "thunderbird")} className="mt-1.5 inline-block">
                 {t("external.docsMore")}
-              </a>
+              </NewTabLink>
             </details>
           </>
         )}
@@ -628,9 +621,7 @@ export function DeleteExternalDialog({
         </DialogHeader>
         <p className="text-muted-foreground text-sm">
           {t(accounts.some((account) => account.ownApp) ? copy.hintOwn : copy.hint)}{" "}
-          <a href={MICROSOFT_APPS_URL} target="_blank" rel="noreferrer" className={linkClass}>
-            {t("external.deleteHow")}
-          </a>
+          <NewTabLink href={MICROSOFT_APPS_URL}>{t("external.deleteHow")}</NewTabLink>
         </p>
         <ErrorText>{error}</ErrorText>
         <DialogFooter>
@@ -677,7 +668,6 @@ export function MoveExternalDialog({
   const { t } = useTranslation();
   const { move } = useExternalAction();
   const batch = useExternalBatch();
-  const id = useId();
   const only = accounts.length === 1 ? accounts[0] : undefined;
   const [categoryId, setCategoryId] = useState(only?.categoryId ?? INBOX_CATEGORY_ID);
   const [error, setError] = useState<string | null>(null);
@@ -718,18 +708,17 @@ export function MoveExternalDialog({
             </DialogTitle>
             <DialogDescription>{t("external.moveHint")}</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-1.5">
-            <label htmlFor={id} className="font-medium text-sm">
-              {t("mailbox.category")}
-            </label>
-            <CategorySelect
-              id={id}
-              value={categoryId}
-              onChange={setCategoryId}
-              categories={categories}
-              ariaLabel={t("mailbox.category")}
-            />
-          </div>
+          <Field label={t("mailbox.category")}>
+            {(id) => (
+              <CategorySelect
+                id={id}
+                value={categoryId}
+                onChange={setCategoryId}
+                categories={categories}
+                ariaLabel={t("mailbox.category")}
+              />
+            )}
+          </Field>
           <ErrorText>{error}</ErrorText>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

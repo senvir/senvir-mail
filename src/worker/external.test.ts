@@ -1675,6 +1675,21 @@ describe("定时兜底检查", () => {
     expect(next - second).toBeLessThanOrEqual(10 * 60_000 + 1000);
   });
 
+  it("检查成功只写一次账号：下次检查时间和检查结果并进同一条更新", async () => {
+    // 先查一轮把订阅建好，之后的检查不用再动订阅
+    await connectSubscribed();
+    const spy = spyDb();
+    const counted = new ExternalService(store, envWith({ DB: spy.DB }), async () => {});
+    const before = Date.now();
+    expect(await counted.runDue(Date.now() + 31 * 60_000)).toMatchObject({ accounts: 1, failed: 0 });
+    const updates = spy.calls.filter((call) => /^update "external_accounts"/i.test(call.sql));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.sql).toContain('"next_check_at"');
+    const next = (await accountRow())?.next_check_at ?? 0;
+    expect(next - before).toBeGreaterThanOrEqual(24 * 60_000 - 1000);
+    expect(next - before).toBeLessThanOrEqual(30 * 60_000 + 1000);
+  });
+
   it("只查到点的号；没到点的不动；闹钟定在最早的那一个", async () => {
     await connect(admin);
     await connect(admin, { email: "second@outlook.com", oid: "oid-2" });

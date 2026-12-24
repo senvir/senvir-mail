@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { UpgradeMethods } from "@/components/update";
 import { useZonePicker, type ZoneJob, ZoneRun, ZoneTable } from "@/components/zone-setup";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
-import { newPasswordProblem, passwordErrorText } from "@/lib/errors";
+import { newPasswordProblem, passwordFailureText } from "@/lib/errors";
 import {
   useAuthState,
   useCfKey,
@@ -219,7 +219,7 @@ function PasswordStep({ onDone }: { onDone: (password: string) => void }) {
         void auth.refetch();
         return setError(t("auth.alreadySetUp"));
       }
-      setError(passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause)));
+      setError(passwordFailureText(t, cause));
     }
   };
 

@@ -9,7 +9,7 @@ import { MEMO_MAX } from "../../../shared/rules";
 export const addressLinkClass =
   "meta-text min-w-0 truncate rounded-sm font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-/** 管理页各行地址名后面的小标记（已暂停、几封未读、我/访客）；solid 是实心的醒目版 */
+/** 管理页各行地址名后面的小标记（已暂停、几封未读、所属分类）；solid 是实心的醒目版 */
 export function Chip({
   children,
   solid = false,

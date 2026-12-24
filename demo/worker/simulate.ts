@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 
+import { randomInt } from "../../src/shared/random";
 import { INBOX_CATEGORY_ID } from "../../src/shared/rules";
 import { getDb } from "../../src/worker/db";
 import { addresses } from "../../src/worker/db/schema";
@@ -45,9 +46,8 @@ export async function simulateMail(env: Env) {
   const decision = await resolveRecipient(db, to);
   if (!decision.accept) throw new Error(`simulated mail: ${to} does not accept mail (${decision.reason})`);
 
-  const random = crypto.getRandomValues(new Uint32Array(2));
-  const [name, from] = SENDERS[SERVICES[(random[0] ?? 0) % SERVICES.length] ?? SERVICES[0]];
-  const code = 100000 + ((random[1] ?? 0) % 900000);
+  const [name, from] = SENDERS[SERVICES[randomInt(SERVICES.length)] ?? SERVICES[0]];
+  const code = 100000 + randomInt(900000);
   const now = new Date();
   const raw = buildMime({
     from: [name, from],

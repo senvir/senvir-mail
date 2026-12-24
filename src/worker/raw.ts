@@ -5,7 +5,7 @@ import { bucketOf } from "./storage";
 
 /**
  * 从附件存储里的原文往外拿东西：整封原文（查看 / 下载 .eml）、某一个附件、被截断邮件的完整正文。
- * 后台和匿名页的接口共用；"这个人能不能看这封信"由各自的接口先查好，这里不管。
+ * "这个人能不能看这封信"由调用的接口先查好，这里不管。
  */
 
 type MessageRow = typeof messages.$inferSelect;

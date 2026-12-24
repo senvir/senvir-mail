@@ -5,16 +5,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT } from "../shared/rules";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
+import { beforeCursor } from "./mail/list";
 import {
-  beforeCursor,
   edgeQuery,
   PROBE_ROWS,
+  type SearchParams,
   SMALL_SCOPE_MAX,
+  searchMessages,
   segmentQuery,
   textMatch,
   textMatchAll,
-} from "./routes/messages";
-import { type SearchParams, searchMessages } from "./routes/search";
+} from "./mail/search";
 import {
   adminClient,
   type Client,

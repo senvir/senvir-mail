@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useImeInput } from "@/lib/use-ime-input";
 import { cn } from "@/lib/utils";
 
-/** 列表上方的搜索框（收件箱、匿名池、未认领共用）。label 是给读屏用的名字；end 是贴在框右边的小东西（比如快捷键标记，手机上不显示，所以 md 以上才给它留位置） */
+/** 列表上方的搜索框（收件箱、邮箱管理、未认领、外部邮箱共用）。label 是给读屏用的名字；end 是贴在框右边的小东西（比如快捷键标记，手机上不显示，所以 md 以上才给它留位置） */
 export function SearchField({
   value,
   onChange,
@@ -55,27 +55,12 @@ export function LoadFailed({ text, onRetry }: { text: string; onRetry: () => voi
   );
 }
 
-/** 后台各页的标题条：标题（旁边可以跟一个数量）、一句说明，右侧可以放操作。 */
-export function PageHeader({
-  title,
-  meta,
-  description,
-  actions,
-  className,
-}: {
-  title: string;
-  /** 紧跟在标题后面的小字，比如"12 个地址" */
-  meta?: ReactNode;
-  description?: string;
-  actions?: ReactNode;
-  className?: string;
-}) {
+/** 后台各页的标题条：标题，右侧可以放操作。 */
+export function PageHeader({ title, actions, className }: { title: string; actions?: ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-4 py-4 md:px-6", className)}>
       <h1 className="font-medium text-base">{title}</h1>
-      {meta ? <span className="meta-text text-muted-foreground text-xs">{meta}</span> : null}
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
-      {description ? <p className="w-full text-muted-foreground text-sm">{description}</p> : null}
     </div>
   );
 }

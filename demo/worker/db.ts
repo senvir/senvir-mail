@@ -7,6 +7,8 @@ import sqlite3InitModule, {
 
 import type { StorageKind } from "../protocol";
 
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** 数据库文件放在这个浏览器的私有文件系统（OPFS）里的哪个目录 */
 const VFS_DIRECTORY = "/senvir-mail-demo";
 const DB_FILE = "/demo.sqlite3";
@@ -54,7 +56,7 @@ export async function mountStorage(): Promise<StorageKind> {
       if (name === "SecurityError") return fallBackToMemory(cause);
       // 刷新或重置后马上重新打开时，上一个页面的后台可能还没放开文件：等一下再试
       if (name !== "NoModificationAllowedError" || attempt === 5) throw cause;
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await sleep(200);
     }
   }
 }

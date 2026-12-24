@@ -3,6 +3,7 @@ import { Trash2, UserRoundX } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressText } from "@/components/address-text";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
@@ -12,9 +13,9 @@ import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { ClaimDialog, DeleteUnclaimedDialog, type UnclaimedTarget } from "@/components/unclaimed-dialogs";
-import { formatListTime, splitAddress } from "@/lib/format";
+import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
-import { type UnclaimedGroup, useDomains, useUnclaimedList } from "@/lib/queries";
+import { type UnclaimedGroup, useDomains, useUnclaimedList, useUnclaimedTotal } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +33,8 @@ export function UnclaimedTab() {
   const domains = useDomains();
   const groups = list.data?.groups ?? NO_GROUPS;
   const total = list.data?.total;
+  // 封数合计单独拉，不跟着新邮件重数，页面开着时可能比列表旧一点
+  const mails = useUnclaimedTotal().data;
   const picks = usePicked(groups);
   // 有没有哪个域名开着"收进未认领"：都没开的话，这里永远不会有邮件，空状态要说清楚去哪儿开
   const collecting = (domains.data ?? []).some((domain) => domain.unknownPolicy === "unclaimed");
@@ -65,9 +68,9 @@ export function UnclaimedTab() {
           className="md:max-w-xs"
         />
         <span className="flex-1 max-md:hidden" />
-        {total && total.addresses > 0 ? (
+        {total && total.addresses > 0 && mails !== undefined ? (
           <span className="shrink-0 text-muted-foreground text-xs max-sm:hidden">
-            {t("unclaimed.summary", { addresses: total.addresses, messages: total.messages })}
+            {t("unclaimed.summary", { addresses: total.addresses, messages: mails })}
           </span>
         ) : null}
       </PickBar>
@@ -145,7 +148,6 @@ function Group({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [local, domain] = splitAddress(group.address);
   const params = { addressId: String(group.id) };
 
   return (
@@ -156,8 +158,7 @@ function Group({
           <div className="flex items-center gap-1">
             <h2 className="min-w-0 truncate">
               <Link to="/admin/unclaimed/$addressId" params={params} className={addressLinkClass}>
-                {local}
-                <span className="font-normal text-muted-foreground">{domain}</span>
+                <AddressText address={group.address} />
               </Link>
             </h2>
             <CopyIcon text={group.address} label={t("inbox.copyAddress")} />

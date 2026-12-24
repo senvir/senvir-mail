@@ -1,11 +1,11 @@
 import { SAVED_SEARCH_NAME_MAX } from "../../shared/rules";
+import { positiveParam } from "./mail-search";
 import { type PlaceCategory, termsToText } from "./search-query";
 import { type SearchTerms, searchKey } from "./search-terms";
 
 /** 网址里的 saved=编号：这次搜索是从哪个常用搜索打开的，改了条件之后才能"更新"它 */
 export function validateSaved(search: Record<string, unknown>): { saved?: number } {
-  const id = Number(search.saved);
-  return Number.isInteger(id) && id > 0 ? { saved: id } : {};
+  return positiveParam(search, "saved");
 }
 
 /** 条件和 terms 完全一样的常用搜索；有几个一样的，先给 preferred（网址里 saved 指的那个） */

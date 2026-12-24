@@ -3,7 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Disclosure, ErrorText, linkClass, SwitchGroup, SwitchRow } from "@/components/form";
+import { Disclosure, ErrorText, linkClass, NewTabLink, SwitchGroup, SwitchRow } from "@/components/form";
 import { LoadFailed } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { EmptyRow, NumberSetting, SettingsBlock, settingsTable } from "@/components/settings-parts";
@@ -474,9 +474,7 @@ export function StorageGuide({ defaultOpen = false }: { defaultOpen?: boolean })
     <Disclosure title={t("settings.storageHow")} open={open} onToggle={setOpen}>
       <ol className="grid list-decimal gap-1.5 pl-5 text-foreground-2">
         <li>
-          <a href={R2_URL} target="_blank" rel="noreferrer" className={linkClass}>
-            {t("settings.storageHow1Link")}
-          </a>
+          <NewTabLink href={R2_URL}>{t("settings.storageHow1Link")}</NewTabLink>
           {t("settings.storageHow1")}
         </li>
         <li>{t("settings.storageHow2")}</li>
