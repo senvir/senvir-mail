@@ -190,9 +190,9 @@ export function useCategories() {
   return useQuery({ queryKey: keys.categories, queryFn: fetchCategories, refetchInterval: usePollInterval() });
 }
 
-/** 常用搜索：存在服务器上，只在管理员自己改的时候变，不用定时刷新 */
+/** 常用搜索：存在服务器上，只在管理员自己改的时候变（增删改都会重取），所以不定时刷新，五分钟内也不为开 ⌘K、换页再读一遍 */
 export function useSavedSearches() {
-  return useQuery({ queryKey: keys.savedSearches, queryFn: fetchSavedSearches });
+  return useQuery({ queryKey: keys.savedSearches, queryFn: fetchSavedSearches, staleTime: 5 * 60_000 });
 }
 
 /*

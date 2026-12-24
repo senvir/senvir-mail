@@ -60,7 +60,7 @@ const navItemClass =
 const navActiveClass =
   "bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--highlight)] hover:bg-sidebar-accent";
 const moreButtonClass =
-  "mr-0.5 size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/category:opacity-100 data-[state=open]:opacity-100";
+  "mr-0.5 size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/category:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100";
 
 /**
  * 侧栏里的一行：整行是一块按钮（悬停和高亮铺满整行），给的菜单（分类行尾的「⋯」）放在这一行里面。

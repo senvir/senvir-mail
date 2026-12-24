@@ -67,8 +67,8 @@ function SearchPage() {
               type="button"
               title={t("search.editTerm")}
               aria-label={terms.q ? t("search.editTermLabel", { q: terms.q }) : t("search.addTerm")}
-              // 搜索框里写出字词和全部条件的搜索写法，直接改就行
-              onClick={() => open(termsToText(terms, categories, t("nav.inbox")))}
+              // 搜索框里写出字词和全部条件的搜索写法，直接改就行；saved 带过去，改完回到结果页还能更新那一项
+              onClick={() => open(termsToText(terms, categories, t("nav.inbox")), saved)}
               className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-card px-2 text-left text-[13px] outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <Search className="size-4 shrink-0 text-muted-foreground" />

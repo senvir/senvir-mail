@@ -49,10 +49,11 @@ const MAILBOX_CAP = 5;
 const UNCLAIMED_CAP = 3;
 const PREVIEW_COUNT = 6;
 
-const OpenContext = createContext<(initial?: string) => void>(() => {});
+const OpenContext = createContext<(initial?: string, saved?: number) => void>(() => {});
 
 /**
- * 打开全局搜索弹窗（initial 是先填进去的内容：结果页改搜索时，把字词和全部条件写成搜索写法填进来）。
+ * 打开全局搜索弹窗（initial 是先填进去的内容：结果页改搜索时，把字词和全部条件写成搜索写法填进来；
+ * saved 是这次搜索从哪个常用搜索打开的，带着它去结果页，改完还能"更新"那一项）。
  * 在后台页面之外调用不会有任何效果
  */
 export const useGlobalSearch = () => useContext(OpenContext);
@@ -62,8 +63,8 @@ export const useGlobalSearch = () => useContext(OpenContext);
  * 输入框里、别的弹窗开着时也能按；挂在后台布局上，弹窗只在打开时才渲染（关了再开是干净的）。
  */
 export function GlobalSearchProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<{ initial: string } | null>(null);
-  const open = useCallback((initial = "") => setSession({ initial }), []);
+  const [session, setSession] = useState<{ initial: string; saved?: number } | null>(null);
+  const open = useCallback((initial = "", saved?: number) => setSession({ initial, saved }), []);
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -79,7 +80,9 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
   return (
     <OpenContext.Provider value={open}>
       {children}
-      {session ? <GlobalSearchDialog initial={session.initial} onClose={() => setSession(null)} /> : null}
+      {session ? (
+        <GlobalSearchDialog initial={session.initial} saved={session.saved} onClose={() => setSession(null)} />
+      ) : null}
     </OpenContext.Provider>
   );
 }
@@ -129,7 +132,7 @@ const wordsText = (q?: string) =>
  * 最下面的"查看全部结果"。↑↓ 移动，Enter 选中，Esc 关闭；手机上占满整个屏幕。
  * 输入里可以写搜索写法（from:github is:unread），认出来的条件用来查邮件；邮箱只按其中的字词找。
  */
-function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: () => void }) {
+function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; saved?: number; onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [text, setText] = useState(initial);
@@ -161,15 +164,17 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
   });
 
   const needle = wordsText(typed.terms.q).toLowerCase();
-  // 常用搜索按名字找：打的每个词都要在名字里
+  // 常用搜索按名字找：打的每个词都要在名字里。输入里写了条件时不出这一组：
+  // 这时是在改搜索，回车要去带着条件的结果页，不能被名字匹配上的常用搜索抢走
+  const wordsOnly = isEmptyTerms({ ...typed.terms, q: undefined });
   const savedRows: SavedRow[] = [];
-  if (needle) {
+  if (needle && wordsOnly) {
     const words = splitSearchWords(typed.terms.q ?? "").map((word) => word.value.toLowerCase());
-    for (const saved of savedSearches ?? []) {
+    for (const item of savedSearches ?? []) {
       if (savedRows.length >= SAVED_CAP) break;
-      const name = saved.name.toLowerCase();
+      const name = item.name.toLowerCase();
       if (words.every((word) => name.includes(word)))
-        savedRows.push({ key: `saved-${saved.id}`, kind: "saved", saved });
+        savedRows.push({ key: `saved-${item.id}`, kind: "saved", saved: item });
     }
   }
   const boxRows: BoxRow[] = [];
@@ -238,9 +243,12 @@ function GlobalSearchDialog({ initial, onClose }: { initial: string; onClose: ()
     } else if (row.kind === "mailbox") {
       void navigate({ to: "/admin/mailbox/$mailboxId", params: { mailboxId: String(row.id) } });
     } else if (row.kind === "mail") {
-      void navigate({ to: "/admin/search", search: { ...(preview.data?.terms ?? typed.terms), mail: row.mail.id } });
+      void navigate({
+        to: "/admin/search",
+        search: { ...(preview.data?.terms ?? typed.terms), mail: row.mail.id, saved },
+      });
     } else {
-      void navigate({ to: "/admin/search", search: typed.terms });
+      void navigate({ to: "/admin/search", search: { ...typed.terms, saved } });
     }
   };
   const move = (step: number) => {
