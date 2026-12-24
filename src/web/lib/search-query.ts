@@ -1,5 +1,5 @@
 import { INBOX_CATEGORY_ID, SEARCH_PLACE, SEARCH_TEXT_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
-import { splitSearchWords } from "../../shared/search-words";
+import { type SearchWord, splitSearchWords } from "../../shared/search-words";
 import { categoryLabel } from "./categories";
 import { dayKey, parseDay, type SearchTerms } from "./search-terms";
 
@@ -23,15 +23,24 @@ export type SearchIssue =
 const WRITING = /^([A-Za-z]+)[:：]([\s\S]*)$/;
 const PREFIXES = ["from", "to", "subject", "after", "before", "larger", "smaller", "has", "is", "in"];
 
+/** 没加引号、又以"已知前缀:"开头的词：交给 parseSearchInput 会被当成写法 */
+function looksLikeWriting(word: SearchWord) {
+  const prefix = word.quoted ? undefined : WRITING.exec(word.value)?.[1];
+  return prefix !== undefined && PREFIXES.includes(prefix.toLowerCase());
+}
+
 const addDays = (day: string, delta: number) => {
   const date = parseDay(day);
   return date ? dayKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta)) : undefined;
 };
 
-/** 日期：2026-12-01 或 2026/12/01（月、日可以只写一位）。不是真有的日子返回 undefined */
+/** 最早认到哪一年：1970 年以前的日期换成毫秒数是负的，搜索接口不收 */
+const MIN_YEAR = 1971;
+
+/** 日期：2026-12-01 或 2026/12/01（月、日可以只写一位）。不是真有的日子、早于 MIN_YEAR 的返回 undefined */
 function looseDay(value: string) {
   const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value);
-  if (!match) return undefined;
+  if (!match || Number(match[1]) < MIN_YEAR) return undefined;
   const day = `${match[1]}-${(match[2] ?? "").padStart(2, "0")}-${(match[3] ?? "").padStart(2, "0")}`;
   return parseDay(day) ? day : undefined;
 }
@@ -78,21 +87,25 @@ export function parseSearchInput(
   const terms: SearchTerms = {};
   const issues: SearchIssue[] = [];
   const plain: string[] = [];
+  // 同样的提示只留一条（from:a from:b from:c 只提示一次 from）
+  const report = (issue: SearchIssue) => {
+    if (!issues.some((item) => JSON.stringify(item) === JSON.stringify(issue))) issues.push(issue);
+  };
   const set = <K extends keyof SearchTerms>(prefix: string, key: K, value: SearchTerms[K]) => {
-    if (terms[key] !== undefined && terms[key] !== value) issues.push({ kind: "repeat", prefix });
+    if (terms[key] !== undefined && terms[key] !== value) report({ kind: "repeat", prefix });
     terms[key] = value;
   };
 
   for (const word of splitSearchWords(input)) {
-    const match = word.quoted ? null : WRITING.exec(word.value);
-    const prefix = match?.[1]?.toLowerCase() ?? "";
-    if (!match || !PREFIXES.includes(prefix)) {
+    const match = looksLikeWriting(word) ? WRITING.exec(word.value) : null;
+    if (!match) {
       plain.push(word.raw);
       continue;
     }
+    const prefix = (match[1] ?? "").toLowerCase();
     const value = (match[2] ?? "").trim();
     if (!value) continue;
-    const bad = (kind: "date" | "size" | "place" | "flag") => issues.push({ kind, token: `${prefix}:${value}` });
+    const bad = (kind: "date" | "size" | "place" | "flag") => report({ kind, token: `${prefix}:${value}` });
     const lower = value.toLowerCase();
 
     if (prefix === "from" || prefix === "to" || prefix === "subject") {
@@ -121,16 +134,24 @@ export function parseSearchInput(
     }
   }
 
-  if (plain.length > SEARCH_WORDS_MAX) issues.push({ kind: "tooMany" });
+  if (plain.length > SEARCH_WORDS_MAX) report({ kind: "tooMany" });
   const q = plain.slice(0, SEARCH_WORDS_MAX).join(" ").slice(0, SEARCH_TEXT_MAX).trim();
   if (q) terms.q = q;
   return { terms, issues };
 }
 
-/** 写法里的值：有空白就加引号。值里的引号去掉（写法里没有转义，留着会把后面的字都圈进去） */
-function quoted(value: string) {
-  const clean = value.replace(/["“”]/g, "").trim();
-  return /\s/.test(clean) ? `"${clean}"` : clean;
+/**
+ * 写法里的值：有空白或引号就加引号（force 时一律加），值本身原样保留。
+ * 挑值里没有的那种引号来包：英文引号、不行就中文的“”；两种结束引号（" 和 ”）值里都有时，
+ * 把它们各自放进另一种引号里拼起来（"”" 就是一个 ”），认回来还是原来的值。
+ */
+function quoted(value: string, force = false) {
+  if (!force && !/[\s"“”]/.test(value)) return value;
+  if (!value.includes('"')) return `"${value}"`;
+  if (!value.includes("”")) return `“${value}”`;
+  return value.replace(/(["”])|([^"”]+)/g, (_, mark: string | undefined, run: string) =>
+    mark === '"' ? '“"”' : mark ? '"”"' : `"${run}"`,
+  );
 }
 
 /**
@@ -138,10 +159,14 @@ function quoted(value: string) {
  * 条件按固定顺序排，字词在最前面。截止日条件含当天，写法里的 before: 不含，所以往后推一天
  */
 export function termsToText(terms: SearchTerms, categories: readonly PlaceCategory[], inboxLabel: string) {
-  const parts: (string | undefined)[] = [terms.q];
+  // 字词里像写法的词（in:progress）、带引号的词：重新加上配对的引号。前者免得回到搜索框被当成条件，
+  // 后者免得没写结束引号的词（"abc）把后面的条件都圈进去
+  const words = splitSearchWords(terms.q ?? "").map((word) =>
+    word.raw === word.value && !looksLikeWriting(word) ? word.raw : quoted(word.value, true),
+  );
+  const parts: string[] = [words.join(" ")];
   const add = (prefix: string, value: string | undefined) => {
-    const text = value === undefined ? "" : quoted(value);
-    if (text) parts.push(`${prefix}:${text}`);
+    if (value) parts.push(`${prefix}:${quoted(value)}`);
   };
   add("from", terms.from);
   add("to", terms.to);

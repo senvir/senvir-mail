@@ -5,7 +5,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT } from "../shared/rules";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
-import { beforeCursor, edgeQuery, PROBE_ROWS, SMALL_SCOPE_MAX, segmentQuery, textMatch } from "./routes/messages";
+import {
+  beforeCursor,
+  edgeQuery,
+  PROBE_ROWS,
+  SMALL_SCOPE_MAX,
+  segmentQuery,
+  textMatch,
+  textMatchAll,
+} from "./routes/messages";
 import { type SearchParams, searchMessages } from "./routes/search";
 import {
   adminClient,
@@ -221,6 +229,15 @@ describe("全局搜索：几个词分开找", () => {
     expect(subjects(await search("  github　　发票 ", { segment: 10 }))).toHaveLength(3);
   });
 
+  it("中文引号要配对：“ 只被 ” 关，引号里的另一种引号是普通字符", async () => {
+    await seed([
+      { at: 1, subject: 'say "hi" now' },
+      { at: 2, subject: "say hi now" },
+    ]);
+    expect(subjects(await search('“say "hi" now”', { segment: 10 }))).toEqual(['say "hi" now']);
+    expect(subjects(await search('"say “hi” now"', { segment: 10 }))).toEqual([]);
+  });
+
   it("加引号按整句找，中文引号也算；引号和别的词可以一起用", async () => {
     await seed([
       { at: 1, subject: "monthly bill" },
@@ -236,9 +253,10 @@ describe("全局搜索：几个词分开找", () => {
 
   it("最多认 8 个词：多出的不算（前 8 个都要有）；带上其余条件、翻页也不超参数上限", async () => {
     const words = Array.from({ length: 12 }, (_, i) => `w${i}`);
+    const file = '[{"filename":"a.pdf","mimeType":"application/pdf","size":10,"inline":false}]';
     await seed([
-      { at: 1, subject: words.slice(0, 8).join(" ") },
-      { at: 2, subject: words.slice(0, 7).join(" ") },
+      { at: 1, subject: words.slice(0, 8).join(" "), attachments: file, star: true },
+      { at: 2, subject: words.slice(0, 7).join(" "), attachments: file, star: true },
     ]);
     expect(subjects(await search(words.join(" "), { segment: 10 }))).toEqual([words.slice(0, 8).join(" ")]);
     // 一百个字最多拆出五十个词，也不能让语句超出 D1 一条 100 个参数的限制
@@ -256,11 +274,21 @@ describe("全局搜索：几个词分开找", () => {
       until: BASE + 100,
       largerThan: 1,
       smallerThan: 1000,
+      attachment: "1",
       unread: "1",
+      starred: "1",
       place: `category:${INBOX_CATEGORY_ID}`,
       before: `${BASE + 100}_9999`,
     });
     expect(subjects(page)).toEqual([words.slice(0, 8).join(" ")]);
+  });
+
+  it("直接数参数：喂 50 个词，字词条件最多 48 个参数（8 个词，每个词 6 个）", () => {
+    // 本地模拟的 D1 不一定拦得住 100 个参数的上限，所以直接数生成的语句
+    const params = (q: string) => getDb(env).select().from(messages).where(textMatchAll(q)).toSQL().params.length;
+    expect(params(Array.from({ length: 50 }, (_, i) => `w${i}`).join(" "))).toBe(8 * 6);
+    expect(params("a b c")).toBe(3 * 6);
+    expect(params('""')).toBe(0);
   });
 
   it("只有引号、没有词：不加字词条件", async () => {

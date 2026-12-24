@@ -28,6 +28,15 @@ describe("拆词", () => {
     expect(values("")).toEqual([]);
   });
 
+  it("引号要配对：英文引号只被英文引号关，中文的 “ 只被 ” 关；引号里的另一种引号是普通字符", () => {
+    expect(values('"a “b c” d" e')).toEqual(["a “b c” d", "e"]);
+    expect(values('“a "b c" d” e')).toEqual(['a "b c" d', "e"]);
+    // 引号外单独的 ” 是普通字符，不会圈住后面的字
+    expect(values("a”b c")).toEqual(["a”b", "c"]);
+    expect(values("”abc def")).toEqual(["”abc", "def"]);
+    expect(splitSearchWords("”abc")[0]?.quoted).toBe(false);
+  });
+
   it("raw 保留原样写法，能原样再拆出同一个词；整个词加了引号的标出来", () => {
     const [word] = splitSearchWords("“月度 账单”");
     expect(word).toEqual({ raw: "“月度 账单”", value: "月度 账单", quoted: true });
@@ -105,6 +114,19 @@ describe("认写法", () => {
     expect(parse('in:"工作 邮件"').terms.place).toBe("category:7");
     expect(parse("in:archived").terms.place).toBe("archived");
   });
+
+  it("in：、has：用全角冒号，in:“工作 邮件” 用中文引号，都和英文写法一样", () => {
+    expect(parse("in：archived has：attachment").terms).toEqual({ place: "archived", attachment: true });
+    expect(parse("in:“工作 邮件”")).toEqual(parse('in:"工作 邮件"'));
+    expect(parse("in：“工作 邮件”").terms).toEqual({ place: "category:7" });
+  });
+
+  it("英文界面：in:Inbox 和 in:inbox 都认", () => {
+    const english = (input: string) => parseSearchInput(input, CATEGORIES, "Inbox").terms;
+    expect(english("in:Inbox")).toEqual({ place: "category:1" });
+    expect(english("in:inbox")).toEqual({ place: "category:1" });
+    expect(english("in:收件箱")).toEqual({});
+  });
 });
 
 describe("提示", () => {
@@ -116,6 +138,23 @@ describe("提示", () => {
       { kind: "size", token: "larger:abc" },
       { kind: "place", token: "in:不存在" },
       { kind: "flag", token: "has:video" },
+    ]);
+  });
+
+  it("1971 年以前的日期不认（换成毫秒数是负的，搜索接口不收），走日期无效的提示", () => {
+    expect(parse("after:1960-01-01")).toEqual({ terms: {}, issues: [{ kind: "date", token: "after:1960-01-01" }] });
+    expect(parse("before:1970-12-31").issues).toEqual([{ kind: "date", token: "before:1970-12-31" }]);
+    expect(parse("after:1971-01-01").terms.since).toBe("1971-01-01");
+    // before:1971-01-01 → 截止日 1970-12-31，换成接口参数是 1971-01-01 零点，不是负数
+    expect(Number(searchApiQuery(parse("before:1971-01-01").terms).until)).toBeGreaterThan(0);
+  });
+
+  it("同样的提示只留一条：from:a from:b from:c 只提示一次", () => {
+    expect(parse("from:a from:b from:c").issues).toEqual([{ kind: "repeat", prefix: "from" }]);
+    expect(parse("after:x after:x").issues).toEqual([{ kind: "date", token: "after:x" }]);
+    expect(parse("from:a from:b is:read is:read").issues).toEqual([
+      { kind: "repeat", prefix: "from" },
+      { kind: "flag", token: "is:read" },
     ]);
   });
 
@@ -167,9 +206,56 @@ describe("条件写回写法", () => {
     expect(text({ place: "unclaimed" })).toBe("in:unclaimed");
   });
 
-  it("值里的引号去掉，免得把后面的字都圈进去；没有任何条件是空串", () => {
-    expect(text({ from: 'a"b' })).toBe("from:ab");
+  it("值里带引号：原样保留，挑值里没有的那种引号来包", () => {
+    expect(text({ subject: 'Your "order"' })).toBe('subject:“Your "order"”');
+    expect(text({ from: 'a"b' })).toBe('from:“a"b”');
+    expect(text({ subject: "say “hi” now" })).toBe('subject:"say “hi” now"');
     expect(text({})).toBe("");
+  });
+
+  it('值里两种结束引号（" 和 ”）都有：拼起来，认回来还是原来的值', () => {
+    const subject = 'a "b" ”c” d';
+    expect(parse(text({ subject }))).toEqual({ terms: { subject }, issues: [] });
+  });
+
+  it("值里带引号，写出来再认回来，条件不变（主题、发件人、分类名）", () => {
+    const quotedCategories: PlaceCategory[] = [...CATEGORIES, { id: 8, name: '带"引号" 的组', inbox: false }];
+    for (const terms of [
+      { subject: 'Your "order"' },
+      { from: "say “hi” now" },
+      { to: 'a"b' },
+      { subject: "“" },
+      { place: "category:8" },
+    ]) {
+      const written = termsToText(terms, quotedCategories, "收件箱");
+      expect(parseSearchInput(written, quotedCategories, "收件箱"), written).toEqual({ terms, issues: [] });
+    }
+  });
+
+  it("字词里像写法的词（in:progress、is:unread）写出时加上引号，认回来仍是字词", () => {
+    expect(text({ q: "in:progress report" })).toBe('"in:progress" report');
+    expect(text({ q: "FROM：bob is:unread", unread: true })).toBe('"FROM：bob" "is:unread" is:unread');
+    // 已经加了引号的、拼错的前缀、普通的冒号都原样
+    expect(text({ q: '"in:progress" form:x a:b' })).toBe('"in:progress" form:x a:b');
+    // 没写结束引号的字词不能把后面的条件圈进去；中文引号写成配对的英文引号
+    expect(text({ q: '"abc def', from: "g" })).toBe('"abc def" from:g');
+    expect(parse(text({ q: '"abc def', from: "g" })).terms).toEqual({ q: '"abc def"', from: "g" });
+    expect(text({ q: "“月度 账单” x" })).toBe('"月度 账单" x');
+    for (const q of ["in:progress", "is:unread", "has：x", "in:", 'in:"a b" report']) {
+      const back = parse(text({ q, from: "g" }));
+      expect(back.issues).toEqual([]);
+      expect(back.terms.from).toBe("g");
+      // 字词本身没变：拆出来的词一样
+      expect(splitSearchWords(back.terms.q ?? "").map((word) => word.value)).toEqual(
+        splitSearchWords(q).map((word) => word.value),
+      );
+    }
+  });
+
+  it("英文界面：收件箱回显成 in:Inbox，认回来还是收件箱", () => {
+    const written = termsToText({ place: "category:1", unread: true }, CATEGORIES, "Inbox");
+    expect(written).toBe("is:unread in:Inbox");
+    expect(parseSearchInput(written, CATEGORIES, "Inbox").terms).toEqual({ place: "category:1", unread: true });
   });
 
   it("写出来再认回来，条件不变", () => {

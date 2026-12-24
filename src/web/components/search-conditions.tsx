@@ -243,7 +243,7 @@ function ConditionsBody({
           onChange={(subject) => patch({ subject })}
         />
 
-        <Field label={t("search.fieldDate")} hint="after:2026-12-01 before:2026-12-31">
+        <Field label={t("search.fieldDate")} hint="after:2026-12-01 before:2027-01-01">
           <ToggleGroup
             label={t("search.fieldDate")}
             value={mode}

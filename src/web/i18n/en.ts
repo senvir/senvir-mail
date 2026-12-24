@@ -129,7 +129,7 @@ export const en: Messages = {
     issueRepeat: "Repeated filter, the last one is used: {{name}}",
     issueTooMany: "Up to {{count}} words are used, the rest are ignored",
     syntaxTerm: 'word word "exact phrase"',
-    syntaxPlace: "in:category · archived · snoozed · unclaimed",
+    syntaxPlace: "in:<category> · in:archived · in:snoozed · in:unclaimed",
     searching: "Searching…",
     noMails: "No matching mail",
     notRecent: "Nothing in the most recent mail. Choose “See all results” to search further back",

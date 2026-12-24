@@ -126,7 +126,7 @@ export const zh = {
     issueRepeat: "条件重复，以后者为准：{{name}}",
     issueTooMany: "字词最多 {{count}} 个，其余未生效",
     syntaxTerm: '字词 字词 "整句"',
-    syntaxPlace: "in:分类名 · archived · snoozed · unclaimed",
+    syntaxPlace: "in:分类名 · in:archived · in:snoozed · in:unclaimed",
     searching: "搜索中…",
     noMails: "没有找到匹配的邮件",
     notRecent: "最近的邮件里没有，点「查看全部结果」继续往前搜",
