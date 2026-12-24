@@ -36,6 +36,7 @@ import {
   withoutCondition,
 } from "@/lib/search-terms";
 import { SEARCH_WORDS_MAX } from "../../shared/rules";
+import { DAY_YEARS } from "../../shared/search-terms";
 import { splitSearchWords } from "../../shared/search-words";
 
 // 日历连同它依赖的日期库有几十 KB，只有选"自选"日期时才用得到，到那时再加载
@@ -191,6 +192,8 @@ function ConditionsBody({
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // 条件里的日期只认 DAY_YEARS 里的年份，更早的日子选了也会被丢掉，日历上就不让选
+  const firstDay = new Date(DAY_YEARS.min, 0, 1);
   const from = draft.since ? parseDay(draft.since) : null;
   const to = draft.until ? parseDay(draft.until) : null;
   const pickMode = (next: DateMode) => {
@@ -225,7 +228,7 @@ function ConditionsBody({
         <TextField
           label={t("search.fieldTerm")}
           hint={t("search.syntaxTerm")}
-          note={tooMany ? t("search.issueTooMany", { count: SEARCH_WORDS_MAX }) : undefined}
+          note={tooMany ? t("search.issueTooMany") : undefined}
           value={draft.q}
           onChange={(q) => patch({ q })}
         />
@@ -263,7 +266,8 @@ function ConditionsBody({
                   mode="range"
                   selected={from ? { from, to: to ?? undefined } : undefined}
                   onSelect={pickRange}
-                  disabled={{ after: today }}
+                  disabled={{ before: firstDay, after: today }}
+                  startMonth={firstDay}
                   endMonth={today}
                   defaultMonth={from ?? today}
                 />

@@ -37,7 +37,6 @@ import { isEmptyTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
 import { useImeInput } from "@/lib/use-ime-input";
 import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
-import { SEARCH_WORDS_MAX } from "../../shared/rules";
 import { splitSearchWords } from "../../shared/search-words";
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -283,7 +282,7 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
       case "repeat":
         return t("search.issueRepeat", { name: issue.prefix });
       case "tooMany":
-        return t("search.issueTooMany", { count: SEARCH_WORDS_MAX });
+        return t("search.issueTooMany");
     }
   };
 

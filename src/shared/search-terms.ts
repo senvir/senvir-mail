@@ -48,7 +48,7 @@ export function calendarDay(value: string) {
  * 条件里能认的年份范围。早的一头：1970 年的日期在东半球换成毫秒数是负的，搜索接口不收；
  * 晚的一头：9999-12-31 作截止日，回显成 before: 要往后推一天，成了 5 位数的年份，认不回来
  */
-const DAY_YEARS = { min: 1971, max: 9998 };
+export const DAY_YEARS = { min: 1971, max: 9998 };
 
 /** 条件里的日期："YYYY-MM-DD" → 那天本地零点；不是真有的日子、年份不在 DAY_YEARS 里返回 null */
 export function parseDay(value: string) {
