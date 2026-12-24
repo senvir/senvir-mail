@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/senvir/senvir-mail/compare/v0.10.0...v0.11.0) (2026-12-24)
+
+
+### Features
+
+* 搜索支持 from: 等写法，常用搜索存进侧栏 ([#57](https://github.com/senvir/senvir-mail/issues/57)) ([ad72f83](https://github.com/senvir/senvir-mail/commit/ad72f8313a374d72d85053c4a99670c5096f85d7))
+
+
+### Performance Improvements
+
+* 后台少拉数据、外部邮箱检查少写库、未认领列表少读数据，顺带整理全项目的重复代码 ([#60](https://github.com/senvir/senvir-mail/issues/60)) ([c56e8a9](https://github.com/senvir/senvir-mail/commit/c56e8a99e1c9c6435990ff008a2eb9087d707259))
+
 ## [0.10.0](https://github.com/senvir/senvir-mail/compare/v0.9.0...v0.10.0) (2026-12-23)
 
 
