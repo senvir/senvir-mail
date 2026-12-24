@@ -35,6 +35,8 @@ import {
   toField,
   withoutCondition,
 } from "@/lib/search-terms";
+import { SEARCH_WORDS_MAX } from "../../shared/rules";
+import { splitSearchWords } from "../../shared/search-words";
 
 // 日历连同它依赖的日期库有几十 KB，只有选"自选"日期时才用得到，到那时再加载
 const Calendar = lazy(() => import("@/components/ui/calendar").then((m) => ({ default: m.Calendar })));
@@ -198,6 +200,7 @@ function ConditionsBody({
   const pickRange = (range: DateRange | undefined) =>
     patch({ since: range?.from ? dayKey(range.from) : undefined, until: range?.to ? dayKey(range.to) : undefined });
 
+  const tooMany = splitSearchWords(draft.q ?? "").length > SEARCH_WORDS_MAX;
   const next = termsFromSearch({ ...draft, larger: toBytes(larger), smaller: toBytes(smaller) });
   const empty = isEmptyTerms(next);
   const submit = (event: FormEvent) => {
@@ -219,12 +222,28 @@ function ConditionsBody({
       </DialogHeader>
       {/* 两边留一点：输入框获得焦点的光圈不会被滚动区域切掉 */}
       <div className="-mx-1 grid min-h-0 content-start gap-4 overflow-y-auto px-1 py-1">
-        <TextField label={t("search.fieldTerm")} value={draft.q} onChange={(q) => patch({ q })} />
-        <TextField label={t("search.fieldFrom")} value={draft.from} onChange={(from) => patch({ from })} />
-        <TextField label={t("search.fieldTo")} value={draft.to} onChange={(to) => patch({ to })} />
-        <TextField label={t("search.fieldSubject")} value={draft.subject} onChange={(subject) => patch({ subject })} />
+        <TextField
+          label={t("search.fieldTerm")}
+          hint={t("search.syntaxTerm")}
+          note={tooMany ? t("search.issueTooMany", { count: SEARCH_WORDS_MAX }) : undefined}
+          value={draft.q}
+          onChange={(q) => patch({ q })}
+        />
+        <TextField
+          label={t("search.fieldFrom")}
+          hint="from:github"
+          value={draft.from}
+          onChange={(from) => patch({ from })}
+        />
+        <TextField label={t("search.fieldTo")} hint="to:work@" value={draft.to} onChange={(to) => patch({ to })} />
+        <TextField
+          label={t("search.fieldSubject")}
+          hint="subject:invoice"
+          value={draft.subject}
+          onChange={(subject) => patch({ subject })}
+        />
 
-        <Field label={t("search.fieldDate")}>
+        <Field label={t("search.fieldDate")} hint="after:2026-12-01 before:2026-12-31">
           <ToggleGroup
             label={t("search.fieldDate")}
             value={mode}
@@ -256,14 +275,14 @@ function ConditionsBody({
           ) : null}
         </Field>
 
-        <Field label={t("search.fieldSize")}>
+        <Field label={t("search.fieldSize")} hint="larger:5M smaller:500K">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
             <SizeRow label={t("search.larger")} field={larger} onChange={setLarger} />
             <SizeRow label={t("search.smaller")} field={smaller} onChange={setSmaller} />
           </div>
         </Field>
 
-        <Field label={t("search.fieldPlace")} htmlFor={placeId}>
+        <Field label={t("search.fieldPlace")} hint={t("search.syntaxPlace")} htmlFor={placeId}>
           <Select
             value={draft.place ?? "any"}
             onValueChange={(place) => patch({ place: place === "any" ? undefined : place })}
@@ -288,16 +307,19 @@ function ConditionsBody({
         <div className="grid gap-3">
           <SwitchRow
             label={t("search.fieldAttachment")}
+            hint="has:attachment"
             checked={draft.attachment === true}
             onChange={(on) => patch({ attachment: on || undefined })}
           />
           <SwitchRow
             label={t("search.fieldUnread")}
+            hint="is:unread"
             checked={draft.unread === true}
             onChange={(on) => patch({ unread: on || undefined })}
           />
           <SwitchRow
             label={t("search.fieldStarred")}
+            hint="is:starred"
             checked={draft.starred === true}
             onChange={(on) => patch({ starred: on || undefined })}
           />
@@ -318,16 +340,34 @@ function ConditionsBody({
   );
 }
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+/** 这一项对应的搜索写法：灰色小字，放在名称同一行的右边，窄了就换到下一行 */
+function Hint({ children }: { children: string }) {
+  return <span className="min-w-0 font-mono text-muted-foreground text-xs">{children}</span>;
+}
+
+function Field({
+  label,
+  hint,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  hint: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="grid gap-1.5">
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className="font-medium text-sm">
-          {label}
-        </label>
-      ) : (
-        <span className="font-medium text-sm">{label}</span>
-      )}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="font-medium text-sm">
+            {label}
+          </label>
+        ) : (
+          <span className="font-medium text-sm">{label}</span>
+        )}
+        <Hint>{hint}</Hint>
+      </div>
       {children}
     </div>
   );
@@ -335,17 +375,23 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; 
 
 function TextField({
   label,
+  hint,
+  note,
   value,
   onChange,
 }: {
   label: string;
+  hint: string;
+  /** 输入框下面的一句提示 */
+  note?: string;
   value: string | undefined;
   onChange: (value: string) => void;
 }) {
   const id = useId();
   return (
-    <Field label={label} htmlFor={id}>
+    <Field label={label} hint={hint} htmlFor={id}>
       <Input id={id} value={value ?? ""} onChange={(event) => onChange(event.target.value)} />
+      {note ? <p className="text-muted-foreground text-xs">{note}</p> : null}
     </Field>
   );
 }
@@ -379,10 +425,23 @@ function SizeRow({
   );
 }
 
-function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-sm">{label}</span>
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+        <span className="text-sm">{label}</span>
+        <Hint>{hint}</Hint>
+      </span>
       <Switch checked={checked} onCheckedChange={onChange} label={label} />
     </div>
   );

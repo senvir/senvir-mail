@@ -10,7 +10,8 @@ import { EmptyState } from "@/components/page";
 import { SearchConditionChips, SearchConditionsDialog } from "@/components/search-conditions";
 import { Button } from "@/components/ui/button";
 import { mailSearch, validateMailSearch } from "@/lib/mail-search";
-import type { MailScope } from "@/lib/queries";
+import { type MailScope, useCategories } from "@/lib/queries";
+import { termsToText } from "@/lib/search-query";
 import { conditionsOf, isEmptyTerms, type SearchTerms, termsFromSearch } from "@/lib/search-terms";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +35,7 @@ function SearchPage() {
   const { mail, ...terms } = Route.useSearch();
   const navigate = Route.useNavigate();
   const open = useGlobalSearch();
+  const categories = useCategories().data ?? [];
   const [editing, setEditing] = useState(false);
   const scope: MailScope = { kind: "search", terms };
   const count = conditionsOf(terms).length;
@@ -52,8 +54,8 @@ function SearchPage() {
               type="button"
               title={t("search.editTerm")}
               aria-label={terms.q ? t("search.editTermLabel", { q: terms.q }) : t("search.addTerm")}
-              // 改词时条件原样带着
-              onClick={() => open(terms.q ?? "", { ...terms, q: undefined })}
+              // 搜索框里写出字词和全部条件的搜索写法，直接改就行
+              onClick={() => open(termsToText(terms, categories, t("nav.inbox")))}
               className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-card px-2 text-left text-[13px] outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <Search className="size-4 shrink-0 text-muted-foreground" />
