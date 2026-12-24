@@ -1,7 +1,7 @@
 import { parseDay, type SearchTerms } from "../../shared/search-terms";
 
 // 条件的读取和校验前后端共用，在 shared 里；这里转出去，前端别处照旧从这里引
-export { isEmptyTerms, parseDay, type SearchTerms, termsFromSearch } from "../../shared/search-terms";
+export { calendarDay, isEmptyTerms, parseDay, type SearchTerms, termsFromSearch } from "../../shared/search-terms";
 
 /** 一个"条件"标签对应哪几项：日期占起止两项，其余各占一项 */
 const FIELDS = {

@@ -1,4 +1,4 @@
-import { SEARCH_PLACE, SEARCH_TEXT_MAX } from "./rules";
+import { SEARCH_NUMBER_MAX, SEARCH_PLACE, SEARCH_TEXT_MAX } from "./rules";
 
 /**
  * 搜索结果页的条件。网址里存的就是这些（可以收藏、分享），常用搜索存在服务器上的也是这些，
@@ -35,8 +35,8 @@ const text = (value: unknown) => {
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** "YYYY-MM-DD" → 那天本地零点；不是真有的日子返回 null */
-export function parseDay(value: string) {
+/** "YYYY-MM-DD" → 那天本地零点；不是真有的日子返回 null，不管年份 */
+export function calendarDay(value: string) {
   const match = DAY.exec(value);
   if (!match) return null;
   const [year, month, day] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
@@ -44,10 +44,24 @@ export function parseDay(value: string) {
   return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day ? date : null;
 }
 
+/**
+ * 条件里能认的年份范围。早的一头：1970 年的日期在东半球换成毫秒数是负的，搜索接口不收；
+ * 晚的一头：9999-12-31 作截止日，回显成 before: 要往后推一天，成了 5 位数的年份，认不回来
+ */
+const DAY_YEARS = { min: 1971, max: 9998 };
+
+/** 条件里的日期："YYYY-MM-DD" → 那天本地零点；不是真有的日子、年份不在 DAY_YEARS 里返回 null */
+export function parseDay(value: string) {
+  const date = calendarDay(value);
+  return date && date.getFullYear() >= DAY_YEARS.min && date.getFullYear() <= DAY_YEARS.max ? date : null;
+}
+
 const day = (value: unknown) => (typeof value === "string" && parseDay(value) ? value : undefined);
 // 0 也认，和接口一致（大于 0 基本等于不过滤，小于 0 什么都查不到）；条件面板里 0 当没填，所以只有手写网址会带 0
 const bytes = (value: unknown) =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= SEARCH_NUMBER_MAX
+    ? value
+    : undefined;
 // 网址里 ?unread=true 或 ?unread=1 都认
 const flag = (value: unknown) => (value === true || value === 1 ? true : undefined);
 const place = (value: unknown) => (typeof value === "string" && SEARCH_PLACE.test(value) ? value : undefined);

@@ -138,6 +138,9 @@ export const SEARCH_TEXT_MAX = 100;
  */
 export const SEARCH_WORDS_MAX = 8;
 
+/** 搜索条件里毫秒时间戳、字节数的上限：JS 日期能表示的最大毫秒数，再大的数不当条件 */
+export const SEARCH_NUMBER_MAX = 8.64e15;
+
 /** 搜索能限定的"在哪里"：archived、snoozed、unclaimed，或 category:分类编号 */
 export const SEARCH_PLACE = /^(?:archived|snoozed|unclaimed|category:[1-9]\d{0,15})$/;
 

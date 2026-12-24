@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SEARCH_WORDS_MAX } from "../../shared/rules";
+import { SEARCH_NUMBER_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
 import { splitSearchWords } from "../../shared/search-words";
 import { type PlaceCategory, parseSearchInput, termsToText } from "./search-query";
 import { searchApiQuery } from "./search-terms";
@@ -141,12 +141,48 @@ describe("提示", () => {
     ]);
   });
 
-  it("1971 年以前的日期不认（换成毫秒数是负的，搜索接口不收），走日期无效的提示", () => {
+  it("日期只认 1971 到 9998 年：早的、晚的都走日期无效的提示", () => {
     expect(parse("after:1960-01-01")).toEqual({ terms: {}, issues: [{ kind: "date", token: "after:1960-01-01" }] });
     expect(parse("before:1970-12-31").issues).toEqual([{ kind: "date", token: "before:1970-12-31" }]);
+    // before:1971-01-01 的截止日是 1970-12-31，已不在范围内
+    expect(parse("before:1971-01-01").issues).toEqual([{ kind: "date", token: "before:1971-01-01" }]);
     expect(parse("after:1971-01-01").terms.since).toBe("1971-01-01");
-    // before:1971-01-01 → 截止日 1970-12-31，换成接口参数是 1971-01-01 零点，不是负数
-    expect(Number(searchApiQuery(parse("before:1971-01-01").terms).until)).toBeGreaterThan(0);
+    // before:1971-01-02 → 截止日 1971-01-01，换成接口参数是 1971-01-02 零点，不是负数
+    const early = parse("before:1971-01-02").terms;
+    expect(early.until).toBe("1971-01-01");
+    expect(Number(searchApiQuery(early).until)).toBeGreaterThan(0);
+    // 9999 年、5 位数的年份：起始日、截止日都不认
+    expect(parse("after:9998-12-31").terms.since).toBe("9998-12-31");
+    for (const input of ["after:9999-01-01", "before:9999-12-31", "before:10000-01-01", "after:10000-01-01"]) {
+      expect(parse(input), input).toEqual({ terms: {}, issues: [{ kind: "date", token: input }] });
+    }
+  });
+
+  it("日期的边界能来回认：before:9999-01-01 就是截止日 9998-12-31，写回去还是它", () => {
+    const { terms, issues } = parse("before:9999-01-01");
+    expect(issues).toEqual([]);
+    expect(terms).toEqual({ until: "9998-12-31" });
+    expect(termsToText(terms, CATEGORIES, "收件箱")).toBe("before:9999-01-01");
+    for (const range of [
+      { since: "1971-01-01", until: "9998-12-31" },
+      { since: "9998-12-31", until: "9998-12-31" },
+      { until: "1971-01-01" },
+    ]) {
+      expect(parse(termsToText(range, CATEGORIES, "收件箱")), JSON.stringify(range)).toEqual({
+        terms: range,
+        issues: [],
+      });
+    }
+  });
+
+  it("大小最大到 8.64e15 字节（和接口一致）：再大的走大小无效的提示", () => {
+    expect(parse("larger:8640000000000000").terms.larger).toBe(SEARCH_NUMBER_MAX);
+    for (const input of ["larger:8640000000000001", "smaller:8300000000M", "larger:99999999999999999999"]) {
+      expect(parse(input), input).toEqual({ terms: {}, issues: [{ kind: "size", token: input }] });
+    }
+    expect(parse(termsToText({ larger: SEARCH_NUMBER_MAX }, CATEGORIES, "收件箱")).terms.larger).toBe(
+      SEARCH_NUMBER_MAX,
+    );
   });
 
   it("同样的提示只留一条：from:a from:b from:c 只提示一次", () => {

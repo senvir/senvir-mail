@@ -1,7 +1,13 @@
-import { INBOX_CATEGORY_ID, SEARCH_PLACE, SEARCH_TEXT_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
+import {
+  INBOX_CATEGORY_ID,
+  SEARCH_NUMBER_MAX,
+  SEARCH_PLACE,
+  SEARCH_TEXT_MAX,
+  SEARCH_WORDS_MAX,
+} from "../../shared/rules";
 import { type SearchWord, splitSearchWords } from "../../shared/search-words";
 import { categoryLabel } from "./categories";
-import { dayKey, parseDay, type SearchTerms } from "./search-terms";
+import { calendarDay, dayKey, parseDay, type SearchTerms } from "./search-terms";
 
 /** 搜索框里最多能输入多少字：字词加上各种写法，比单个值的上限（SEARCH_TEXT_MAX）长得多 */
 export const SEARCH_INPUT_MAX = 500;
@@ -30,19 +36,16 @@ function looksLikeWriting(word: SearchWord) {
 }
 
 const addDays = (day: string, delta: number) => {
-  const date = parseDay(day);
+  const date = calendarDay(day);
   return date ? dayKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta)) : undefined;
 };
 
-/** 最早认到哪一年：1970 年以前的日期换成毫秒数是负的，搜索接口不收 */
-const MIN_YEAR = 1971;
-
-/** 日期：2026-12-01 或 2026/12/01（月、日可以只写一位）。不是真有的日子、早于 MIN_YEAR 的返回 undefined */
+/** 日期：2026-12-01 或 2026/12/01（月、日可以只写一位）→ "YYYY-MM-DD"；不是真有的日子返回 undefined。年份范围不在这里管（见 parseDay） */
 function looseDay(value: string) {
   const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value);
-  if (!match || Number(match[1]) < MIN_YEAR) return undefined;
+  if (!match) return undefined;
   const day = `${match[1]}-${(match[2] ?? "").padStart(2, "0")}-${(match[3] ?? "").padStart(2, "0")}`;
-  return parseDay(day) ? day : undefined;
+  return calendarDay(day) ? day : undefined;
 }
 
 const UNIT = { k: 1024, m: 1024 * 1024 } as const;
@@ -53,7 +56,7 @@ function sizeBytes(value: string) {
   if (!match) return undefined;
   const unit = match[2]?.[0]?.toLowerCase() as keyof typeof UNIT | undefined;
   const bytes = Math.round(Number((match[1] ?? "").replace(",", ".")) * (unit ? UNIT[unit] : 1));
-  return Number.isSafeInteger(bytes) ? bytes : undefined;
+  return Number.isSafeInteger(bytes) && bytes <= SEARCH_NUMBER_MAX ? bytes : undefined;
 }
 
 /** 大小写成最短的写法，再解析回来是同一个数 */
@@ -112,11 +115,11 @@ export function parseSearchInput(
       set(prefix, prefix, value.slice(0, SEARCH_TEXT_MAX));
     } else if (prefix === "after" || prefix === "before") {
       const day = looseDay(value);
-      // before: 不含当天，条件里的截止日含当天，所以往前推一天
-      const end = prefix === "before" && day ? addDays(day, -1) : undefined;
-      if (!day) bad("date");
-      else if (prefix === "after") set(prefix, "since", day);
-      else set(prefix, "until", end);
+      // before: 不含当天，条件里的截止日含当天，所以往前推一天；年份范围按推完的那天算
+      const bound = prefix === "before" && day ? addDays(day, -1) : day;
+      if (!bound || !parseDay(bound)) bad("date");
+      else if (prefix === "after") set(prefix, "since", bound);
+      else set(prefix, "until", bound);
     } else if (prefix === "larger" || prefix === "smaller") {
       const bytes = sizeBytes(value);
       if (bytes === undefined) bad("size");

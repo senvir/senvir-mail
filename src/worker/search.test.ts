@@ -501,6 +501,8 @@ describe("全局搜索接口", () => {
       "place=category:0",
       "since=abc",
       "since=-1",
+      "since=8640000000000001",
+      "largerThan=8640000000000001",
       "largerThan=1.5",
       "unread=0",
       "attachment=true",
@@ -510,6 +512,8 @@ describe("全局搜索接口", () => {
     for (const query of bad) expect((await admin.get(`/search?${query}`)).status, query).toBe(400);
     expect((await admin.get("/search?unread=1&from=a")).status).toBe(200);
     expect((await admin.get("/search")).status).toBe(200);
+    // 上限本身可以
+    expect((await admin.get("/search?largerThan=8640000000000000&until=8640000000000000")).status).toBe(200);
   });
 
   it("条件通过网址参数传进来", async () => {
