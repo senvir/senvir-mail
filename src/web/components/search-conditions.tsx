@@ -266,7 +266,7 @@ function ConditionsBody({
                   mode="range"
                   selected={from ? { from, to: to ?? undefined } : undefined}
                   onSelect={pickRange}
-                  disabled={{ before: firstDay, after: today }}
+                  disabled={[{ before: firstDay }, { after: today }]}
                   startMonth={firstDay}
                   endMonth={today}
                   defaultMonth={from ?? today}
