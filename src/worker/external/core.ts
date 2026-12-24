@@ -138,6 +138,8 @@ interface CheckOptions {
   onReauthorized?: () => Promise<unknown>;
   /** 这一轮的 D1 查询额度（env 里的数据库已经按它记数了）；不给就不限 */
   queries?: QueryCounter;
+  /** 检查成功时下次什么时候查（参数：还有没有信没收完）：并进存检查结果的那次更新，不用再单独写一次；不给就不排 */
+  nextCheckAt?: (more: boolean) => Promise<Date>;
 }
 
 /** 同一个号的检查和（重新）授权保存排队一串一串做 */
@@ -905,6 +907,7 @@ export async function checkAccount(
         backoffUntil: null,
         // 两个文件夹都查完了（没有因为额度中断）：记下这个时间，以后某个文件夹的增量位置失效时从它往前一点重新收
         ...(changes.incomplete ? {} : { syncedAt: checkStartedAt }),
+        nextCheckAt: await options.nextCheckAt?.(more),
       });
       if (account.status !== "ok") await announceExternal(env);
       // 理顺推送订阅：出什么错都不影响这次检查
