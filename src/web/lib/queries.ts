@@ -275,7 +275,7 @@ export function useUnclaimedAddress(id: number) {
 
 /**
  * 把分类、邮箱、邮件列表、未认领和各处的数字都重新拉一遍。两种时候用：
- * 来了新邮件（或者实时连接断过又连上）；未认领里的地址变了（删除、建成邮箱）。
+ * 实时连接断过又连上（断着时别的设备可能改过分类）；未认领里的地址变了（删除、建成邮箱）。
  * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
@@ -285,6 +285,18 @@ export function refreshMailData(qc: QueryClient) {
   // 外部邮箱列表的键是"收信方式"的前缀：不加 exact 会连带它一起重拉，每封新信都多叫一次 ExternalHub
   void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true });
   return qc.invalidateQueries({ queryKey: keys.mailboxes });
+}
+
+/**
+ * 实时连接推来了新邮件：重拉邮件列表、未认领、邮箱和各处的数字。新邮件改不了分类，所以不碰分类。
+ * 页面在后台时只标成过期、不重拉，切回来时窗口焦点的重拉会补上
+ */
+export function refreshOnNewMail(qc: QueryClient) {
+  const refetchType = document.visibilityState === "hidden" ? "none" : "active";
+  for (const queryKey of [keys.lists, keys.counts, keys.unclaimed, keys.mailboxes]) {
+    void qc.invalidateQueries({ queryKey, refetchType });
+  }
+  void qc.invalidateQueries({ queryKey: keys.externalAccounts, exact: true, refetchType });
 }
 
 /** 外部邮箱有号的状态变了：重新拉红点和页签上的数字（计数）、外部邮箱列表、推送状态。不动邮件列表 */
@@ -439,9 +451,11 @@ export function useMailAction() {
     },
     onSettled: (_data, error, { ids, action, quiet }, outcome) => {
       if (error && outcome) outcome.failed = true;
-      // 未读数（侧栏、分类、邮箱下拉）和未认领的数字要跟着变；星标不影响这些，就不用重新数
+      // 未读数（侧栏、邮箱下拉）要跟着变；星标不影响，就不用重新数。
+      // 未认领和存储的数字只在邮件被删或恢复时变；分类里没有未读数，这里不用管
       if (action !== "star" && action !== "unstar") {
-        for (const queryKey of [keys.mailboxes, keys.counts, keys.categories]) void qc.invalidateQueries({ queryKey });
+        void qc.invalidateQueries({ queryKey: keys.mailboxes });
+        if (movesMail(action)) void qc.invalidateQueries({ queryKey: keys.counts });
       }
       // 取消星标的信要从星标列表里消失；进回收站、恢复、彻底删除、归档、取消归档、设置和取消提醒也让列表重新拉（已归档页、稍后提醒页和各分类都要变）
       const snoozing = action === "snooze" || action === "unsnooze";
@@ -493,7 +507,8 @@ function refreshAfterMailboxPatch(
     void qc.invalidateQueries({ queryKey: keys.forwardTargets });
   }
   if (patch.categoryId !== undefined) return refreshAfterMove(qc);
-  return qc.invalidateQueries({ queryKey: keys.mailboxes });
+  // 加 exact：键前缀下还挂着每个邮箱的封数，这些改动改不了它，不跟着重拉
+  return qc.invalidateQueries({ queryKey: keys.mailboxes, exact: true });
 }
 
 export function useUpdateMailbox() {
