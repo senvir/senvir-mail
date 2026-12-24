@@ -127,7 +127,7 @@ export const en: Messages = {
     issuePlace: "Invalid location, filter ignored: {{token}}",
     issueFlag: "Invalid syntax, filter ignored: {{token}}",
     issueRepeat: "Repeated filter, the last one is used: {{name}}",
-    issueTooMany: "Up to {{count}} words are used, the rest are ignored",
+    issueTooMany: "Too many words, the rest are ignored",
     syntaxTerm: 'word word "exact phrase"',
     syntaxPlace: "in:<category> · in:archived · in:snoozed · in:unclaimed",
     searching: "Searching…",

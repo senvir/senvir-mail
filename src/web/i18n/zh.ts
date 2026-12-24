@@ -124,7 +124,7 @@ export const zh = {
     issuePlace: "位置无效，此条件未生效：{{token}}",
     issueFlag: "写法无效，此条件未生效：{{token}}",
     issueRepeat: "条件重复，以后者为准：{{name}}",
-    issueTooMany: "字词最多 {{count}} 个，其余未生效",
+    issueTooMany: "字词超出上限，其余未生效",
     syntaxTerm: '字词 字词 "整句"',
     syntaxPlace: "in:分类名 · in:archived · in:snoozed · in:unclaimed",
     searching: "搜索中…",
