@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/senvir/senvir-mail/compare/v0.10.0...v0.11.0) (2026-12-24)
+
+
+### Features
+
+* 搜索支持 from: 等写法，常用搜索存进侧栏 ([#57](https://github.com/senvir/senvir-mail/issues/57)) ([ad72f83](https://github.com/senvir/senvir-mail/commit/ad72f8313a374d72d85053c4a99670c5096f85d7))
+
 ## [0.10.0](https://github.com/senvir/senvir-mail/compare/v0.9.0...v0.10.0) (2026-12-23)
 
 
