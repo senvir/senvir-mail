@@ -15,6 +15,11 @@ updates:
     groups:
       non-major:
         update-types: [minor, patch]
+    # Vite 插件 2.x 不再读 wrangler.jsonc，构建结果只能用 cf deploy 部署，一键部署也会跳过 scripts/deploy.mjs（数据库迁移、R2 可选都在里面）。
+    # 迁移要单独做，在那之前只收 1.x 的更新（1.x 仍在维护）
+    ignore:
+      - dependency-name: "@cloudflare/vite-plugin"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: chore
       include: scope
