@@ -18,7 +18,8 @@ import {
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
+import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
+import { splitSearchWords } from "../../shared/search-words";
 import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
 import { type AddressKind, messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail, unreadActiveMail } from "../mail/kind";
@@ -236,6 +237,17 @@ const bodyStart = sql`substr(${messages.textBody}, 1, ${SEARCH_BODY_CHARS})`;
 export const textMatch = (needle: string) =>
   anyContains([messages.subject, messages.fromName, messages.fromAddr, messages.toAddr, bodyStart], needle);
 
+/**
+ * 搜索框里的一串字：拆成几个词，每个词都要在某一处出现（词和词不用挨着）；加引号的按整句找。
+ * 最多认 SEARCH_WORDS_MAX 个词，多出的不算（一个词占好几个参数，D1 一条语句最多 100 个）。没有词就不加条件
+ */
+export const textMatchAll = (q: string) =>
+  and(
+    ...splitSearchWords(q)
+      .slice(0, SEARCH_WORDS_MAX)
+      .map((word) => textMatch(searchNeedle(word.value))),
+  );
+
 // 里面那层不带"收件地址类型"：它要给这一段里的每一封信都去查一次地址表，白白多读一段
 const { addressKind: _kind, ...rowColumns } = listColumns;
 const rowKeys = Object.keys(rowColumns) as (keyof typeof rowColumns)[];
@@ -416,7 +428,7 @@ export const messageRoutes = new Hono<AppEnv>()
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
     // shortcut: 稍后提醒页里的搜索不分段（提醒中的邮件不会多），搜索词直接放进条件；提醒攒到上万封时要改成和别的页一样分段
-    if (q && snoozed) where.push(textMatch(searchNeedle(q)));
+    if (q && snoozed) where.push(textMatchAll(q));
     if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
 
     const cond = and(...where);
@@ -428,7 +440,7 @@ export const messageRoutes = new Hono<AppEnv>()
     const index = archived ? "messages_archived_idx" : scope === "starred" ? "messages_starred_idx" : null;
     // 搜索：只往前查一段，没查完的交给"继续往前搜"
     const segment = q ? await getSearchSegment(db) : 0;
-    const hit = q ? textMatch(searchNeedle(q)) : undefined;
+    const hit = q ? textMatchAll(q) : undefined;
     // 小分类、邮箱里很少的未读：不让数据库为了凑够一页把整张邮件表读一遍。
     // 邮箱的全部邮件走"按地址"的索引，本来就只读这个邮箱里的，不用管
     let ids: number[] | undefined;

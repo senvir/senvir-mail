@@ -207,6 +207,77 @@ describe("全局搜索：搜什么、回什么", () => {
   });
 });
 
+describe("全局搜索：几个词分开找", () => {
+  it("几个词都要有（在不同的地方也行，不用挨着、不分先后），少一个就不算", async () => {
+    await seed([
+      { at: 1, subject: "GitHub 通知", text: "您的发票已开具" },
+      { at: 2, subject: "github only", text: "没有别的" },
+      { at: 3, subject: "发票", from: "billing@github.test" },
+      { at: 4, subject: "x", text: "发票在前 ... github 在后" },
+    ]);
+    expect(subjects(await search("github 发票", { segment: 10 }))).toEqual(["x", "发票", "GitHub 通知"]);
+    expect(subjects(await search("发票 GITHUB", { segment: 10 }))).toEqual(["x", "发票", "GitHub 通知"]);
+    // 空白不止一个，全角空格也算
+    expect(subjects(await search("  github　　发票 ", { segment: 10 }))).toHaveLength(3);
+  });
+
+  it("加引号按整句找，中文引号也算；引号和别的词可以一起用", async () => {
+    await seed([
+      { at: 1, subject: "monthly bill" },
+      { at: 2, subject: "bill for monthly" },
+      { at: 3, subject: "monthly bill", from: "x@pay.test" },
+    ]);
+    expect(subjects(await search("monthly bill", { segment: 10 }))).toHaveLength(3);
+    expect(subjects(await search('"monthly bill"', { segment: 10 }))).toEqual(["monthly bill", "monthly bill"]);
+    expect(subjects(await search("“monthly bill” pay.test", { segment: 10 }))).toEqual(["monthly bill"]);
+    // 没写结束引号：到末尾都算一句
+    expect(subjects(await search('"monthly bill', { segment: 10 }))).toHaveLength(2);
+  });
+
+  it("最多认 8 个词：多出的不算（前 8 个都要有）；带上其余条件、翻页也不超参数上限", async () => {
+    const words = Array.from({ length: 12 }, (_, i) => `w${i}`);
+    await seed([
+      { at: 1, subject: words.slice(0, 8).join(" ") },
+      { at: 2, subject: words.slice(0, 7).join(" ") },
+    ]);
+    expect(subjects(await search(words.join(" "), { segment: 10 }))).toEqual([words.slice(0, 8).join(" ")]);
+    // 一百个字最多拆出五十个词，也不能让语句超出 D1 一条 100 个参数的限制
+    const many = Array.from({ length: 50 }, (_, i) => `w${i % 10}`)
+      .join(" ")
+      .slice(0, 100);
+    expect(subjects(await search(many, { segment: 10 }))).toEqual([words.slice(0, 8).join(" ")]);
+    // 所有条件都带上、又在分类里搜（最费参数的写法），照样能查
+    const page = await find({
+      q: words.slice(0, 8).join(" "),
+      from: "a@",
+      to: "hello@",
+      subject: "w0",
+      since: BASE,
+      until: BASE + 100,
+      largerThan: 1,
+      smallerThan: 1000,
+      unread: "1",
+      place: `category:${INBOX_CATEGORY_ID}`,
+      before: `${BASE + 100}_9999`,
+    });
+    expect(subjects(page)).toEqual([words.slice(0, 8).join(" ")]);
+  });
+
+  it("只有引号、没有词：不加字词条件", async () => {
+    await seed([{ at: 1, subject: "a" }]);
+    expect(subjects(await search('""', { segment: 10 }))).toEqual(["a"]);
+  });
+
+  it("接口：多个词用网址参数传进来", async () => {
+    await seed([
+      { at: 1, subject: "alpha beta" },
+      { at: 2, subject: "alpha" },
+    ]);
+    const res = await admin.get(`/search?q=${encodeURIComponent("beta alpha")}`);
+    expect(subjects(await res.json())).toEqual(["alpha beta"]);
+  });
+});
+
 describe("全局搜索：按条件找", () => {
   it("发件人、收件地址、主题各查各的，条件之间是「并且」；不带搜索词也行", async () => {
     await seed([
@@ -524,6 +595,29 @@ describe("一次往前查多少封：设置里可调", () => {
 
     await setSegment(200);
     expect(await run()).toMatchObject({ items: [{ subject: "needle" }], nextBefore: null });
+  });
+});
+
+describe("列表头的搜索也是几个词分开找", () => {
+  const list = async (query: string) =>
+    subjects(await (await admin.get(`/messages?scope=category:${INBOX_CATEGORY_ID}&${query}`)).json());
+
+  it("分类列表、已归档页、稍后提醒页：几个词都要有，加引号按整句", async () => {
+    const later = Date.now() + 3_600_000;
+    await seed([
+      { at: 1, subject: "github 发票" },
+      { at: 2, subject: "发票 only" },
+      { at: 3, subject: "x", text: "github ... 发票" },
+      { at: 4, subject: "github 发票 archived", archived: true },
+      { at: 5, subject: "发票 snoozed github", snoozeUntil: later },
+    ]);
+    const q = encodeURIComponent("github 发票");
+    expect(await list(`q=${q}`)).toEqual(["x", "github 发票"]);
+    expect(await list(`q=${encodeURIComponent('"github 发票"')}`)).toEqual(["github 发票"]);
+    expect(subjects(await (await admin.get(`/messages?scope=archived&q=${q}`)).json())).toEqual([
+      "github 发票 archived",
+    ]);
+    expect(subjects(await (await admin.get(`/messages?scope=snoozed&q=${q}`)).json())).toEqual(["发票 snoozed github"]);
   });
 });
 

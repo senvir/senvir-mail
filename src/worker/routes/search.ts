@@ -21,7 +21,7 @@ import {
   scopeIds,
   searchNeedle,
   segmentPage,
-  textMatch,
+  textMatchAll,
   viaIds,
   viaIndex,
 } from "./messages";
@@ -102,7 +102,7 @@ export async function searchMessages(db: Db, p: SearchParams, segment: number = 
     range = viaIndex(index, NEWEST_FIRST_SQL, range, segment + 1);
   }
   const hit = and(
-    p.q ? textMatch(searchNeedle(p.q)) : undefined,
+    p.q ? textMatchAll(p.q) : undefined,
     p.from ? anyContains([messages.fromName, messages.fromAddr], searchNeedle(p.from)) : undefined,
     p.to ? contains(messages.toAddr, searchNeedle(p.to)) : undefined,
     p.subject ? contains(messages.subject, searchNeedle(p.subject)) : undefined,
