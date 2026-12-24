@@ -31,7 +31,7 @@ import {
   useCategories,
   useMailboxes,
   useSavedSearches,
-  useUnclaimedOptions,
+  useUnclaimedMatches,
 } from "@/lib/queries";
 import { parseSearchInput, SEARCH_INPUT_MAX, type SearchIssue, termsToText } from "@/lib/search-query";
 import { isEmptyTerms, searchApiQuery, searchKey } from "@/lib/search-terms";
@@ -148,7 +148,7 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
   const parsed = parseSearchInput(settled, categories, inboxLabel);
   const searchable = !isEmptyTerms(typed.terms);
   const settledWords = wordsText(parsed.terms.q);
-  const unclaimed = useUnclaimedOptions(settledWords);
+  const unclaimed = useUnclaimedMatches(settledWords);
   // 结果里带上它是按哪些条件查的：打字时新结果还没回来，旧结果先留着（淡一点），选中它时按旧条件去结果页才对得上
   const preview = useQuery({
     queryKey: ["search", "preview", searchKey(parsed.terms)],

@@ -43,16 +43,12 @@ export const unclaimedRoutes = new Hono<AppEnv>()
       .orderBy(desc(sql`last_mail_at`), desc(addresses.id))
       .limit(UNCLAIMED_GROUPS_MAX)
       .as("addresses");
-    const [groups, totalAddresses, totalMessages] = await db.batch([
+    const [groups, totalAddresses] = await db.batch([
       db
         .select({ id: page.id, address: page.address, messages: mailCount, lastMailAt: page.lastMailAt })
         .from(page)
         .orderBy(desc(page.lastMailAt), desc(page.id)),
       db.select({ n: count() }).from(addresses).where(matching()),
-      db
-        .select({ n: count() })
-        .from(messages)
-        .where(and(isNull(messages.deletedAt), unclaimedMail(db))),
     ]);
 
     // 每个地址最近的几封：按地址一个个去取它最新的那几行，不会把这些地址的邮件全读一遍
@@ -79,8 +75,21 @@ export const unclaimedRoutes = new Hono<AppEnv>()
         ...g,
         latest: latest.filter((m) => m.addressId === g.id).map(toListItem),
       })),
-      total: { addresses: totalAddresses[0]?.n ?? 0, messages: totalMessages[0]?.n ?? 0 },
+      total: { addresses: totalAddresses[0]?.n ?? 0 },
     });
+  })
+
+  /**
+   * 未认领里一共有几封信（回收站里的不算），未认领页头部的合计用。要把这些信都数一遍，
+   * 所以不放进上面那个来一封新信就重拉的列表里。和下面的 /options 一样要写在 /:id 前面
+   */
+  .get("/totals", async (c) => {
+    const row = await c.var.db
+      .select({ n: count() })
+      .from(messages)
+      .where(and(isNull(messages.deletedAt), unclaimedMail(c.var.db)))
+      .get();
+    return c.json({ messages: row?.n ?? 0 });
   })
 
   /** 全局搜索（⌘K）按地址找：只要编号和地址，顺序和上面的列表一样。要写在 /:id 前面，不然会被它接走 */

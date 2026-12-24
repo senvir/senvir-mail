@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { adminClient, adminOn, type Client, clearData, envWith, seedMailbox, spyDb } from "./test/helpers";
 
 // 未认领页开着时每来一封新信都会重拉列表。免费版数据库按读了多少行算，
-// 数封数要把一个地址的邮件读一遍，所以只给这一页的地址数，不给所有未认领地址都数。
+// 数封数要把一个地址的邮件读一遍，所以列表只给这一页的地址数，不给所有未认领地址都数；
+// 头部"一共几封"的合计要把未认领的信全数一遍，单独拉，不放在列表里。
 
 const BASE = 1_800_000_000_000;
 /** 老地址：来信都比新地址的早，排不进第一页，但每个都有一大批信 */
@@ -75,16 +76,29 @@ describe("未认领列表", () => {
     }
   });
 
-  it("封数只给这一页的地址数：排不进这一页的老地址，它们的信一封也不读", async () => {
+  it("排不进这一页的老地址，它们的信一封也不读：封数只给这一页的地址数，合计也不在列表里数", async () => {
     spy.calls.length = 0;
     await list("");
-    // 取这一页的那条查询再跑一遍，看读了多少行
-    const page = spy.calls.find(({ sql }) => /from \(select/i.test(sql));
-    const { meta } = await env.DB.prepare(page?.sql ?? "")
-      .bind(...(page?.params ?? []))
-      .all();
-    expect(meta.rows_read).toBeLessThan(OLD_COUNT * OLD_MAILS);
+    // 这次请求查过的每一条再跑一遍，把读的行数加起来
+    let rowsRead = 0;
+    for (const { sql, params } of spy.calls.filter(({ sql }) => /^select/i.test(sql))) {
+      rowsRead += (
+        await env.DB.prepare(sql)
+          .bind(...params)
+          .all()
+      ).meta.rows_read;
+    }
+    expect(rowsRead).toBeLessThan(OLD_COUNT * OLD_MAILS);
     expect((await oldList("")).meta.rows_read).toBeGreaterThan(OLD_COUNT * OLD_MAILS);
+  });
+
+  it("合计：地址数跟着列表回，封数单独拉（回收站里的不算）", async () => {
+    const body = await (await session.get("/unclaimed")).json<{ total: unknown }>();
+    expect(body.total).toEqual({ addresses: OLD_COUNT + NEW_COUNT });
+    const mails = await env.DB.prepare(
+      "SELECT count(*) AS n FROM messages m JOIN addresses a ON a.id = m.address_id WHERE a.kind = 'unclaimed' AND m.deleted_at IS NULL",
+    ).first<{ n: number }>();
+    expect(await (await session.get("/unclaimed/totals")).json()).toEqual({ messages: mails?.n });
   });
 
   it("全局搜索按地址找：只有编号和地址，就是列表的前 3 个", async () => {

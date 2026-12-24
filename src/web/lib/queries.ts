@@ -93,7 +93,9 @@ export const keys = {
   detail: (id: number) => ["messages", "detail", id] as const,
   unclaimed: ["unclaimed"] as const,
   unclaimedList: (q: string) => ["unclaimed", "list", q] as const,
-  unclaimedOptions: (q: string) => ["unclaimed", "options", q] as const,
+  unclaimedMatches: (q: string) => ["unclaimed", "options", q] as const,
+  /** 未认领页头部的封数合计。键不挂在 unclaimed 下面：来新邮件时未认领列表会跟着重拉，这个要把信都数一遍，不跟着刷新 */
+  unclaimedTotal: ["unclaimed-total"] as const,
   unclaimedAddress: (id: number) => ["unclaimed", "address", id] as const,
   /** 首次引导走到第几步、测试邮件到了没有 */
   setup: ["setup"] as const,
@@ -128,7 +130,8 @@ const fetchCounts = () => call(api.mailboxes.counts.$get());
 const fetchSettings = () => call(api.settings.$get());
 const fetchStorage = () => call(api.storage.$get());
 const fetchUnclaimed = (q: string) => call(api.unclaimed.$get({ query: q ? { q } : {} }));
-const fetchUnclaimedOptions = async (q: string) => (await call(api.unclaimed.options.$get({ query: { q } }))).items;
+const fetchUnclaimedMatches = async (q: string) => (await call(api.unclaimed.options.$get({ query: { q } }))).items;
+const fetchUnclaimedTotal = async () => (await call(api.unclaimed.totals.$get())).messages;
 const fetchUnclaimedAddress = async (id: number) =>
   (await call(api.unclaimed[":id"].$get({ param: { id: String(id) } }))).address;
 const fetchList = (scope: MailScope, filter: MailFilter, q: string, before: string | null) =>
@@ -265,13 +268,26 @@ export function useUnclaimedList(q: string, keep = false) {
 }
 
 /** 全局搜索里按地址找到的未认领地址（只有编号和地址，最多几个）。新结果回来前先留着上一批；q 为空不查 */
-export function useUnclaimedOptions(q: string) {
+export function useUnclaimedMatches(q: string) {
   return useQuery({
-    queryKey: keys.unclaimedOptions(q),
-    queryFn: () => fetchUnclaimedOptions(q),
+    queryKey: keys.unclaimedMatches(q),
+    queryFn: () => fetchUnclaimedMatches(q),
     refetchInterval: usePollInterval(),
     placeholderData: keepPreviousData,
     enabled: q !== "",
+  });
+}
+
+/**
+ * 未认领里一共几封信，只有未认领页头部的合计用。要把信都数一遍，所以不定时刷新、不跟着新邮件刷新：
+ * 打开页面时拉一次，删除、建成邮箱之后再拉（refreshMailData）
+ */
+export function useUnclaimedTotal() {
+  return useQuery({
+    queryKey: keys.unclaimedTotal,
+    queryFn: fetchUnclaimedTotal,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -289,7 +305,7 @@ export function useUnclaimedAddress(id: number) {
  * 等邮箱列表拉回来才算完：建成邮箱之后页面会跳到新邮箱，那时侧栏里得已经有它。
  */
 export function refreshMailData(qc: QueryClient) {
-  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed]) {
+  for (const queryKey of [keys.lists, keys.counts, keys.categories, keys.unclaimed, keys.unclaimedTotal]) {
     void qc.invalidateQueries({ queryKey });
   }
   // 外部邮箱列表的键是"收信方式"的前缀：不加 exact 会连带它一起重拉，每封新信都多叫一次 ExternalHub
