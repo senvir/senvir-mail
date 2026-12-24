@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +19,13 @@ import { defaultSavedName } from "@/lib/saved-searches";
 import { termsToText } from "@/lib/search-query";
 import type { SearchTerms } from "@/lib/search-terms";
 import { SAVED_SEARCH_NAME_MAX } from "../../shared/rules";
+
+/** 名字去掉首尾空白；空的就设好"请填一个名称"的提示，返回 null */
+function requireName(name: string, t: TFunction, setError: (message: string) => void) {
+  const trimmed = name.trim();
+  if (!trimmed) setError(t("savedSearch.nameRequired"));
+  return trimmed || null;
+}
 
 /** 名称输入框和两个弹窗共用的那一行：名字不能空 */
 function NameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -66,11 +74,8 @@ export function SaveSearchDialog({
 
   const save = (action: "update" | "create") => {
     setError(null);
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError(t("savedSearch.nameRequired"));
-      return;
-    }
+    const trimmed = requireName(name, t, setError);
+    if (!trimmed) return;
     const options = {
       onSuccess: (saved: SavedSearch) => {
         onSaved(saved);
@@ -137,11 +142,8 @@ export function RenameSavedSearchDialog({ saved, onClose }: { saved: SavedSearch
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError(t("savedSearch.nameRequired"));
-      return;
-    }
+    const trimmed = requireName(name, t, setError);
+    if (!trimmed) return;
     update.mutate(
       { id: saved.id, name: trimmed },
       { onSuccess: onClose, onError: (cause) => setError(t(fallbackErrorKey(cause))) },

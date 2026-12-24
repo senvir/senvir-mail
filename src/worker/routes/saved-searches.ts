@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { SAVED_SEARCH_NAME_MAX } from "../../shared/rules";
 import { isEmptyTerms, type SearchTerms, termsFromSearch } from "../../shared/search-terms";
+import { moveInOrder } from "../db";
 import { savedSearches } from "../db/schema";
 import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
 
@@ -95,25 +96,9 @@ export const savedSearchRoutes = new Hono<AppEnv>()
 
   /** 上移 / 下移：和相邻的一项换位置 */
   .post("/:id/move", jsonBody(z.object({ direction: z.enum(["up", "down"]) })), async (c) => {
-    const db = c.var.db;
     const id = idParam(c.req.param("id"));
-    if (id === null) return c.json({ error: "not_found" as const }, 404);
-    const rows = await db
-      .select({ id: savedSearches.id })
-      .from(savedSearches)
-      .orderBy(asc(savedSearches.position), asc(savedSearches.id));
-    const index = rows.findIndex((row) => row.id === id);
-    if (index === -1) return c.json({ error: "not_found" as const }, 404);
-    const step = c.req.valid("json").direction === "up" ? -1 : 1;
-    const swap = rows[index + step];
-    if (!swap) return c.json({ ok: true });
-    // 位置可能撞在一起：重排成 0、1、2… 再换，结果才对
-    const order = rows.map((row) => row.id);
-    order[index] = swap.id;
-    order[index + step] = id;
-    const [first, ...rest] = order.map((rowId, position) =>
-      db.update(savedSearches).set({ position }).where(eq(savedSearches.id, rowId)),
-    );
-    if (first) await db.batch([first, ...rest]);
+    if (id === null || !(await moveInOrder(c.var.db, savedSearches, id, c.req.valid("json").direction))) {
+      return c.json({ error: "not_found" as const }, 404);
+    }
     return c.json({ ok: true });
   });

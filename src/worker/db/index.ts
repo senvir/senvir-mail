@@ -1,5 +1,6 @@
-import { type Column, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { asc, type Column, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import * as schema from "./schema";
 
@@ -88,4 +89,38 @@ export function deleteSettings(db: Db, keys: readonly string[]) {
 export async function setSettings(db: Db, entries: readonly (readonly [key: string, value: unknown])[]): Promise<void> {
   const [first, ...rest] = entries.map(([key, value]) => upsertSetting(db, key, value));
   if (first) await db.batch([first, ...rest]);
+}
+
+/**
+ * 上移 / 下移一项（分类、常用搜索）：读出顺序，和相邻的一项换位，再整体重排成 0、1、2… 一次写回。
+ * 位置可能撞在一起（比如老数据都是 0），不重排的话换了也没用。
+ * pinnedId 是固定在最前面的那一项（分类里的收件箱）：不和它换。
+ * 返回 false 表示这个 id 不在表里；已经在头或尾、或邻居是固定的那一项时什么都不改，返回 true
+ */
+export async function moveInOrder<T extends SQLiteTable & { id: SQLiteColumn; position: SQLiteColumn }>(
+  db: Db,
+  table: T,
+  id: number,
+  direction: "up" | "down",
+  pinnedId?: number,
+): Promise<boolean> {
+  const rows = (await db.select({ id: table.id }).from(table).orderBy(asc(table.position), asc(table.id))) as {
+    id: number;
+  }[];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index === -1) return false;
+  const step = direction === "up" ? -1 : 1;
+  const swap = rows[index + step];
+  if (!swap || swap.id === pinnedId) return true;
+  const order = rows.map((row) => row.id);
+  order[index] = swap.id;
+  order[index + step] = id;
+  const [first, ...rest] = order.map((rowId, position) =>
+    db
+      .update(table)
+      .set({ position } as Partial<T["$inferInsert"]>)
+      .where(eq(table.id, rowId)),
+  );
+  if (first) await db.batch([first, ...rest]);
+  return true;
 }
