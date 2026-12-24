@@ -22,12 +22,6 @@ import { type AppEnv, addressIds, categoryIdOrInbox, idParam, jsonBody, requireA
 
 const memo = z.string().trim().max(MEMO_MAX);
 
-/** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
-export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
-export const lastMailAt = sql<
-  number | null
->`(SELECT max(m.received_at) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
-
 const mailboxColumns = {
   id: addresses.id,
   address: addresses.address,

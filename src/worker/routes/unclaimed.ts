@@ -5,10 +5,10 @@ import { z } from "zod";
 import { INBOX_CATEGORY_ID, MEMO_MAX } from "../../shared/rules";
 import { idIn } from "../db";
 import { addresses, messages } from "../db/schema";
-import { unclaimedMail } from "../mail/kind";
+import { lastMailAt, mailCount, unclaimedMail } from "../mail/kind";
+import { listColumns, toListItem } from "../mail/list";
+import { contains, searchNeedle } from "../mail/search";
 import { type AppEnv, addressIds, idParam, jsonBody, queryParams, requireAuth, sweepAfterDelete } from "./common";
-import { lastMailAt, mailCount } from "./mailboxes";
-import { contains, listColumns, searchNeedle, toListItem } from "./messages";
 
 /** 一次最多列出多少个地址；再多就靠搜索 */
 const UNCLAIMED_GROUPS_MAX = 50;

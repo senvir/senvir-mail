@@ -23,10 +23,10 @@ import { domains } from "../db/schema";
 import { EXTERNAL_CLIENT_ID_KEY, parseClientId } from "../external/accounts";
 import { externalHub } from "../external/hub";
 import { capNextChecks, EXTERNAL_INTERVAL_KEY } from "../external/service";
+import { SEARCH_SEGMENT_KEY } from "../mail/search";
 import { SNOOZE_EVENING_KEY, SNOOZE_MORNING_KEY } from "../mail/snooze";
 import { FILES_LIMIT_KEY } from "../storage";
 import { type AppEnv, jsonBody, requireAuth } from "./common";
-import { SEARCH_SEGMENT_KEY } from "./messages";
 import { API_NEW_ADDRESSES_KEY, API_PER_MINUTE_KEY } from "./open";
 
 const BLOCK_REMOTE_IMAGES = "reading.blockRemoteImages";

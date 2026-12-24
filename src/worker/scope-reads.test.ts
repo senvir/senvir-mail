@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { INBOX_CATEGORY_ID } from "../shared/rules";
-import { PROBE_ROWS, SMALL_SCOPE_MAX } from "./routes/messages";
+import { PROBE_ROWS, SMALL_SCOPE_MAX } from "./mail/search";
 import { adminClient, adminOn, type Client, clearData, envWith, readPlans, seedMailbox, spyDb } from "./test/helpers";
 
 // 免费版数据库一天只能读 500 万行，读多少行是按"扫了几封邮件"算的。

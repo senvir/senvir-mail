@@ -13,8 +13,8 @@ import {
 import { sha256Hex } from "../crypto";
 import { idIn } from "../db";
 import { addresses, apiKeyAddresses, apiKeys } from "../db/schema";
+import { contains, searchNeedle } from "../mail/search";
 import { type AppEnv, confirmPassword, idParam, jsonBody, password, queryParams, requireAuth } from "./common";
-import { contains, searchNeedle } from "./messages";
 
 /** 挑选地址时一次最多给几条候选 */
 const OPTIONS_LIMIT = 20;

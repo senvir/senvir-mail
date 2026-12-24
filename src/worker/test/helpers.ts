@@ -79,7 +79,7 @@ export interface Client {
 export const ORIGIN = "https://mail.test";
 
 /**
- * 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头（比如匿名页的设备钥匙）。
+ * 一个会记住 cookie 的简易客户端。headers 是每次请求都带的头。
  * customEnv 给了的话，接口就在这份环境里跑（用 envWith 造），用来测"没接附件存储"这类情况。
  */
 export function client(ip = "203.0.113.1", headers: Record<string, string> = {}, customEnv?: Env): Client {
