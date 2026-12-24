@@ -7,6 +7,7 @@ import { app } from "./api";
 import { handleEmail } from "./email";
 import { handleScheduled } from "./scheduled";
 
+export { ExternalHub } from "./external/hub";
 export { RealtimeHub } from "./realtime";
 
 export default {

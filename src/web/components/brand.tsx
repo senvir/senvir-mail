@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
+import { DemoBadge } from "../../../demo/ui/badge";
 
 /** 品牌标记：藏青色块里几片收在一个点上的图形（很多个邮箱，收到一处），加上名字。
  *  这里尺寸小，用三片的小图，和 public/favicon.svg 是同一条路径；五片的大图在 docs/images/logo.svg。 */
@@ -16,6 +17,7 @@ export function Brand({ className }: { className?: string }) {
         />
       </svg>
       <span className="font-semibold text-[15px] leading-5">{t("app.name")}</span>
+      {__DEMO__ ? <DemoBadge /> : null}
     </span>
   );
 }

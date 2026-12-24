@@ -3,6 +3,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IconAction } from "@/components/icon-action";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * 列表里的勾选。只认还在列表里的（地址被删掉或搜索词变了之后，它的勾选自然作废）。
@@ -41,19 +43,22 @@ export function PickBar({
   total,
   actions,
   error,
+  className,
   children,
 }: {
   picks: ReturnType<typeof usePicked>;
   total: number;
   actions: ReactNode;
   error?: string | null;
+  /** 里面那一排的样式：不在整页宽的管理页里用（比如放进设置页的框里）时改边距和宽度 */
+  className?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const count = picks.pickedItems.length;
   return (
     <div className="flex h-12 shrink-0 items-center border-b">
-      <div className="mx-auto flex w-full max-w-3xl items-center gap-3 pr-2 pl-4 md:pr-4 md:pl-6">
+      <div className={cn("mx-auto flex w-full max-w-3xl items-center gap-3 pr-2 pl-4 md:pr-4 md:pl-6", className)}>
         <input
           type="checkbox"
           aria-label={t("manage.selectAll")}
@@ -97,5 +102,15 @@ export function PickBox({ checked, onChange, label }: { checked: boolean; onChan
       aria-label={label}
       className="size-3.5 shrink-0 cursor-pointer accent-primary"
     />
+  );
+}
+
+/** 批量操作的按钮：手机上只剩图标，把位置让给"已选 N 个" */
+export function BatchButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={onClick} title={label} className="max-sm:px-2">
+      {icon}
+      <span className="max-sm:sr-only">{label}</span>
+    </Button>
   );
 }

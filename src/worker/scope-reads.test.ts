@@ -75,36 +75,6 @@ beforeEach(async () => {
   session = await adminOn(envWith({ DB: spy.DB }));
 });
 
-describe("分类页、邮箱页：星标筛选", () => {
-  it("走星标索引：带不带搜索词、翻页位置都一样；归档的、回收站里的不出现", async () => {
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE messages SET is_starred = 1 WHERE subject IN ('work 5', 'work 10', 'work 20', 'work 21', 'hello 1005', 'hello 1250')",
-      ),
-      env.DB.prepare("UPDATE messages SET archived_at = received_at WHERE subject = 'work 20'"),
-      env.DB.prepare("UPDATE messages SET deleted_at = received_at WHERE subject = 'work 21'"),
-    ]);
-    const cases: [string, string[]][] = [
-      [`scope=category:${workCategory}&filter=starred`, ["work 10", "work 5"]],
-      [`scope=${workId}&filter=starred`, ["work 10", "work 5"]],
-      [`scope=category:${workCategory}&filter=starred&q=work`, ["work 10", "work 5"]],
-      [`scope=category:${workCategory}&filter=starred&q=nothing`, []],
-      [`scope=category:${workCategory}&filter=starred&before=${await cursorAt("work 10")}`, ["work 5"]],
-      [`scope=category:${INBOX_CATEGORY_ID}&filter=starred`, ["hello 1250", "hello 1005"]],
-      [`scope=${helloId}&filter=starred&q=hello`, ["hello 1250", "hello 1005"]],
-    ];
-    for (const [query, expected] of cases) {
-      const { subjects, plans } = await list(query);
-      expect(subjects, query).toEqual(expected);
-      expect(plans.length, query).toBeGreaterThan(0);
-      for (const plan of plans) {
-        expect(plan, query).toContain("messages_starred_idx");
-        expect(plan, query).not.toContain("messages_time_idx");
-      }
-    }
-  });
-});
-
 describe("分类页、邮箱页：范围里的邮件少，别处的邮件多", () => {
   it("先小范围试一下；试不出来就查范围里有哪些邮件，再按编号取，不读整张邮件表", async () => {
     const cases: [string, string[], string][] = [

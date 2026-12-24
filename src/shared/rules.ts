@@ -132,8 +132,20 @@ export const SEARCH_SEGMENT = { min: 100, max: 20_000, fallback: 2000 } as const
 /** 搜索里每个字词最多多少个字（包含的字词、发件人、收件人、主题） */
 export const SEARCH_TEXT_MAX = 100;
 
+/**
+ * 搜索的"包含的字词"最多认几个词，多出的不算。D1 一条语句最多 100 个参数，每个词在 5 处里比对、再加正文截取的长度，要占 6 个，
+ * 条件再带上日期、大小、翻页位置，词数不设上限时 100 字能拆出几十个词，会让语句超限报错
+ */
+export const SEARCH_WORDS_MAX = 8;
+
+/** 搜索条件里毫秒时间戳、字节数的上限：JS 日期能表示的最大毫秒数，再大的数不当条件 */
+export const SEARCH_NUMBER_MAX = 8.64e15;
+
 /** 搜索能限定的"在哪里"：archived、snoozed、unclaimed，或 category:分类编号 */
 export const SEARCH_PLACE = /^(?:archived|snoozed|unclaimed|category:[1-9]\d{0,15})$/;
+
+/** 常用搜索的名字最长多少字，和分类一样 */
+export const SAVED_SEARCH_NAME_MAX = CATEGORY_NAME_MAX;
 
 /**
  * 自动清理里还留在设置页的两条固定规则，和各自满多少天才删（回收站的天数可以在设置里改，这里是默认值）：
@@ -192,3 +204,22 @@ export const LATEST_MINUTES = { min: 1, max: 1440, fallback: 10 } as const;
 
 /** 开放 API 每把密钥每小时最多新建几个地址：可设范围和默认值 */
 export const API_NEW_ADDRESSES_PER_HOUR = { min: 1, max: 1000, fallback: 30 } as const;
+
+/** 外部邮箱兜底检查的间隔（分钟）：可设范围和默认值。最少 10 分钟，是为了接 100 个号时免费版也撑得住 */
+export const EXTERNAL_INTERVAL = { min: 10, max: 1440, fallback: 30 } as const;
+
+/** 微软应用（客户端）编号的格式：8-4-4-4-12 位十六进制。「高级」里填自己的编号时先按它检查 */
+export const EXTERNAL_CLIENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 批量导入外部邮箱一次最多几行：页面一行一行慢慢交给后端验证，行数太多要等很久 */
+export const EXTERNAL_IMPORT_MAX = 300;
+
+/** 导入的刷新令牌最长多少字符：微软给的一般一两千个字符 */
+export const EXTERNAL_TOKEN_MAX = 8192;
+
+/** 微软应用编号出问题的几种情况（界面按语言翻成白话，并指向「高级」） */
+export const CLIENT_PROBLEMS = ["app_not_found", "public_client_off", "app_unsupported", "app_problem"] as const;
+export type ClientProblem = (typeof CLIENT_PROBLEMS)[number];
+
+/** 导入时一行的邮箱地址：只做最基本的形状检查，真正认不认由微软说了算 */
+export const EXTERNAL_IMPORT_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

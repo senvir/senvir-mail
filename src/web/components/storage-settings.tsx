@@ -209,8 +209,9 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
         <tbody className={settingsTable.body}>
           {rows.length === 0 ? <EmptyRow columns={4}>{t("storage.topEmpty")}</EmptyRow> : null}
           {rows.map((row) => {
-            const isMailbox = row.kind === "mailbox";
-            const name = isMailbox ? (row.address ?? "") : t("storage.allUnclaimed");
+            // 正式邮箱和外部邮箱按地址各占一行；未认领的地址合成一行
+            const isAddress = row.kind === "mailbox" || row.kind === "external";
+            const name = isAddress ? (row.address ?? "") : t("storage.allUnclaimed");
             const label = t("storage.viewOf", { name });
             return (
               <tr key={`${row.kind}-${row.id ?? "all"}`} className={settingsTable.row}>
@@ -220,7 +221,7 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   className={cn(
                     settingsTable.td,
                     "@max-lg:basis-full truncate",
-                    isMailbox ? "meta-text text-[13px] @lg:w-full @lg:max-w-0" : "@lg:w-full @lg:max-w-0",
+                    isAddress ? "meta-text text-[13px] @lg:w-full @lg:max-w-0" : "@lg:w-full @lg:max-w-0",
                   )}
                 >
                   {name}
@@ -238,7 +239,7 @@ function TopMailboxes({ rows }: { rows: StorageInfo["top"] }) {
                   {formatSize(row.bytes)}
                 </td>
                 <td className={cn(settingsTable.td, "@max-lg:ml-auto whitespace-nowrap text-right")}>
-                  {isMailbox && row.id !== null ? (
+                  {isAddress && row.id !== null ? (
                     <Link
                       to="/admin/mailbox/$mailboxId"
                       params={{ mailboxId: String(row.id) }}

@@ -11,6 +11,24 @@ import { cn } from "@/lib/utils";
 export const ROW_BUTTON =
   "absolute inset-0 cursor-default outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset";
 
+const TAG = "shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4";
+
+/** 外部邮箱的标记：Outlook，和从 Outlook 垃圾箱收到的「垃圾箱」。列表和读信里都跟在发件人后面 */
+export function MailTags({ outlook, junk }: { outlook: boolean; junk: boolean }) {
+  const { t } = useTranslation();
+  if (!outlook && !junk) return null;
+  return (
+    <>
+      {outlook ? <span className={TAG}>{t("inbox.outlookTag")}</span> : null}
+      {junk ? (
+        <span title={t("inbox.junkTagHint")} className={TAG}>
+          {t("inbox.junkTag")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * 两种邮件行共用的字：发件人、主题、附件说明（第一个文件名，多的写"等 N 个附件"，没有附件是 null），
  * 以及整行按钮给读屏软件念的那句话。
@@ -141,12 +159,12 @@ export function MailRow({
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           {mail.isRead ? null : <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-foreground" />}
-          <span
-            className={cn("min-w-0 flex-1 truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}
-          >
+          <span className={cn("min-w-0 truncate", mail.isRead ? "text-foreground-2" : "font-medium text-foreground")}>
             {from}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5">
+          {/* 只看一个邮箱时（showTo 为 false），整页都是同一个号，不再给每封信标 Outlook；垃圾箱照标 */}
+          <MailTags outlook={showTo && mail.addressKind === "external"} junk={mail.fromJunk} />
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {files ? <AttachmentMark files={files} onOpen={activate} /> : null}
             <time
               dateTime={new Date(dueAt ?? mail.receivedAt).toISOString()}
@@ -207,7 +225,7 @@ export function MailRow({
           {showTo ? (
             <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
               <ArrowRight className="size-3 shrink-0" />
-              {toLink && !selecting ? (
+              {toLink && !selecting && mail.addressKind !== "external" ? (
                 <Link
                   {...(mail.addressKind === "unclaimed"
                     ? { to: "/admin/unclaimed/$addressId", params: { addressId: String(mail.addressId) } }

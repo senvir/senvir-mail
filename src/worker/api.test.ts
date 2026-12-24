@@ -330,7 +330,6 @@ describe("邮件", () => {
     await act("unread", [second.id]);
     const byScope = async (query: string) => (await (await c.get(`/messages?${query}`)).json<ListBody>()).items;
     expect((await byScope("filter=unread")).map((m) => m.subject)).toEqual(["second"]);
-    expect((await byScope("filter=starred")).map((m) => m.subject)).toEqual(["first"]);
     expect((await byScope("scope=starred")).map((m) => m.subject)).toEqual(["first"]);
     expect((await byScope(`scope=${mailboxId}`)).length).toBe(2);
 

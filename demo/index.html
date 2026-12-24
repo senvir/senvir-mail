@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- 演示版不让搜索引擎收录；这里也不放"添加到主屏幕"要用的两个链接（正式版 index.html 里有），所以不能添加到主屏幕 -->
+    <meta name="robots" content="noindex" />
+    <!-- 手机状态栏的颜色，src/web/theme.ts 会按当前深浅色改掉 -->
+    <meta name="theme-color" content="#0f0f10" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>SenvirMail</title>
+    <script>
+      // 在首屏绘制前应用深浅色和语言，避免闪一下。和正式版 index.html 里的是同一段
+      (() => {
+        try {
+          const mode = localStorage.getItem("senvir-mail:theme") || "system";
+          const dark =
+            mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+          const pref = localStorage.getItem("senvir-mail:lang");
+          const langs = navigator.languages?.length ? navigator.languages : [navigator.language];
+          const first = langs.map((l) => l.toLowerCase()).find((l) => l.startsWith("zh") || l.startsWith("en"));
+          const lang = pref === "zh" || pref === "en" ? pref : first?.startsWith("zh") ? "zh" : "en";
+          document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        } catch {
+          // 浏览器禁用了本地存储时按默认值显示，不影响使用
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!--
+      加载画面：页面程序还没下好、React 还没起来的时候先摆在这里，进度条和文字的位置就定好了。
+      ui/boot-screen.tsx 里有一份长得一样的，画出来的同一帧把这份拿掉（只能用正式版样式里已经有的类，见 main.tsx）
+    -->
+    <div
+      id="demo-boot"
+      class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-background p-6 text-center"
+    >
+      <img src="/favicon.svg" alt="" class="size-10" />
+      <div class="grid w-full max-w-sm gap-4 text-left text-sm">
+        <div class="grid gap-2">
+          <p class="text-muted-foreground">&nbsp;</p>
+          <div class="h-2 overflow-hidden rounded-full bg-muted"></div>
+        </div>
+        <div class="grid gap-2">
+          <p class="text-muted-foreground">&nbsp;</p>
+          <div class="h-2 overflow-hidden rounded-full bg-muted"></div>
+        </div>
+      </div>
+    </div>
+    <!-- 先换掉 fetch 和 WebSocket、启动浏览器里的后台，再启动页面，最后挂演示版自己的弹窗、改标签页标题：三个模块脚本按这个顺序执行 -->
+    <script type="module" src="/demo/page.ts"></script>
+    <script type="module" src="/src/web/main.tsx"></script>
+    <script type="module" src="/demo/main.tsx"></script>
+  </body>
+</html>

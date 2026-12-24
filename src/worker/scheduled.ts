@@ -1,5 +1,6 @@
 import { runCleanup } from "./cleanup";
 import { getDb } from "./db";
+import { externalHub } from "./external/hub";
 import { wakeDue } from "./mail/snooze";
 import { checkForUpdateIfDue } from "./update";
 
@@ -13,6 +14,12 @@ export async function handleScheduled(
   ctx.waitUntil(checkForUpdateIfDue(getDb(env)).catch((cause) => console.error("update check failed", cause)));
   // 到点的提醒平时在有人打开页面时就放回去了；这里兜底，没人开页面也照样放回去（自动清理会跳过还在"提醒中"的邮件）
   await wakeDue(getDb(env)).catch((cause) => console.error("wake snoozed failed", cause));
+  // 外部邮箱的兜底检查靠它自己的闹钟；这里每小时叫一声，闹钟万一断了能接上
+  ctx.waitUntil(
+    externalHub(env)
+      .wake()
+      .catch(() => console.error("external wake failed")),
+  );
   const removed = await runCleanup(env);
   console.log("cleanup", JSON.stringify(removed));
 }

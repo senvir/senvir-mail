@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.10.0](https://github.com/senvir/senvir-mail/compare/v0.9.0...v0.10.0) (2026-12-23)
+
+
+### Features
+
+* 在线演示版 ([#55](https://github.com/senvir/senvir-mail/issues/55)) ([8a87619](https://github.com/senvir/senvir-mail/commit/8a876194602b971288a4de4da4aeffc220590041))
+
+## [0.9.0](https://github.com/senvir/senvir-mail/compare/v0.8.0...v0.9.0) (2026-12-22)
+
+
+### Features
+
+* 接入外部邮箱（Outlook）：在设置里接号，新信推送进收件箱 ([#53](https://github.com/senvir/senvir-mail/issues/53)) ([f0bd5af](https://github.com/senvir/senvir-mail/commit/f0bd5af229f705c2da57c083bedaebae38bc8a09))
+
+## [0.8.0](https://github.com/senvir/senvir-mail/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* 邮箱改为分类，删掉临时邮箱页，侧栏加星标 ([#44](https://github.com/senvir/senvir-mail/issues/44))
+
+### Features
+
+* 加全局搜索（⌘K）和搜索结果页，信多时分段往前搜 ([#48](https://github.com/senvir/senvir-mail/issues/48)) ([70a3430](https://github.com/senvir/senvir-mail/commit/70a34302f12b99dcf68d4c9d8c99145fdf83c27a))
+* 邮件支持归档和稍后提醒，侧栏新增「已归档」「稍后提醒」页 ([#46](https://github.com/senvir/senvir-mail/issues/46)) ([bf9d9ac](https://github.com/senvir/senvir-mail/commit/bf9d9ac8e8cc7b3c12842dd30e8e19b8da2232bb))
+* 邮箱改为分类，删掉临时邮箱页，侧栏加星标 ([#44](https://github.com/senvir/senvir-mail/issues/44)) ([bbe1b28](https://github.com/senvir/senvir-mail/commit/bbe1b28cce9c1d0f27722f58e3ce5557161c6d4f))
+
+
+### Bug Fixes
+
+* 分类页、邮箱页的未读/星标筛选和全局搜索选「在哪」时，不再扫整张邮件表 ([#51](https://github.com/senvir/senvir-mail/issues/51)) ([b803dbd](https://github.com/senvir/senvir-mail/commit/b803dbd33d69d06b075e055b48406652e9af3ac9))
+* 星标页强制走星标索引，不再每次读整张邮件表 ([#49](https://github.com/senvir/senvir-mail/issues/49)) ([ba9b786](https://github.com/senvir/senvir-mail/commit/ba9b786b0ddc6d7e9cfcdbc1fcbacc3bbf426b5f))
+
 ## [0.7.0](https://github.com/senvir/senvir-mail/compare/v0.6.0...v0.7.0) (2026-12-17)
 
 

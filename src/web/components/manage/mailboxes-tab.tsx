@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Ellipsis, FolderInput, Forward, MailPlus, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CategorySelect } from "@/components/category-select";
@@ -9,7 +9,7 @@ import { CopyIcon } from "@/components/copy";
 import { ErrorText } from "@/components/form";
 import { ForwardFields, MailboxSettingsDialog, NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { addressLinkClass, Chip, MemoInput } from "@/components/manage/memo-input";
-import { PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
+import { BatchButton, PickBar, PickBox, usePicked } from "@/components/manage/pick-bar";
 import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
@@ -199,16 +199,6 @@ export function MailboxesTab() {
         />
       ) : null}
     </>
-  );
-}
-
-/** 批量操作的按钮：手机上只剩图标，把位置让给"已选 N 个" */
-function BatchButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
-  return (
-    <Button type="button" variant="outline" size="sm" onClick={onClick} title={label} className="max-sm:px-2">
-      {icon}
-      <span className="max-sm:sr-only">{label}</span>
-    </Button>
   );
 }
 

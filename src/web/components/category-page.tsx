@@ -14,6 +14,7 @@ import { fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import { type MailScope, useCategories, useDomains } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
+import { DemoInboxActions } from "../../../demo/ui/inbox-actions";
 
 /** 一个分类的邮件列表：头部下拉列出这个分类的邮箱，+ 在当前分类里新建邮箱；还没有邮件时按缺什么指路 */
 export function CategoryPage({
@@ -68,7 +69,7 @@ export function CategoryPage({
         selectedId={mailId}
         onSelect={onSelect}
         title={<ListHeading title={<CategoryPicker category={category} current={null} />} />}
-        actions={<NewMailboxButton categoryId={category.id} />}
+        actions={__DEMO__ ? <DemoInboxActions category={category} /> : <NewMailboxButton categoryId={category.id} />}
         empty={empty}
       />
       <NewMailboxDialog open={creating} onOpenChange={setCreating} categoryId={category.id} />

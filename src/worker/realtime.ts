@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Email } from "postal-mime";
 
-import { type MailEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
+import { type RealtimeEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../shared/realtime";
 import { getDb } from "./db";
 import { messages } from "./db/schema";
 import { attachmentContent, fullBody, parseMail, parseRaw } from "./mail/parse";
@@ -18,6 +18,12 @@ interface IngestMeta {
   rawSize: number;
   /** 要不要把原文存进附件存储（接上了才存） */
   keepRaw: boolean;
+  /** 收信时间：普通来信不传，用收到的时间；外部邮箱用 Outlook 收到它的时间 */
+  receivedAt?: Date;
+  /** 外部邮箱对方那封信的编号（去重）；普通来信不传 */
+  externalId?: string;
+  /** 外部邮箱的这封信是不是在垃圾箱里收到的 */
+  fromJunk?: boolean;
 }
 
 /** 转给 Durable Object 时，用这个头告诉它这条连接要听哪些频道 */
@@ -70,7 +76,7 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
-  private broadcast(tags: readonly string[], event: MailEvent): void {
+  private broadcast(tags: readonly string[], event: RealtimeEvent): void {
     const text = JSON.stringify(event);
     for (const tag of tags) {
       for (const ws of this.ctx.getWebSockets(tag)) {
@@ -83,11 +89,16 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
+  /** 外部邮箱有号的状态变了：通知开着的页面重新拉红点、页签数字和列表 */
+  announceExternal(): void {
+    this.broadcast([ADMIN_TAG], { type: "external" });
+  }
+
   /**
    * 解析一封邮件并入库，然后通知开着的页面。收信入口把原文的流直接传进来，不在那边读进内存。
    * 出错就往外抛：收信入口跟着失败，Cloudflare 会回"临时失败"，发件方过一阵自动重试。
    */
-  async ingest(meta: IngestMeta, raw: ReadableStream<Uint8Array>): Promise<{ id: number }> {
+  async ingest(meta: IngestMeta, raw: ReadableStream<Uint8Array>): Promise<{ id: number | null }> {
     const bucket = meta.keepRaw ? bucketOf(this.env) : null;
     // 要存原文就先把整封读进来：R2 要预先知道有多长，解析反正也要整封在手
     const bytes = bucket ? await new Response(raw).arrayBuffer() : null;
@@ -95,7 +106,7 @@ export class RealtimeHub extends DurableObject<Env> {
     // 要是先存了，每重发一次就在附件存储里多留一份没有邮件指着、也没人去删的文件
     const parsed = await parseMail(bytes ?? raw, meta.from);
     const r2Key = bucket && bytes ? await saveRaw(bucket, bytes) : null;
-    let row: { id: number };
+    let row: { id: number } | undefined;
     try {
       row = await getDb(this.env)
         .insert(messages)
@@ -103,16 +114,25 @@ export class RealtimeHub extends DurableObject<Env> {
           ...parsed,
           addressId: meta.addressId,
           toAddr: meta.to,
-          rawSize: meta.rawSize,
+          rawSize: bytes?.byteLength ?? meta.rawSize,
           r2Key,
-          receivedAt: new Date(),
+          receivedAt: meta.receivedAt ?? new Date(),
+          externalId: meta.externalId ?? null,
+          fromJunk: meta.fromJunk ?? null,
         })
+        // 同一封外部的信只收一份：external_id 上的唯一索引挡住重复的（推送和检查碰巧都拿到时）
+        .onConflictDoNothing()
         .returning({ id: messages.id })
         .get();
     } catch (cause) {
       // 没入成库：这次投递算失败，发件方会重发。刚存的那份原文没有邮件指着它了，顺手删掉
       if (bucket && r2Key) await bucket.delete(r2Key).catch(() => {});
       throw cause;
+    }
+    if (!row) {
+      // 已经收过了：刚存的原文没有邮件指着它，删掉；也不广播
+      if (bucket && r2Key) await bucket.delete(r2Key).catch(() => {});
+      return { id: null };
     }
     this.broadcast([ADMIN_TAG], {
       type: "mail",

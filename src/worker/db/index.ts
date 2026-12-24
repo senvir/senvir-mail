@@ -1,5 +1,6 @@
-import { type Column, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { asc, type Column, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import * as schema from "./schema";
 
@@ -9,6 +10,13 @@ export function getDb(env: Env) {
 
 export type Db = ReturnType<typeof getDb>;
 
+/**
+ * 外部邮箱的地址挂在这个占位域下（见 external/accounts.ts）。占位域永远收不到真信，
+ * 凡是列出、校验用户的域名，都要加上 realDomain 把它排除掉
+ */
+export const EXTERNAL_DOMAIN = "external.invalid";
+export const realDomain = ne(schema.domains.name, EXTERNAL_DOMAIN);
+
 /** D1 一条语句最多 100 个参数：按编号批量操作时，一条语句最多带这么多个编号，多了分批 */
 export const IDS_PER_STATEMENT = 90;
 
@@ -16,7 +24,7 @@ export const IDS_PER_STATEMENT = 90;
  * 「编号在这一串里」：整串编号当成一个 JSON 参数传进去，由 json_each 展开，不受一条语句最多 100 个参数的限制。
  * 一批编号用一条语句处理完，要么全改成、要么全没改，不会改了一半
  */
-export const idIn = (column: Column, ids: readonly number[]): SQL =>
+export const idIn = (column: Column, ids: readonly (number | string)[]): SQL =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
 /** 读 settings 表里的一项（值存成 JSON）；没存过时用 fallback */
@@ -81,4 +89,38 @@ export function deleteSettings(db: Db, keys: readonly string[]) {
 export async function setSettings(db: Db, entries: readonly (readonly [key: string, value: unknown])[]): Promise<void> {
   const [first, ...rest] = entries.map(([key, value]) => upsertSetting(db, key, value));
   if (first) await db.batch([first, ...rest]);
+}
+
+/**
+ * 上移 / 下移一项（分类、常用搜索）：读出顺序，和相邻的一项换位，再整体重排成 0、1、2… 一次写回。
+ * 位置可能撞在一起（比如老数据都是 0），不重排的话换了也没用。
+ * pinnedId 是固定在最前面的那一项（分类里的收件箱）：不和它换。
+ * 返回 false 表示这个 id 不在表里；已经在头或尾、或邻居是固定的那一项时什么都不改，返回 true
+ */
+export async function moveInOrder<T extends SQLiteTable & { id: SQLiteColumn; position: SQLiteColumn }>(
+  db: Db,
+  table: T,
+  id: number,
+  direction: "up" | "down",
+  pinnedId?: number,
+): Promise<boolean> {
+  const rows = (await db.select({ id: table.id }).from(table).orderBy(asc(table.position), asc(table.id))) as {
+    id: number;
+  }[];
+  const index = rows.findIndex((row) => row.id === id);
+  if (index === -1) return false;
+  const step = direction === "up" ? -1 : 1;
+  const swap = rows[index + step];
+  if (!swap || swap.id === pinnedId) return true;
+  const order = rows.map((row) => row.id);
+  order[index] = swap.id;
+  order[index + step] = id;
+  const [first, ...rest] = order.map((rowId, position) =>
+    db
+      .update(table)
+      .set({ position } as Partial<T["$inferInsert"]>)
+      .where(eq(table.id, rowId)),
+  );
+  if (first) await db.batch([first, ...rest]);
+  return true;
 }

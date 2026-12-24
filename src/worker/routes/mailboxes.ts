@@ -12,23 +12,15 @@ import {
   retireAddressIds,
 } from "../addresses";
 import { categoryExists } from "../categories";
-import { type Db, idIn } from "../db";
+import { type Db, idIn, realDomain } from "../db";
 import { addresses, domains, forwardTargets, messages } from "../db/schema";
-import { unreadActiveMail } from "../mail/kind";
+import { countReauthAccounts } from "../external/accounts";
+import { unreadCount } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { dbUsage } from "../storage";
 import { type AppEnv, addressIds, idParam, jsonBody, requireAuth, sweepAfterDelete } from "./common";
 
 const memo = z.string().trim().max(MEMO_MAX);
-
-/**
- * 一个地址的未读数（放在查 addresses 表的语句里用）。
- * 手写表名和列名：Drizzle 在单表查询里会省掉表名前缀，子查询里的 "id" 就指错表了。
- * 指定用"只含未读邮件"的那个小索引：数未读时只碰未读的那几行，不会把邮箱里的邮件全读一遍
- * （D1 按读了多少行计费）。未读的条件要和索引的定义一模一样，见 unreadActiveMail。
- * 归档的、稍后提醒中的邮件不算未读：这两个条件也写在索引的定义里，所以它们不会被读到。
- */
-export const unreadCount = sql<number>`(SELECT count(*) FROM messages m INDEXED BY messages_unread_active_idx WHERE m.address_id = addresses.id AND ${unreadActiveMail("m")})`;
 
 /** 一个地址的邮件数和最近来信时间（不算回收站里的）。同样放在查 addresses 表的语句里用 */
 export const mailCount = sql<number>`(SELECT count(*) FROM messages m WHERE m.address_id = addresses.id AND m.deleted_at IS NULL)`;
@@ -116,10 +108,10 @@ export const mailboxRoutes = new Hono<AppEnv>()
     return c.json({ totals: rows });
   })
 
-  /** 侧栏和邮箱管理上的数字：未认领里有几个地址收到了信、存储快满了没有 */
+  /** 侧栏和邮箱管理上的数字：未认领里有几个地址收到了信、存储快满了没有、有几个外部邮箱要重新授权 */
   .get("/counts", async (c) => {
     const db = c.var.db;
-    const [unclaimed, usage] = await Promise.all([
+    const [unclaimed, usage, externalReauth] = await Promise.all([
       // 每个未认领地址只看有没有一封信（索引里找到第一封就停），不用把未认领的信全数一遍：读信、标已读都会刷新这个数
       db
         .select({ n: count() })
@@ -131,9 +123,12 @@ export const mailboxRoutes = new Hono<AppEnv>()
           ),
         ),
       dbUsage(c.env),
+      countReauthAccounts(db),
     ]);
     return c.json({
       unclaimed: unclaimed[0]?.n ?? 0,
+      /** 状态是"需要重新授权"的外部邮箱有几个：侧栏设置图标上的红点、「外部邮箱」页签旁边的数字 */
+      externalReauth,
       /** 数据库用了百分之几、快满了没有：侧栏"设置"旁边的提示和写满时的横幅用 */
       storage: { level: usage.level, percent: usage.percent },
     });
@@ -158,7 +153,7 @@ export const mailboxRoutes = new Hono<AppEnv>()
       const input = c.req.valid("json");
       const [category, list, config] = await Promise.all([
         categoryExists(db, input.categoryId),
-        db.select({ id: domains.id, name: domains.name }).from(domains).orderBy(asc(domains.name)),
+        db.select({ id: domains.id, name: domains.name }).from(domains).where(realDomain).orderBy(asc(domains.name)),
         getAddressConfig(db),
       ]);
       if (!category) return c.json({ error: "category_not_found" as const }, 404);

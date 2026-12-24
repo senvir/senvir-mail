@@ -18,9 +18,10 @@ import {
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
+import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
+import { splitSearchWords } from "../../shared/search-words";
 import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
-import { messages } from "../db/schema";
+import { type AddressKind, messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail, unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
 import { attachmentResponse, fullDetailResponse, rawAvailable, rawResponse } from "../raw";
@@ -60,9 +61,9 @@ export const BATCH_ACTIONS = [
   "delete",
 ] as const;
 
-/** 某个地址编号所属地址的类型：正式邮箱还是未认领（列表里点收件地址时决定去哪个页面） */
+/** 某个地址编号所属地址的类型：正式邮箱、未认领还是外部邮箱（列表里点收件地址时决定去哪个页面、要不要带 Outlook 标记） */
 const addressKindOf = (addressId: AnySQLiteColumn | SQL) =>
-  sql<"mailbox" | "unclaimed">`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
+  sql<AddressKind>`(SELECT a.kind FROM addresses a WHERE a.id = ${addressId})`;
 
 /** 这封信所属地址的类型 */
 export const addressKind = addressKindOf(messages.addressId);
@@ -86,6 +87,7 @@ export const listColumns = {
   archivedAt: messages.archivedAt,
   snoozedUntil: messages.snoozedUntil,
   originalReceivedAt: messages.originalReceivedAt,
+  fromJunk: messages.fromJunk,
 };
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number];
@@ -127,11 +129,13 @@ export function toListItem(row: ListRow) {
     snoozedUntil: row.snoozedUntil?.getTime() ?? null,
     /** 提醒到点放回来的邮件：它真正的收信时间（receivedAt 那时被改成了到点的时间）；没被提醒过是 null */
     originalReceivedAt: row.originalReceivedAt?.getTime() ?? null,
+    /** 外部邮箱的这封信在 Outlook 里是在垃圾箱收到的 */
+    fromJunk: row.fromJunk === true,
   };
 }
 
 /** 库里的一整封邮件，加上所属地址的类型（列表行和详情共用） */
-type MessageRow = typeof messages.$inferSelect & { addressKind: "mailbox" | "unclaimed" };
+type MessageRow = typeof messages.$inferSelect & { addressKind: AddressKind };
 
 /** 一封邮件的全部内容（读信时用） */
 function toDetail(env: Env, row: MessageRow) {
@@ -232,6 +236,17 @@ const bodyStart = sql`substr(${messages.textBody}, 1, ${SEARCH_BODY_CHARS})`;
 /** 搜索词对得上：主题、发件人、收件地址、正文开头，任何一处包含 */
 export const textMatch = (needle: string) =>
   anyContains([messages.subject, messages.fromName, messages.fromAddr, messages.toAddr, bodyStart], needle);
+
+/**
+ * 搜索框里的一串字：拆成几个词，每个词都要在某一处出现（词和词不用挨着）；加引号的按整句找。
+ * 最多认 SEARCH_WORDS_MAX 个词，多出的不算（一个词占好几个参数，D1 一条语句最多 100 个）。没有词就不加条件
+ */
+export const textMatchAll = (q: string) =>
+  and(
+    ...splitSearchWords(q)
+      .slice(0, SEARCH_WORDS_MAX)
+      .map((word) => textMatch(searchNeedle(word.value))),
+  );
 
 // 里面那层不带"收件地址类型"：它要给这一段里的每一封信都去查一次地址表，白白多读一段
 const { addressKind: _kind, ...rowColumns } = listColumns;
@@ -346,14 +361,14 @@ const listQuery = z.object({
       /^(?:trash|starred|archived(?::[1-9]\d{0,15})?|snoozed(?::[1-9]\d{0,15})?|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/,
     )
     .default(`category:${INBOX_CATEGORY_ID}`),
-  filter: z.enum(["all", "unread", "starred"]).default("all"),
+  filter: z.enum(["all", "unread"]).default("all"),
   q: z.string().trim().max(SEARCH_TEXT_MAX).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
   before: z.string().regex(BEFORE_CURSOR).optional(),
 });
 
 /**
- * 已归档、稍后提醒、星标这三个列表（分类页、邮箱页加了星标筛选也算）：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
+ * 已归档、稍后提醒、星标这三个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
  * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
  * 所以先在子查询里按这个索引挑出前 limit 封的编号（顺序和外面一致），外面再按编号取整行。
  * 条件必须能推出索引自己的条件，否则 INDEXED BY 直接报 no query solution，不会退回全表；
@@ -412,10 +427,8 @@ export const messageRoutes = new Hono<AppEnv>()
       inbox = { inScope, mailbox };
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
-    // 星标的值写成字面量：加了星标筛选要强制走星标索引（见下面），绑定参数它认不出
-    if (filter === "starred" && scope !== "starred") where.push(sql`${messages.isStarred} = 1`);
     // shortcut: 稍后提醒页里的搜索不分段（提醒中的邮件不会多），搜索词直接放进条件；提醒攒到上万封时要改成和别的页一样分段
-    if (q && snoozed) where.push(textMatch(searchNeedle(q)));
+    if (q && snoozed) where.push(textMatchAll(q));
     if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
 
     const cond = and(...where);
@@ -423,19 +436,15 @@ export const messageRoutes = new Hono<AppEnv>()
       const order = sql`${messages.snoozedUntil}, ${messages.id}`;
       return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
     }
-    // 归档页、星标页（分类页、邮箱页加了星标筛选也算）：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
-    const index = archived
-      ? "messages_archived_idx"
-      : scope === "starred" || (inbox && filter === "starred")
-        ? "messages_starred_idx"
-        : null;
+    // 归档页、星标页：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
+    const index = archived ? "messages_archived_idx" : scope === "starred" ? "messages_starred_idx" : null;
     // 搜索：只往前查一段，没查完的交给"继续往前搜"
     const segment = q ? await getSearchSegment(db) : 0;
-    const hit = q ? textMatch(searchNeedle(q)) : undefined;
+    const hit = q ? textMatchAll(q) : undefined;
     // 小分类、邮箱里很少的未读：不让数据库为了凑够一页把整张邮件表读一遍。
     // 邮箱的全部邮件走"按地址"的索引，本来就只读这个邮箱里的，不用管
     let ids: number[] | undefined;
-    if (inbox && !index && (filter === "unread" || inbox.mailbox === undefined)) {
+    if (inbox && (filter === "unread" || inbox.mailbox === undefined)) {
       const narrowed = await narrowScope(db, {
         base: and(
           inbox.mailbox === undefined ? undefined : eq(messages.addressId, inbox.mailbox),

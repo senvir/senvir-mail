@@ -1,5 +1,6 @@
 # 推到 main 后，release-please 按提交说明（Conventional Commits）维护一个"发版 PR"：里面是下一个版本号和更新日志（CHANGELOG.md）。
 # 合并这个 PR 才会打 tag、发 GitHub Release；不会自动部署（各自的部署靠 Deploy to Cloudflare 按钮建的自动构建）。
+# 只有在线演示例外：发了新版本后，最后一步会通知它重新构建。
 # 0.x 阶段 feat 只升次版本号（0.1.0 → 0.2.0），fix 升修订号。
 name: Release Please
 
@@ -18,6 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: googleapis/release-please-action@v5
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # 只在这次真的发了新版本时才通知在线演示重新构建（平时往 main 推代码不会）。没配挂钩网址就跳过
+      - name: Rebuild the live demo
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          DEMO_DEPLOY_HOOK: ${{ secrets.DEMO_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$DEMO_DEPLOY_HOOK" ]; then
+            echo "DEMO_DEPLOY_HOOK is not set, skipping the demo rebuild."
+          else
+            curl --fail --silent --show-error --max-time 30 --retry 2 --request POST "$DEMO_DEPLOY_HOOK"
+          fi

@@ -1,9 +1,9 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { createAddress, listAddresses, listZones } from "../cloudflare";
-import type { Db } from "../db";
+import { type Db, realDomain } from "../db";
 import { domains, forwardTargets } from "../db/schema";
 import { type AppEnv, activeKey, cloudflareFailed, idParam, jsonBody, requireAuth } from "./common";
 
@@ -11,7 +11,7 @@ const targetColumns = {
   id: forwardTargets.id,
   email: forwardTargets.email,
   verifiedAt: forwardTargets.verifiedAt,
-  /** 有几个长期邮箱正转发到它。手写表名的原因见 mailboxes.ts 里的 unreadCount */
+  /** 有几个长期邮箱正转发到它。手写表名的原因见 mail/kind.ts 里的 unreadCount */
   mailboxes: sql<number>`(SELECT count(*) FROM addresses a WHERE a.forward_target_id = forward_targets.id)`,
 };
 
@@ -29,7 +29,10 @@ const view = (row: TargetRow) => ({
  * 对不上（比如域名是手动添加的、这把密钥看不到它）就用这把密钥看得到的全部账号，通常也就一个。
  */
 async function mailAccounts(token: string, db: Db): Promise<string[]> {
-  const [zones, local] = await Promise.all([listZones(token), db.select({ name: domains.name }).from(domains)]);
+  const [zones, local] = await Promise.all([
+    listZones(token),
+    db.select({ name: domains.name }).from(domains).where(realDomain),
+  ]);
   const ours = zones.filter((zone) => local.some(({ name }) => name === zone.name || name.endsWith(`.${zone.name}`)));
   return [...new Set((ours.length > 0 ? ours : zones).map((zone) => zone.account.id))];
 }
@@ -68,7 +71,7 @@ export const forwardTargetRoutes = new Hono<AppEnv>()
     const own = await db
       .select({ id: domains.id })
       .from(domains)
-      .where(eq(domains.name, email.slice(email.lastIndexOf("@") + 1)))
+      .where(and(realDomain, eq(domains.name, email.slice(email.lastIndexOf("@") + 1))))
       .get();
     if (own) return c.json({ error: "own_domain" as const }, 400);
     if (await db.select({ id: forwardTargets.id }).from(forwardTargets).where(eq(forwardTargets.email, email)).get()) {

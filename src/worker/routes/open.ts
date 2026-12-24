@@ -17,7 +17,7 @@ import {
 import { defaultDomain, getAddressConfig, insertMailbox, prefixProblem } from "../addresses";
 import { findCategory } from "../categories";
 import { sha256Hex } from "../crypto";
-import { type Db, getSetting } from "../db";
+import { type Db, getSetting, realDomain } from "../db";
 import { addresses, apiKeyAddresses, apiKeys, domains, messages } from "../db/schema";
 import { idParam, queryParams } from "./common";
 import { BEFORE_CURSOR, beforeCursor, listPage, type toListItem } from "./messages";
@@ -312,7 +312,7 @@ export const openRoutes = new Hono<OpenEnv>()
     const [config, limit, list, found] = await Promise.all([
       getAddressConfig(db),
       getSetting(db, API_NEW_ADDRESSES_KEY, API_NEW_ADDRESSES_PER_HOUR.fallback),
-      db.select({ id: domains.id, name: domains.name }).from(domains).orderBy(domains.name),
+      db.select({ id: domains.id, name: domains.name }).from(domains).where(realDomain).orderBy(domains.name),
       input.category === undefined ? undefined : findCategory(db, input.category),
     ]);
     if (input.category !== undefined && !found) return c.json({ error: "category_not_found" as const }, 404);

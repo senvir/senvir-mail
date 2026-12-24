@@ -48,6 +48,8 @@ export async function resolveRecipient(db: Db, to: string): Promise<RecipientDec
     .where(eq(addresses.address, address))
     .get();
   if (row) {
+    // 外部邮箱的信由适配器去 Outlook 收，不走 Cloudflare 的收信入口
+    if (row.kind === "external") return reject;
     if (row.paused) return { accept: false, reason: REJECT_PAUSED };
     if (row.kind === "unclaimed" && !collectsUnknown(row)) return reject;
     const forward =

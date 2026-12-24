@@ -69,11 +69,15 @@ export default defineConfig(({ command, isPreview }) => {
         },
       }),
     ],
+    // 开发时用 cloudflared 这类临时隧道把本机暴露出去测微软推送：放行隧道域名的请求（正式构建和部署不受影响）
+    server: { allowedHosts: [".trycloudflare.com"] },
     define: {
       __WORKER_NAME__: JSON.stringify(workerName),
       __APP_VERSION__: JSON.stringify(version),
       __UPSTREAM_REPO__: JSON.stringify(upstream),
       __REPO_URL__: JSON.stringify(detectRepoUrl()),
+      // 只有演示版的打包（demo/vite.config.ts）是 true
+      __DEMO__: false,
     },
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src/web", import.meta.url)) },

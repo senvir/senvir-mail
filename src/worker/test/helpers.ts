@@ -10,6 +10,7 @@ export async function clearData(): Promise<void> {
       "api_key_addresses",
       "api_keys",
       "messages",
+      "external_accounts",
       "addresses",
       "forward_targets",
       "domains",
@@ -17,6 +18,7 @@ export async function clearData(): Promise<void> {
       "sessions",
       "login_throttle",
       "settings",
+      "saved_searches",
       // 放在 messages 后面：删邮件时触发器会往这张表里记东西
       "raw_orphans",
     ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),

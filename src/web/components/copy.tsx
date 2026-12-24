@@ -99,18 +99,27 @@ export function CopyButton({
   text,
   label,
   variant,
+  size,
   className,
 }: {
   text: string;
   label?: string;
   variant?: "outline";
+  /** 和旁边的按钮并排时跟它们取同一个尺寸 */
+  size?: "sm";
   className?: string;
 }) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
   const textLabel = label ?? t("common.copy");
   return (
-    <Button type="button" variant={variant} onClick={() => void copy(text)} className={cn("min-w-20 px-3", className)}>
+    <Button
+      type="button"
+      variant={variant}
+      size={size}
+      onClick={() => void copy(text)}
+      className={cn("min-w-20 px-3", className)}
+    >
       <CopyGlyph copied={copied} />
       {/* 两段文字叠在同一格里：淡入淡出切换，按钮宽度也不会跟着抖动 */}
       <span className="inline-grid place-items-center">

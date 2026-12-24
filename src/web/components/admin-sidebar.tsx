@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Archive,
+  Bookmark,
   ChevronsUpDown,
   Clock,
   Ellipsis,
@@ -14,14 +15,18 @@ import {
   Star,
   UserRound,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Brand } from "@/components/brand";
 import { CategoryDialog } from "@/components/category-dialogs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useExternalAlert } from "@/components/external-alert";
+import { DisclosureChevron } from "@/components/form";
 import { useGlobalSearch } from "@/components/global-search";
 import { IconAction } from "@/components/icon-action";
 import { ThemeToggle } from "@/components/prefs";
+import { RenameSavedSearchDialog } from "@/components/saved-search-dialogs";
 import { useStorageAlert } from "@/components/storage-alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -34,15 +39,28 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHasNewVersion } from "@/components/update";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
-import { type Category, useCategories, useLogout, useMailboxes, useMoveCategory } from "@/lib/queries";
+import {
+  type Category,
+  type SavedSearch,
+  useCategories,
+  useDeleteSavedSearch,
+  useExternalAccounts,
+  useLogout,
+  useMailboxes,
+  useMoveCategory,
+  useMoveSavedSearch,
+  useSavedSearches,
+} from "@/lib/queries";
+import { searchKey, termsFromSearch } from "@/lib/search-terms";
 import { cn } from "@/lib/utils";
+import { DemoAccount } from "../../../demo/ui/account";
 
 const navItemClass =
   "group flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sidebar-foreground/70 text-sm outline-none transition-colors hover:bg-foreground/6 hover:text-sidebar-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50";
 const navActiveClass =
   "bg-sidebar-accent font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--highlight)] hover:bg-sidebar-accent";
 const moreButtonClass =
-  "mr-0.5 size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/category:opacity-100 data-[state=open]:opacity-100";
+  "mr-0.5 size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover/category:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100";
 
 /**
  * 侧栏里的一行：整行是一块按钮（悬停和高亮铺满整行），给的菜单（分类行尾的「⋯」）放在这一行里面。
@@ -51,6 +69,7 @@ const moreButtonClass =
 function NavItem({
   to,
   params,
+  search,
   icon: Icon,
   label,
   count,
@@ -60,6 +79,8 @@ function NavItem({
 }: {
   to: string;
   params?: Record<string, string>;
+  /** 网址里的查询参数（常用搜索靠它带上条件） */
+  search?: Record<string, unknown>;
   icon: LucideIcon;
   label: string;
   /** 右边的灰色数字（未读数），0 不显示 */
@@ -78,6 +99,7 @@ function NavItem({
       <Link
         to={to}
         params={params}
+        search={search}
         onClick={onNavigate}
         className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 outline-none"
       >
@@ -136,6 +158,9 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const openSearch = useGlobalSearch();
   const categories = useCategories().data ?? [];
   const mailboxes = useMailboxes().data ?? [];
+  const externalAccounts = useExternalAccounts().data ?? [];
+  // 外部邮箱的未读也算进它所在分类的数字里
+  const counted = [...mailboxes, ...externalAccounts];
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const currentMailboxId = /^\/admin\/mailbox\/(\d+)/.exec(pathname)?.[1];
   const currentMailbox = mailboxes.find((mailbox) => String(mailbox.id) === currentMailboxId);
@@ -203,7 +228,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 params={target.params}
                 icon={category.inbox ? Inbox : Folder}
                 label={label}
-                count={categoryUnread(mailboxes, category.id)}
+                count={categoryUnread(counted, category.id)}
                 active={pathname === target.path}
                 onNavigate={onNavigate}
                 menu={<CategoryMenu label={label} items={items} />}
@@ -242,15 +267,138 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
           />
           {/* 下面空着：以后加草稿、已发送这些邮件状态，哪个功能做了对应那一项才出现 */}
         </div>
+
+        <SavedSearchGroup onNavigate={onNavigate} />
       </nav>
 
       <div className="flex shrink-0 items-center gap-1 px-2 pb-2">
-        <AccountMenu />
+        {__DEMO__ ? <DemoAccount /> : <AccountMenu />}
         <SettingsLink onNavigate={onNavigate} />
       </div>
 
       {editing ? <CategoryDialog category={editing.category} onClose={() => setEditing(null)} /> : null}
     </div>
+  );
+}
+
+const SAVED_OPEN_KEY = "senvir-mail:saved-searches-open";
+
+/** 「常用搜索」组展开了没有：记在这个浏览器里，没记过就是展开 */
+function useSavedGroupOpen() {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SAVED_OPEN_KEY) !== "closed";
+    } catch {
+      return true;
+    }
+  });
+  const change = (next: boolean) => {
+    setOpen(next);
+    try {
+      localStorage.setItem(SAVED_OPEN_KEY, next ? "open" : "closed");
+    } catch {
+      // 存不进就只在这次生效，不影响使用
+    }
+  };
+  return [open, change] as const;
+}
+
+/**
+ * 侧栏最下面的「常用搜索」组：一条分隔线加可以折叠的一组，一个都没存过就整组不显示。不显示数字（每项都要查一遍才有数）。
+ * 正在看的搜索条件和某一项一样时，那一项高亮。每项的「⋯」里是重命名、上移、下移、删除。
+ */
+function SavedSearchGroup({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useTranslation();
+  const saved = useSavedSearches().data ?? [];
+  const move = useMoveSavedSearch();
+  const remove = useDeleteSavedSearch();
+  const [open, setOpen] = useSavedGroupOpen();
+  const [renaming, setRenaming] = useState<SavedSearch | null>(null);
+  const [deleting, setDeleting] = useState<SavedSearch | null>(null);
+  const bodyId = useId();
+  // 正在看的是搜索结果页时，它的条件换成一个字符串，和各项存的条件比
+  const current = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/admin/search" ? searchKey(termsFromSearch(state.location.search)) : null,
+  });
+  if (saved.length === 0) return null;
+
+  return (
+    <>
+      <hr className="my-2 border-sidebar-border" />
+      <div>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen(!open)}
+          className="flex h-7 w-full items-center gap-1 rounded-md px-2 text-left text-muted-foreground text-xs outline-none transition-colors hover:text-sidebar-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50"
+        >
+          <DisclosureChevron open={open} />
+          {t("savedSearch.title")}
+        </button>
+        <div
+          id={bodyId}
+          inert={!open}
+          aria-hidden={!open}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
+        >
+          {/* 四周多留一点裁剪边距，聚焦时的光环不会被裁掉 */}
+          <div className="-mx-1 min-h-0 overflow-hidden px-1">
+            <div className="flex flex-col gap-0.5 pt-0.5">
+              {saved.map((item, index) => (
+                <NavItem
+                  key={item.id}
+                  to="/admin/search"
+                  search={{ ...item.terms, saved: item.id }}
+                  icon={Bookmark}
+                  label={item.name}
+                  active={current !== null && current === searchKey(item.terms)}
+                  onNavigate={onNavigate}
+                  menu={
+                    <CategoryMenu
+                      label={item.name}
+                      items={[
+                        { label: t("savedSearch.rename"), onSelect: () => setRenaming(item) },
+                        {
+                          label: t("savedSearch.moveUp"),
+                          disabled: index === 0,
+                          onSelect: () => move.mutate({ id: item.id, direction: "up" }),
+                        },
+                        {
+                          label: t("savedSearch.moveDown"),
+                          disabled: index === saved.length - 1,
+                          onSelect: () => move.mutate({ id: item.id, direction: "down" }),
+                        },
+                        { label: t("savedSearch.delete"), onSelect: () => setDeleting(item) },
+                      ]}
+                    />
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {renaming ? <RenameSavedSearchDialog saved={renaming} onClose={() => setRenaming(null)} /> : null}
+      {deleting ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setDeleting(null);
+          }}
+          title={t("savedSearch.deleteTitle", { name: deleting.name })}
+          body={t("savedSearch.deleteBody")}
+          confirmLabel={t("savedSearch.delete")}
+          pending={remove.isPending}
+          onConfirm={() => remove.mutateAsync(deleting.id)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -284,12 +432,19 @@ function AccountMenu() {
   );
 }
 
-/** 账号右边的设置：只有图标。存储快满（红点）或有新版本（黑点）时右上角带个小圆点，说明在提示里 */
+/**
+ * 账号右边的设置：只有图标。存储快满、有外部邮箱要重新授权（红点）或有新版本（黑点）时右上角带个小圆点，
+ * 说明在悬停的提示里；手机上没有悬停，「外部邮箱」页签旁边的数字补上这一块
+ */
 function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
   const storageAlert = useStorageAlert();
+  const externalAlert = useExternalAlert();
   const newVersion = useHasNewVersion();
-  const note = storageAlert?.label ?? (newVersion ? t("nav.newVersion") : null);
+  const red = storageAlert !== null || externalAlert !== null;
+  const notes = [storageAlert?.label, externalAlert?.label, newVersion ? t("nav.newVersion") : null].filter(
+    (note): note is string => !!note,
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -302,13 +457,13 @@ function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
         >
           <Settings className="size-4 text-muted-foreground group-data-[status=active]:text-sidebar-accent-foreground" />
           <span className="sr-only">{t("nav.settings")}</span>
-          {note ? (
+          {notes.length > 0 ? (
             <span
               role="img"
-              aria-label={note}
+              aria-label={notes.join(", ")}
               className={cn(
                 "absolute top-2 right-2 size-2 rounded-full ring-2 ring-sidebar",
-                storageAlert ? "bg-destructive" : "bg-foreground",
+                red ? "bg-destructive" : "bg-foreground",
               )}
             />
           ) : null}
@@ -316,7 +471,11 @@ function SettingsLink({ onNavigate }: { onNavigate?: () => void }) {
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={4}>
         <span className="block">{t("nav.settings")}</span>
-        {note ? <span className="block opacity-75">{note}</span> : null}
+        {notes.map((note) => (
+          <span key={note} className="block opacity-75">
+            {note}
+          </span>
+        ))}
       </TooltipContent>
     </Tooltip>
   );

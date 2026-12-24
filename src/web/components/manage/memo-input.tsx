@@ -10,13 +10,24 @@ export const addressLinkClass =
   "meta-text min-w-0 truncate rounded-sm font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** 管理页各行地址名后面的小标记（已暂停、几封未读、我/访客）；solid 是实心的醒目版 */
-export function Chip({ children, solid = false, title }: { children: ReactNode; solid?: boolean; title?: string }) {
+export function Chip({
+  children,
+  solid = false,
+  title,
+  className,
+}: {
+  children: ReactNode;
+  solid?: boolean;
+  title?: string;
+  className?: string;
+}) {
   return (
     <span
       title={title}
       className={cn(
         "inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 text-[11px] leading-none",
         solid ? "border-transparent bg-primary text-primary-foreground" : "text-foreground-2",
+        className,
       )}
     >
       {children}
@@ -33,10 +44,12 @@ export function MemoInput({
   address,
   memo,
   onSave,
+  className,
 }: {
   address: string;
   memo: string;
   onSave: (memo: string) => Promise<unknown>;
+  className?: string;
 }) {
   const { t } = useTranslation();
   // 正在改的时候才有值；没在改就显示服务器上的备注。"没存成"跟着这份字走，一改字就不算了
@@ -80,7 +93,10 @@ export function MemoInput({
         aria-invalid={failed || undefined}
         title={failed ? t("common.failed") : undefined}
         // 窄屏单独占第二行、和行尾按钮并排；ml-5 让字和上面的地址对齐（勾选框 + 间距 - 输入框内边距）
-        className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 shadow-none hover:border-input focus-visible:bg-card max-sm:ml-5 sm:w-52 sm:flex-none md:text-[13px] dark:bg-transparent"
+        className={cn(
+          "h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 shadow-none hover:border-input focus-visible:bg-card max-sm:ml-5 sm:w-52 sm:flex-none md:text-[13px] dark:bg-transparent",
+          className,
+        )}
       />
     </>
   );

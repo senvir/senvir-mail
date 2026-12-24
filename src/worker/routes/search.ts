@@ -2,7 +2,7 @@ import { and, eq, gt, gte, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
-import { SEARCH_PLACE, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
+import { SEARCH_NUMBER_MAX, SEARCH_PLACE, SEARCH_SEGMENT, SEARCH_TEXT_MAX } from "../../shared/rules";
 import type { Db } from "../db";
 import { messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail } from "../mail/kind";
@@ -21,15 +21,15 @@ import {
   scopeIds,
   searchNeedle,
   segmentPage,
-  textMatch,
+  textMatchAll,
   viaIds,
   viaIndex,
 } from "./messages";
 
 /** 文字条件：去掉首尾空白，不能空，最多 SEARCH_TEXT_MAX 个字 */
 const text = z.string().trim().min(1).max(SEARCH_TEXT_MAX);
-/** 毫秒时间戳、字节数：非负整数。上限是 JS 日期能表示的最大值 */
-const count = z.coerce.number().int().min(0).max(8.64e15);
+/** 毫秒时间戳、字节数：非负整数，上限见 SEARCH_NUMBER_MAX */
+const count = z.coerce.number().int().min(0).max(SEARCH_NUMBER_MAX);
 const flag = z.literal("1");
 
 const searchQuery = z.object({
@@ -102,7 +102,7 @@ export async function searchMessages(db: Db, p: SearchParams, segment: number = 
     range = viaIndex(index, NEWEST_FIRST_SQL, range, segment + 1);
   }
   const hit = and(
-    p.q ? textMatch(searchNeedle(p.q)) : undefined,
+    p.q ? textMatchAll(p.q) : undefined,
     p.from ? anyContains([messages.fromName, messages.fromAddr], searchNeedle(p.from)) : undefined,
     p.to ? contains(messages.toAddr, searchNeedle(p.to)) : undefined,
     p.subject ? contains(messages.subject, searchNeedle(p.subject)) : undefined,
