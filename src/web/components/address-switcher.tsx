@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { AddressText } from "@/components/address-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -228,7 +227,6 @@ function SwitchPanel({
           className="max-h-[min(18rem,50dvh)] overflow-y-auto p-1 pt-0"
         >
           {rows.map((row, index) => {
-            const [local, domain] = splitAddress(row.address);
             const isAll = row.id === ALL_ID;
             const heading = row.group && row.group !== rows[index - 1]?.group ? row.group : null;
             return (
@@ -258,8 +256,7 @@ function SwitchPanel({
                   ) : (
                     <>
                       <span className="meta-text min-w-0 truncate">
-                        {local}
-                        <span className="text-muted-foreground">{domain}</span>
+                        <AddressText address={row.address} />
                       </span>
                       <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.hint}</span>
                     </>

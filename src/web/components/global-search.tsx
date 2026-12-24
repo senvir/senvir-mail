@@ -15,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { UnreadMark } from "@/components/address-switcher";
+import { AddressText } from "@/components/address-text";
 import { useRowText } from "@/components/mail/mail-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, call } from "@/lib/api";
-import { formatListTime, matchesAddress, splitAddress } from "@/lib/format";
+import { formatListTime, matchesAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import {
   type MailItem,
@@ -385,8 +386,7 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
                     className={cn(ROW_CLASS, "flex items-center gap-2", row === current && "bg-accent")}
                   >
                     <span className="meta-text min-w-0 truncate">
-                      {splitAddress(row.address)[0]}
-                      <span className="text-muted-foreground">{splitAddress(row.address)[1]}</span>
+                      <AddressText address={row.address} />
                     </span>
                     <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{row.memo}</span>
                     {row.unclaimed ? (
