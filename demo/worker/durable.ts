@@ -22,7 +22,7 @@ interface PageSocket {
 export function createEnv(db: Database, post: (message: ToPage) => void) {
   const env = { DB: createD1(db), MAIL_BUCKET: createBucket(db) } as unknown as Env;
 
-  // 实时推送：页面连上来的假连接都挂在这里。后台只有一个频道（admin），所以不分频道，全部返回
+  // 实时推送：页面连上来的假连接都挂在这里。RealtimeHub 不分频道，getWebSockets 全部返回
   const sockets = new Map<number, PageSocket>();
   let autoResponse: { request: string; response: string } | undefined;
   const realtime = new RealtimeHub(

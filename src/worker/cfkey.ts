@@ -10,7 +10,7 @@
  * 密钥原文不进日志，任何接口都不返回它。
  */
 
-import { fromBase64, toBase64 } from "./crypto";
+import { fromBase64, toBase64 } from "../shared/base64";
 import { type Db, deleteSettings, getOrCreateSetting, getSetting, setSetting } from "./db";
 import type { SecretBox } from "./secretbox";
 

@@ -27,6 +27,7 @@ import {
   cloudflareFailed,
   confirmPassword,
   jsonBody,
+  password,
   requireAuth,
   setActiveKey,
   takeAttempt,
@@ -34,8 +35,6 @@ import {
 
 /** 这个 Worker 自己的名字："任意前缀都收"的规则要指到它头上 */
 const WORKER = __WORKER_NAME__;
-
-const password = z.string().min(1).max(256);
 
 /** 密钥解开后能用多久：引导期间不另外问密码，给到引导走完；平时 10 分钟 */
 async function unlockTtl(db: Db): Promise<number> {

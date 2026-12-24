@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { type ZodType, z } from "zod";
 
-import { ADDRESS_BATCH_MAX } from "../../shared/rules";
+import { ADDRESS_BATCH_MAX, INBOX_CATEGORY_ID, PASSWORD_MAX } from "../../shared/rules";
 import {
   checkSession,
   clearLoginFailures,
@@ -169,6 +169,15 @@ export function sweepAfterDelete(c: Context, db: Db) {
 
 /** 邮箱管理里多选后一次处理的那批地址 id */
 export const addressIds = z.array(z.number().int().positive()).min(1).max(ADDRESS_BATCH_MAX);
+
+/** 请求里带的管理员密码（登录、确认身份用） */
+export const password = z.string().min(1).max(PASSWORD_MAX);
+
+/** 上移 / 下移（分类、常用搜索排序）的请求体 */
+export const moveBody = z.object({ direction: z.enum(["up", "down"]) });
+
+/** 放进哪个分类；不填放收件箱 */
+export const categoryIdOrInbox = z.number().int().positive().default(INBOX_CATEGORY_ID);
 
 /** 网址里的数字 id；不是正整数时返回 null */
 export function idParam(value: string | undefined): number | null {

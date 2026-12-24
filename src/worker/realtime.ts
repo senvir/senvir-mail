@@ -26,17 +26,13 @@ interface IngestMeta {
   fromJunk?: boolean;
 }
 
-/** 转给 Durable Object 时，用这个头告诉它这条连接要听哪些频道 */
-export const TAGS_HEADER = "x-sm-tags";
-/** 登录后的页面听的频道：所有地址的新邮件 */
-export const ADMIN_TAG = "admin";
 /**
  * 完整正文最多补到这么大（字符数）。再大的（正文里塞了几十兆内嵌图片的那种）就不补了，读信时显示截断的那一份，
  * 要看全可以下载 .eml：这个服务的内存有限，原文、解析结果、拼好的 JSON 要同时放得下。
  */
 const FULL_BODY_MAX = 6_000_000;
-/** 同一个频道最多同时连这么多条，防止有人开一大堆连接 */
-const MAX_SOCKETS_PER_TAG = 50;
+/** 最多同时连这么多条，防止有人开一大堆连接 */
+const MAX_SOCKETS = 50;
 
 /**
  * 后台唯一的常驻服务（Durable Object），全站只用一个实例（名字见 hub()）。干三件事：
@@ -50,15 +46,12 @@ export class RealtimeHub extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(WS_PING, WS_PONG));
   }
 
-  /** 页面的 WebSocket 连接从这里接进来。谁能连、听哪些频道，外面的接口已经核对过了 */
+  /** 页面的 WebSocket 连接从这里接进来。谁能连，外面的接口已经核对过了 */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
-    const tags = (request.headers.get(TAGS_HEADER) ?? "").split(",").filter(Boolean);
-    if (tags.length === 0) return new Response("no channel", { status: 400 });
-    const tooMany = tags.some((tag) => this.ctx.getWebSockets(tag).length >= MAX_SOCKETS_PER_TAG);
-    if (tooMany) return new Response("too many connections", { status: 429 });
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return new Response("too many connections", { status: 429 });
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, tags);
+    this.ctx.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": WS_PROTOCOL } });
   }
 
@@ -76,22 +69,21 @@ export class RealtimeHub extends DurableObject<Env> {
     }
   }
 
-  private broadcast(tags: readonly string[], event: RealtimeEvent): void {
+  /** 推给所有开着的页面（登录后的页面听所有地址的新邮件） */
+  private broadcast(event: RealtimeEvent): void {
     const text = JSON.stringify(event);
-    for (const tag of tags) {
-      for (const ws of this.ctx.getWebSockets(tag)) {
-        try {
-          ws.send(text);
-        } catch {
-          // 这条连接正好断了：页面重连后会自己补拉一次列表
-        }
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(text);
+      } catch {
+        // 这条连接正好断了：页面重连后会自己补拉一次列表
       }
     }
   }
 
   /** 外部邮箱有号的状态变了：通知开着的页面重新拉红点、页签数字和列表 */
   announceExternal(): void {
-    this.broadcast([ADMIN_TAG], { type: "external" });
+    this.broadcast({ type: "external" });
   }
 
   /**
@@ -134,7 +126,7 @@ export class RealtimeHub extends DurableObject<Env> {
       if (bucket && r2Key) await bucket.delete(r2Key).catch(() => {});
       return { id: null };
     }
-    this.broadcast([ADMIN_TAG], {
+    this.broadcast({
       type: "mail",
       addressId: meta.addressId,
       id: row.id,

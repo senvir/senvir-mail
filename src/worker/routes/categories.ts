@@ -1,12 +1,12 @@
-import { asc, eq, max, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
 import { CATEGORY_NAME_MAX, CATEGORY_RETENTION, INBOX_CATEGORY_ID } from "../../shared/rules";
 import { findCategoryByName } from "../categories";
-import { type Db, moveInOrder } from "../db";
+import { type Db, moveInOrder, nextPosition } from "../db";
 import { addresses, categories } from "../db/schema";
-import { type AppEnv, idParam, jsonBody, requireAuth } from "./common";
+import { type AppEnv, idParam, jsonBody, moveBody, requireAuth } from "./common";
 
 const categoryName = z.string().trim().min(1).max(CATEGORY_NAME_MAX);
 const retentionDays = z.number().int().min(CATEGORY_RETENTION.min).max(CATEGORY_RETENTION.max).nullable();
@@ -49,13 +49,9 @@ export const categoryRoutes = new Hono<AppEnv>()
     const input = c.req.valid("json");
     const problem = await nameProblem(db, input.name, null);
     if (problem) return c.json({ error: problem }, problem === "category_exists" ? 409 : 400);
-    const last = await db
-      .select({ position: max(categories.position) })
-      .from(categories)
-      .get();
     const row = await db
       .insert(categories)
-      .values({ name: input.name, retentionDays: input.retentionDays, position: (last?.position ?? 0) + 1 })
+      .values({ name: input.name, retentionDays: input.retentionDays, position: await nextPosition(db, categories) })
       .returning(categoryColumns)
       .get();
     return c.json({ category: toCategory(row, { mailboxes: 0 }) }, 201);
@@ -80,10 +76,7 @@ export const categoryRoutes = new Hono<AppEnv>()
       }
       const row = await db
         .update(categories)
-        .set({
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.retentionDays !== undefined ? { retentionDays: input.retentionDays } : {}),
-        })
+        .set({ name: input.name, retentionDays: input.retentionDays })
         .where(eq(categories.id, id))
         .returning(categoryColumns)
         .get();
@@ -113,7 +106,7 @@ export const categoryRoutes = new Hono<AppEnv>()
   })
 
   /** 上移 / 下移一个自建分类：和相邻的自建分类换位置；收件箱固定在最前面，不和它换 */
-  .post("/:id/move", jsonBody(z.object({ direction: z.enum(["up", "down"]) })), async (c) => {
+  .post("/:id/move", jsonBody(moveBody), async (c) => {
     const id = idParam(c.req.param("id"));
     if (id === null) return c.json({ error: "not_found" as const }, 404);
     if (id === INBOX_CATEGORY_ID) return c.json({ error: "inbox_fixed" as const }, 400);

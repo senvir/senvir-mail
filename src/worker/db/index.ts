@@ -1,4 +1,4 @@
-import { asc, type Column, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { asc, type Column, eq, inArray, max, ne, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 
@@ -17,11 +17,8 @@ export type Db = ReturnType<typeof getDb>;
 export const EXTERNAL_DOMAIN = "external.invalid";
 export const realDomain = ne(schema.domains.name, EXTERNAL_DOMAIN);
 
-/** D1 一条语句最多 100 个参数：按编号批量操作时，一条语句最多带这么多个编号，多了分批 */
-export const IDS_PER_STATEMENT = 90;
-
 /**
- * 「编号在这一串里」：整串编号当成一个 JSON 参数传进去，由 json_each 展开，不受一条语句最多 100 个参数的限制。
+ * 「编号在这一串里」：整串编号当成一个 JSON 参数传进去，由 json_each 展开，不受 D1 一条语句最多 100 个参数的限制。
  * 一批编号用一条语句处理完，要么全改成、要么全没改，不会改了一半
  */
 export const idIn = (column: Column, ids: readonly (number | string)[]): SQL =>
@@ -89,6 +86,15 @@ export function deleteSettings(db: Db, keys: readonly string[]) {
 export async function setSettings(db: Db, entries: readonly (readonly [key: string, value: unknown])[]): Promise<void> {
   const [first, ...rest] = entries.map(([key, value]) => upsertSetting(db, key, value));
   if (first) await db.batch([first, ...rest]);
+}
+
+/** 新加一项排在最后：现有最大的 position 加 1，表里还没有时是 1（分类、常用搜索共用） */
+export async function nextPosition(db: Db, table: SQLiteTable & { position: SQLiteColumn }): Promise<number> {
+  const last = await db
+    .select({ position: max(table.position) })
+    .from(table)
+    .get();
+  return ((last?.position as number | null | undefined) ?? 0) + 1;
 }
 
 /**

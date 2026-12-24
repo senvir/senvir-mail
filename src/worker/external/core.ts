@@ -1,5 +1,5 @@
+import { fromBase64, toBase64 } from "../../shared/base64";
 import type { ClientProblem } from "../../shared/rules";
-import { fromBase64, toBase64 } from "../crypto";
 import { getDb, idIn } from "../db";
 import { type ExternalProvider, type ExternalStatus, messages } from "../db/schema";
 import { hub } from "../realtime";

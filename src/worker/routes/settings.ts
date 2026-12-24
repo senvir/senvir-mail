@@ -42,16 +42,6 @@ const newMailboxPatch = z.object({
     .optional(),
 });
 
-/** 给页面看的新建邮箱设置：默认域名和地址样式 */
-function newMailboxView(config: AddressConfig) {
-  return {
-    defaultDomainId: config.defaultDomainId,
-    prefixLength: config.prefixLength,
-    style: config.style,
-    wordFormat: config.wordFormat,
-  };
-}
-
 /** 这几项设置的存法：一次读回来、一次写下去 */
 const SETTINGS_KEYS = [
   BLOCK_REMOTE_IMAGES,
@@ -88,7 +78,7 @@ const storedClientId = (value: unknown) => parseClientId(value) ?? "";
 function settingsView(stored: Map<string, unknown>, config: AddressConfig) {
   return {
     blockRemoteImages: (stored.get(BLOCK_REMOTE_IMAGES) as boolean | undefined) ?? true,
-    newMailbox: newMailboxView(config),
+    newMailbox: config,
     cleanup: cleanupOf(stored.get(CLEANUP_KEY)),
     trashDays: storedNumber(stored, TRASH_DAYS_KEY, TRASH_DAYS.fallback),
     filesLimitGb: storedNumber(stored, FILES_LIMIT_KEY, FILES_LIMIT_GB.fallback),
@@ -210,13 +200,9 @@ export const settingsRoutes = new Hono<AppEnv>()
       if (external?.interval !== undefined) {
         await capNextChecks(db, external.interval);
         c.executionCtx.waitUntil(
-          (async () => {
-            try {
-              await externalHub(c.env).wake();
-            } catch {
-              console.error("external wake failed");
-            }
-          })(),
+          externalHub(c.env)
+            .wake()
+            .catch(() => console.error("external wake failed")),
         );
       }
 

@@ -1,4 +1,4 @@
-import { asc, count, desc, eq, inArray, or } from "drizzle-orm";
+import { asc, count, desc, eq, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 
@@ -11,15 +11,13 @@ import {
   API_KEY_SCOPES,
 } from "../../shared/rules";
 import { sha256Hex } from "../crypto";
-import { IDS_PER_STATEMENT } from "../db";
+import { idIn } from "../db";
 import { addresses, apiKeyAddresses, apiKeys } from "../db/schema";
-import { type AppEnv, confirmPassword, idParam, jsonBody, queryParams, requireAuth } from "./common";
+import { type AppEnv, confirmPassword, idParam, jsonBody, password, queryParams, requireAuth } from "./common";
 import { contains, searchNeedle } from "./messages";
 
 /** 挑选地址时一次最多给几条候选 */
 const OPTIONS_LIMIT = 20;
-
-const password = z.string().min(1).max(256);
 
 /** 新的一把密钥：完整密钥只在这里出现一次，库里存它的开头几位和 SHA-256 */
 async function newKey() {
@@ -98,38 +96,25 @@ export const apiKeyRoutes = new Hono<AppEnv>()
 
       // 地址都得在：不在的编号写进去会撞外键，整批失败，所以先拦下来
       const ids = [...new Set(input.addressIds)];
-      const chunks: number[][] = [];
-      for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) chunks.push(ids.slice(i, i + IDS_PER_STATEMENT));
-      const found = await Promise.all(
-        chunks.map((chunk) =>
-          db
-            .select({ n: count() })
-            .from(addresses)
-            .where(inArray(addresses.id, chunk))
-            .get()
-            .then((row) => row?.n ?? 0),
-        ),
-      );
-      if (found.reduce((sum, n) => sum + n, 0) !== ids.length) return c.json({ error: "invalid_input" as const }, 400);
+      const found = await db.select({ n: count() }).from(addresses).where(idIn(addresses.id, ids)).get();
+      if ((found?.n ?? 0) !== ids.length) return c.json({ error: "invalid_input" as const }, 400);
 
       const { key, prefix, hash } = await newKey();
-      // 密钥和它的地址一起写：要么都写上，要么都不写。地址那几条按 hash 找回刚插进去的密钥编号
+      // 密钥和它的地址一起写：要么都写上，要么都不写。地址那一条按 hash 找回刚插进去的密钥编号
       const [inserted] = await db.batch([
         db
           .insert(apiKeys)
           .values({ name: input.name, prefix, hash, permission: input.permission, scope: input.scope })
           .returning(keyColumns),
-        ...chunks.map((chunk) =>
-          db
-            .insert(apiKeyAddresses)
-            .select(
-              db
-                .select({ keyId: apiKeys.id, addressId: addresses.id })
-                .from(apiKeys)
-                .innerJoin(addresses, inArray(addresses.id, chunk))
-                .where(eq(apiKeys.hash, hash)),
-            ),
-        ),
+        db
+          .insert(apiKeyAddresses)
+          .select(
+            db
+              .select({ keyId: apiKeys.id, addressId: addresses.id })
+              .from(apiKeys)
+              .innerJoin(addresses, idIn(addresses.id, ids))
+              .where(eq(apiKeys.hash, hash)),
+          ),
       ]);
       const row = inserted[0];
       if (!row) throw new Error("api key insert returned nothing");

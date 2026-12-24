@@ -7,6 +7,9 @@
 /** 管理员密码至少几位 */
 export const PASSWORD_MIN = 8;
 
+/** 管理员密码最多几位：上限只是为了不让人拿超长字符串来耗 CPU */
+export const PASSWORD_MAX = 256;
+
 /** 重置密码时，在 Cloudflare 后台填的那串字（RESET_ADMIN 的值）至少几位。再短的不认 */
 export const RESET_CODE_MIN = 8;
 
@@ -15,6 +18,9 @@ export const LOCAL_PART = /^(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
 
 /** 只收 ASCII 写法的域名（中文域名要填它的 xn-- 形式），和 Cloudflare 后台显示的一致；至少两段 */
 export const DOMAIN_NAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+/** 邮箱地址最长多少个字符 */
+export const EMAIL_MAX = 254;
 
 /** 邮箱备注最长多少字 */
 export const MEMO_MAX = 200;
@@ -29,7 +35,7 @@ export const CATEGORY_NAME_MAX = 30;
 export const CATEGORY_RETENTION = { min: 1, max: 3650 } as const;
 
 /**
- * 匿名页不让用的前缀。这些地址是给域名的管理者留的：
+ * 不让用的前缀。这些地址是给域名的管理者留的：
  * 签发网站证书的机构会往 admin@、postmaster@ 这类地址发确认信，谁收得到谁就能给这个域名申请证书。
  */
 export const RESERVED_LOCAL_PARTS: ReadonlySet<string> = new Set([

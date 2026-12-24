@@ -1,7 +1,9 @@
+import { toBase64 } from "../../src/shared/base64";
+
 const encoder = new TextEncoder();
 const CRLF = "\r\n";
 
-const base64 = (text: string) => btoa(String.fromCharCode(...encoder.encode(text)));
+const base64 = (text: string) => toBase64(encoder.encode(text));
 
 /** 每个编码词最多放这么多个字符：一个字符最多 4 个字节，编完 72 个字符，不超过 RFC 2047 规定的 75 */
 const WORD_CHARS = 11;

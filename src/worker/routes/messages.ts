@@ -5,7 +5,6 @@ import {
   eq,
   getTableColumns,
   gt,
-  inArray,
   isNotNull,
   isNull,
   lt,
@@ -20,7 +19,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { INBOX_CATEGORY_ID, SEARCH_SEGMENT, SEARCH_TEXT_MAX, SEARCH_WORDS_MAX } from "../../shared/rules";
 import { splitSearchWords } from "../../shared/search-words";
-import { type Db, getSetting, IDS_PER_STATEMENT, idIn } from "../db";
+import { type Db, getSetting, idIn } from "../db";
 import { type AddressKind, messages } from "../db/schema";
 import { activeMail, archivedMail, mailInCategory, snoozedMail, unclaimedMail, unreadActiveMail } from "../mail/kind";
 import { wakeDue } from "../mail/snooze";
@@ -154,10 +153,10 @@ function toDetail(env: Env, row: MessageRow) {
 }
 
 /**
- * 读信接口的回答（后台和匿名页共用）。
+ * 读信接口的回答。
  * 正文在数据库里被截断过、原文又还在的话，回答里的正文会换成完整的（见 fullDetailResponse）。
  */
-export async function detailResponse<E extends AppEnv>(c: Context<E>, row: MessageRow) {
+export async function detailResponse(c: Context<AppEnv>, row: MessageRow) {
   const detail = toDetail(c.env, row);
   const full = await fullDetailResponse(c.env, row, detail);
   // 换上完整正文的那份和下面这份形状一样（只是 truncated 变成了 false），所以接口的类型只按下面这份算
@@ -533,62 +532,60 @@ export const messageRoutes = new Hono<AppEnv>()
       const db = c.var.db;
       const { ids, action, snoozedUntil } = c.req.valid("json");
       const snoozeAt = snoozedUntil === undefined ? null : new Date(snoozedUntil);
-      for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) {
-        const chunk = inArray(messages.id, ids.slice(i, i + IDS_PER_STATEMENT));
-        switch (action) {
-          case "read":
-            await db.update(messages).set({ isRead: true }).where(chunk);
-            break;
-          case "unread":
-            await db.update(messages).set({ isRead: false }).where(chunk);
-            break;
-          case "star":
-            await db.update(messages).set({ isStarred: true }).where(chunk);
-            break;
-          case "unstar":
-            await db.update(messages).set({ isStarred: false }).where(chunk);
-            break;
-          case "archive":
-            // 未认领的邮件不能归档；已经归档的、在回收站里的不用再写一遍
-            await db
-              .update(messages)
-              .set({ archivedAt: new Date() })
-              .where(and(chunk, isNull(messages.deletedAt), isNull(messages.archivedAt), not(unclaimedMail(db))));
-            break;
-          case "unarchive":
-            await db
-              .update(messages)
-              .set({ archivedAt: null })
-              .where(and(chunk, isNotNull(messages.archivedAt)));
-            break;
-          case "snooze":
-            // 未认领的、回收站里的邮件不能设提醒；已经有提醒的直接改成新时间
-            await db
-              .update(messages)
-              .set({ snoozedUntil: snoozeAt })
-              .where(and(chunk, isNull(messages.deletedAt), not(unclaimedMail(db))));
-            break;
-          case "unsnooze":
-            await db
-              .update(messages)
-              .set({ snoozedUntil: null })
-              .where(and(chunk, isNotNull(messages.snoozedUntil)));
-            break;
-          case "trash":
-            // 删掉的邮件不再提醒：恢复后回到原来的位置，不会自己再冒出来
-            await db
-              .update(messages)
-              .set({ deletedAt: new Date(), snoozedUntil: null })
-              .where(and(chunk, isNull(messages.deletedAt)));
-            break;
-          case "restore":
-            await db.update(messages).set({ deletedAt: null }).where(chunk);
-            break;
-          case "delete":
-            // 彻底删除只对回收站里的邮件生效，防止误删还在收件箱的
-            await db.delete(messages).where(and(chunk, isNotNull(messages.deletedAt)));
-            break;
-        }
+      const selected = idIn(messages.id, ids);
+      switch (action) {
+        case "read":
+          await db.update(messages).set({ isRead: true }).where(selected);
+          break;
+        case "unread":
+          await db.update(messages).set({ isRead: false }).where(selected);
+          break;
+        case "star":
+          await db.update(messages).set({ isStarred: true }).where(selected);
+          break;
+        case "unstar":
+          await db.update(messages).set({ isStarred: false }).where(selected);
+          break;
+        case "archive":
+          // 未认领的邮件不能归档；已经归档的、在回收站里的不用再写一遍
+          await db
+            .update(messages)
+            .set({ archivedAt: new Date() })
+            .where(and(selected, isNull(messages.deletedAt), isNull(messages.archivedAt), not(unclaimedMail(db))));
+          break;
+        case "unarchive":
+          await db
+            .update(messages)
+            .set({ archivedAt: null })
+            .where(and(selected, isNotNull(messages.archivedAt)));
+          break;
+        case "snooze":
+          // 未认领的、回收站里的邮件不能设提醒；已经有提醒的直接改成新时间
+          await db
+            .update(messages)
+            .set({ snoozedUntil: snoozeAt })
+            .where(and(selected, isNull(messages.deletedAt), not(unclaimedMail(db))));
+          break;
+        case "unsnooze":
+          await db
+            .update(messages)
+            .set({ snoozedUntil: null })
+            .where(and(selected, isNotNull(messages.snoozedUntil)));
+          break;
+        case "trash":
+          // 删掉的邮件不再提醒：恢复后回到原来的位置，不会自己再冒出来
+          await db
+            .update(messages)
+            .set({ deletedAt: new Date(), snoozedUntil: null })
+            .where(and(selected, isNull(messages.deletedAt)));
+          break;
+        case "restore":
+          await db.update(messages).set({ deletedAt: null }).where(selected);
+          break;
+        case "delete":
+          // 彻底删除只对回收站里的邮件生效，防止误删还在收件箱的
+          await db.delete(messages).where(and(selected, isNotNull(messages.deletedAt)));
+          break;
       }
       if (action === "delete") sweepAfterDelete(c, db);
       return c.json({ ok: true });

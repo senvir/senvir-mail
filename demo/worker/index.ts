@@ -14,7 +14,7 @@ import {
   type ToWorker,
   type Headers as WireHeaders,
 } from "../protocol";
-import { loadSqlite, mountStorage, openDatabase, releaseDatabase, wipeDatabase } from "./db";
+import { loadSqlite, mountStorage, openDatabase, releaseDatabase, sleep, wipeDatabase } from "./db";
 import { createEnv } from "./durable";
 import { seed } from "./seed";
 import { simulateMail } from "./simulate";
@@ -218,8 +218,6 @@ async function release() {
     post({ kind: "release-failed", error: describeError(cause) });
   }
 }
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** 处理页面转来的一个 /api/* 请求。不管哪一步出错都要回一个结果，不然页面那边的 fetch 会一直等下去 */
 async function reply({ id, method, path, headers, body }: Extract<ToWorker, { kind: "fetch" }>) {
