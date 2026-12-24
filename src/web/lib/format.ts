@@ -79,6 +79,16 @@ export function splitAddress(address: string): [local: string, domain: string] {
   return [address.slice(0, at), address.slice(at)];
 }
 
+/** 地址或备注里含有搜索词；词是空的就都算。词要调用方先转成小写（地址本来就是小写） */
+export function matchesAddress(item: { address: string; memo: string }, needle: string): boolean {
+  return !needle || item.address.includes(needle) || item.memo.toLowerCase().includes(needle);
+}
+
+/** 邮箱列表的排序：有未读的在前，再按地址 */
+export function unreadFirst(a: { unread: number; address: string }, b: { unread: number; address: string }): number {
+  return Number(b.unread > 0) - Number(a.unread > 0) || a.address.localeCompare(b.address);
+}
+
 /** 文件大小：B / KB / MB / GB，最多一位小数（整数就不带小数：500 MB、10 GB） */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

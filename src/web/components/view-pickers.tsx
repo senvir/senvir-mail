@@ -6,9 +6,11 @@ import { useTranslation } from "react-i18next";
 
 import { type AddressOption, AddressSwitcher, UnreadMark } from "@/components/address-switcher";
 import { IconAction } from "@/components/icon-action";
+import { TAG } from "@/components/mail/mail-row";
 import { NewMailboxDialog } from "@/components/mailbox-dialogs";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
 import { type ExternalOption, externalOptions, statusNote } from "@/lib/external-options";
+import { matchesAddress, unreadFirst } from "@/lib/format";
 import type { Category, Mailbox } from "@/lib/queries";
 import { useCounts, useExternalAccounts, useMailboxes } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -20,11 +22,7 @@ function toOption(m: Mailbox, t: TFunction): AddressOption {
     hint: m.memo,
     trailing: (
       <>
-        {m.paused ? (
-          <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
-            {t("nav.paused")}
-          </span>
-        ) : null}
+        {m.paused ? <span className={TAG}>{t("nav.paused")}</span> : null}
         <UnreadMark count={m.unread} label={t("nav.unread", { count: m.unread })} />
       </>
     ),
@@ -42,10 +40,7 @@ function toExternalOption(o: ExternalOption, t: TFunction): AddressOption {
         {o.status === "ok" ? null : (
           <span
             title={statusNote(t, o.status, o.reason)}
-            className={cn(
-              "shrink-0 rounded-sm px-1 text-[11px] leading-4",
-              o.status === "reauth" ? "bg-destructive text-white" : "bg-foreground/8 text-muted-foreground",
-            )}
+            className={cn(TAG, o.status === "reauth" && "bg-destructive text-white")}
           >
             {t(`external.status.${o.status}`)}
           </span>
@@ -81,18 +76,13 @@ export function CategoryPicker({
   const unread = categoryUnread([...(list ?? []), ...(externals ?? [])], category.id);
   // 先把这个分类的邮箱排好序，输入搜索词时只过滤、不再每次重新排序
   const sorted = useMemo(
-    () =>
-      (list ?? [])
-        .filter((m) => m.categoryId === category.id)
-        .sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0) || a.address.localeCompare(b.address)),
+    () => (list ?? []).filter((m) => m.categoryId === category.id).sort(unreadFirst),
     [list, category.id],
   );
   const options = useCallback(
     (q: string) => {
       const needle = q.toLowerCase();
-      const normal = sorted
-        .filter((m) => !needle || m.address.includes(needle) || m.memo.toLowerCase().includes(needle))
-        .map((m) => toOption(m, t));
+      const normal = sorted.filter((m) => matchesAddress(m, needle)).map((m) => toOption(m, t));
       const external = externalOptions(externals ?? [], category.id, q).map((o) => toExternalOption(o, t));
       return {
         // 有外部邮箱才分组、加小标题；没有就和以前一样

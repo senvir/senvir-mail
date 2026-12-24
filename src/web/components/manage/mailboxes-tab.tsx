@@ -3,7 +3,8 @@ import { Ellipsis, FolderInput, Forward, MailPlus, Pause, Play, Plus, Settings2,
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { CategorySelect } from "@/components/category-select";
+import { AddressText } from "@/components/address-text";
+import { CategoryFilter, CategorySelect } from "@/components/category-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CopyIcon } from "@/components/copy";
 import { ErrorText } from "@/components/form";
@@ -27,10 +28,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
-import { splitAddress } from "@/lib/format";
+import { matchesAddress } from "@/lib/format";
 import {
   type Mailbox,
   useBatchMailboxes,
@@ -58,7 +58,7 @@ export function MailboxesTab() {
   const targets = useForwardTargets();
   const batch = useBatchMailboxes();
   const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [categoryId, setCategoryId] = useState<number | null>(null);
   const all = mailboxes.data ?? NO_MAILBOXES;
   const categoryName = (id: number | null) => {
     const category = categories.find((item) => item.id === id);
@@ -67,13 +67,8 @@ export function MailboxesTab() {
   // 邮箱列表本来就整个在页面上（侧栏也用它），搜索和按分类筛就在这儿做，不用再问服务器
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const categoryId = categoryFilter === "all" ? null : Number(categoryFilter);
-    return all.filter(
-      (m) =>
-        (categoryId === null || m.categoryId === categoryId) &&
-        (!q || m.address.includes(q) || m.memo.toLowerCase().includes(q)),
-    );
-  }, [all, query, categoryFilter]);
+    return all.filter((m) => (categoryId === null || m.categoryId === categoryId) && matchesAddress(m, q));
+  }, [all, query, categoryId]);
   // 勾选一变，上一次暂停、恢复没成功的提示就不再算数
   const picks = usePicked(items, batch.reset);
   const picked = picks.pickedItems;
@@ -121,19 +116,7 @@ export function MailboxesTab() {
           label={t("nav.filterLabel")}
           className="md:max-w-xs"
         />
-        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger aria-label={t("manage.filterCategory")} className="h-8 w-32 shrink-0 text-[13px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("manage.allCategories")}</SelectItem>
-            {categories.map((category) => (
-              <SelectItem key={category.id} value={String(category.id)}>
-                {categoryLabel(category, t("nav.inbox"))}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CategoryFilter value={categoryId} onChange={setCategoryId} categories={categories} className="w-32" />
         <span className="flex-1 max-md:hidden" />
         <Button type="button" variant="outline" size="sm" onClick={() => setCreating(true)}>
           <Plus />
@@ -147,7 +130,7 @@ export function MailboxesTab() {
         <LoadFailed text={t(fallbackErrorKey(mailboxes.error))} onRetry={() => void mailboxes.refetch()} />
       ) : items.length === 0 ? (
         <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-          {query.trim() || categoryFilter !== "all" ? (
+          {query.trim() || categoryId !== null ? (
             <p className="text-muted-foreground text-sm">{t("nav.noMatch")}</p>
           ) : (
             <EmptyState icon={MailPlus} title={t("inbox.noMailboxesTitle")} body={t("inbox.noMailboxesBody")}>
@@ -226,7 +209,6 @@ function MailboxRow({
 }) {
   const { t } = useTranslation();
   const save = useUpdateMailbox();
-  const [local, domain] = splitAddress(mailbox.address);
 
   return (
     <li
@@ -239,8 +221,7 @@ function MailboxRow({
       <div className="min-w-0 flex-1 basis-60">
         <div className="flex items-center gap-1.5">
           <Link to="/admin/mailbox/$mailboxId" params={{ mailboxId: String(mailbox.id) }} className={addressLinkClass}>
-            {local}
-            <span className="font-normal text-muted-foreground">{domain}</span>
+            <AddressText address={mailbox.address} />
           </Link>
           <CopyIcon text={mailbox.address} label={t("inbox.copyAddress")} />
           {categoryName ? <Chip title={t("mailbox.category")}>{categoryName}</Chip> : null}

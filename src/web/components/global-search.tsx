@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, call } from "@/lib/api";
-import { formatListTime, splitAddress } from "@/lib/format";
+import { formatListTime, matchesAddress, splitAddress } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import {
   type MailItem,
@@ -180,7 +180,7 @@ function GlobalSearchDialog({ initial, saved, onClose }: { initial: string; save
   if (needle) {
     for (const m of mailboxes ?? []) {
       if (boxRows.length >= MAILBOX_CAP) break;
-      if (m.address.includes(needle) || m.memo.toLowerCase().includes(needle)) {
+      if (matchesAddress(m, needle)) {
         boxRows.push({
           key: `box-${m.id}`,
           kind: "mailbox",

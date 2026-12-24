@@ -2,6 +2,7 @@ import { Ellipsis, FolderInput, KeyRound, Pause, Play, RefreshCw, Trash2 } from 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressText } from "@/components/address-text";
 import { CopyIcon } from "@/components/copy";
 import { DeleteExternalDialog, MoveExternalDialog } from "@/components/external-dialogs";
 import { Chip, MemoInput } from "@/components/manage/memo-input";
@@ -17,7 +18,7 @@ import {
 import { fallbackErrorKey } from "@/lib/api";
 import { categoryLabel } from "@/lib/categories";
 import { reasonKey, STATUS_KEYS } from "@/lib/external-options";
-import { formatFullTime, formatListTime, splitAddress } from "@/lib/format";
+import { formatFullTime, formatListTime } from "@/lib/format";
 import {
   type Category,
   type ExternalAccount,
@@ -54,7 +55,6 @@ export function ExternalRow({
   const action = useExternalAction();
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [dialog, setDialog] = useState<"move" | "remove" | null>(null);
-  const [local, domain] = splitAddress(account.address);
   const category = categories.find((item) => item.id === account.categoryId);
   const categoryName = category ? categoryLabel(category, t("nav.inbox")) : null;
   const canCheck = account.status === "ok" || account.status === "error";
@@ -111,8 +111,7 @@ export function ExternalRow({
       <div className="min-w-0 flex-1 basis-48">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="meta-text min-w-0 truncate font-medium text-sm">
-            {local}
-            <span className="font-normal text-muted-foreground">{domain}</span>
+            <AddressText address={account.address} />
           </span>
           <CopyIcon text={account.address} label={t("inbox.copyAddress")} />
           {categoryName ? <Chip title={t("mailbox.category")}>{categoryName}</Chip> : null}

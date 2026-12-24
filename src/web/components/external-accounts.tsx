@@ -2,14 +2,14 @@ import { FolderInput, Pause, Play, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { CategoryFilter } from "@/components/category-select";
 import { DeleteExternalDialog, MoveExternalDialog } from "@/components/external-dialogs";
 import { ExternalRow } from "@/components/external-row";
 import { BatchButton, PickBar, usePicked } from "@/components/manage/pick-bar";
 import { SearchField } from "@/components/page";
 import { ToggleGroup } from "@/components/toggle-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fallbackErrorKey } from "@/lib/api";
-import { categoryLabel } from "@/lib/categories";
+import { matchesAddress } from "@/lib/format";
 import { type Category, type ExternalAccount, useExternalBatch, useExternalTotals } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -36,7 +36,7 @@ export function ExternalAccounts({
   const totals = useExternalTotals().data;
   const [status, setStatus] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [categoryId, setCategoryId] = useState<number | null>(null);
   const [moving, setMoving] = useState<ExternalAccount[] | null>(null);
   const [deleting, setDeleting] = useState<ExternalAccount[] | null>(null);
 
@@ -49,14 +49,13 @@ export function ExternalAccounts({
   const active: StatusFilter = status !== "all" && counts[status] === 0 ? "all" : status;
   const items = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const categoryId = categoryFilter === "all" ? null : Number(categoryFilter);
     return accounts.filter(
       (account) =>
         (active === "all" || account.status === active) &&
         (categoryId === null || account.categoryId === categoryId) &&
-        (!needle || account.address.includes(needle) || account.memo.toLowerCase().includes(needle)),
+        matchesAddress(account, needle),
     );
-  }, [accounts, active, query, categoryFilter]);
+  }, [accounts, active, query, categoryId]);
   // 勾选一变，上一次批量操作没成功的提示就不再算数
   const picks = usePicked(items, batch.reset);
   const picked = picks.pickedItems;
@@ -112,19 +111,12 @@ export function ExternalAccounts({
             placeholder={t("external.filter.search")}
             label={t("external.filter.searchLabel")}
           />
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger aria-label={t("manage.filterCategory")} className="h-8 w-28 shrink-0 text-[13px] sm:w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("manage.allCategories")}</SelectItem>
-              {categories.map((category) => (
-                <SelectItem key={category.id} value={String(category.id)}>
-                  {categoryLabel(category, t("nav.inbox"))}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CategoryFilter
+            value={categoryId}
+            onChange={setCategoryId}
+            categories={categories}
+            className="w-28 sm:w-32"
+          />
         </PickBar>
         {items.length === 0 ? (
           <p className="px-4 py-8 text-center text-muted-foreground text-sm">{t("external.filter.noMatch")}</p>

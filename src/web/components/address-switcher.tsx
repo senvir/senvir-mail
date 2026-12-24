@@ -2,6 +2,7 @@ import { Check, ChevronDown, type LucideIcon, Search } from "lucide-react";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressText } from "@/components/address-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { splitAddress } from "@/lib/format";
@@ -67,7 +68,6 @@ export function AddressSwitcher({
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [local, domain] = address ? splitAddress(address) : ["", ""];
   // 收起后把焦点还给标题，键盘用户不会"丢"到页面开头
   const close = () => {
     setOpen(false);
@@ -101,8 +101,7 @@ export function AddressSwitcher({
             <span className="min-w-0 truncate">{all?.label}</span>
           ) : (
             <span className="meta-text min-w-0 truncate">
-              {local}
-              <span className="font-normal text-muted-foreground">{domain}</span>
+              <AddressText address={address} />
             </span>
           )}
           <ChevronDown

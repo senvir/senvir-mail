@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 export const ROW_BUTTON =
   "absolute inset-0 cursor-default outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset";
 
-const TAG = "shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4";
+/** 行里和下拉里的小标记（Outlook、垃圾箱、已归档、已暂停等）的样式 */
+export const TAG = "shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4";
 
 /** 外部邮箱的标记：Outlook，和从 Outlook 垃圾箱收到的「垃圾箱」。列表和读信里都跟在发件人后面 */
 export function MailTags({ outlook, junk }: { outlook: boolean; junk: boolean }) {
@@ -95,7 +96,6 @@ export function MailRow({
   picked,
   selecting,
   showTo,
-  toLink,
   place,
   canStar,
   showArchived,
@@ -109,10 +109,8 @@ export function MailRow({
   picked: boolean;
   /** 正在多选：点这一行是选上或取消，不是打开 */
   selecting: boolean;
-  /** 在分类、星标和回收站里，显示这封信是发给哪个地址的 */
+  /** 在分类、星标和回收站里，显示这封信是发给哪个地址的；收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
   showTo: boolean;
-  /** 收件地址可以点，去看那个邮箱（未认领地址去未认领页）的信 */
-  toLink?: boolean;
   /** 收件地址后面再写一句这封信在哪（分类名、未认领）。搜索结果跨分类，要靠它分清 */
   place?: string | null;
   canStar: boolean;
@@ -190,21 +188,15 @@ export function MailRow({
               aria-hidden="true"
               title={t("inbox.wokenHint", { time: formatFullTime(wokenFrom, i18n.language) })}
               onClick={activate}
-              className="relative z-10 shrink-0 cursor-default rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4"
+              className={cn("relative z-10 cursor-default", TAG)}
             >
               {t("inbox.wokenTag")}
             </button>
           ) : null}
           {showSnoozed === "tag" && mail.snoozedUntil !== null ? (
-            <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
-              {t("inbox.snoozedTag")}
-            </span>
+            <span className={TAG}>{t("inbox.snoozedTag")}</span>
           ) : null}
-          {showArchived && mail.archived ? (
-            <span className="shrink-0 rounded-sm bg-foreground/8 px-1 text-[11px] text-muted-foreground leading-4">
-              {t("inbox.archivedTag")}
-            </span>
-          ) : null}
+          {showArchived && mail.archived ? <span className={TAG}>{t("inbox.archivedTag")}</span> : null}
           {canStar ? (
             <button
               type="button"
@@ -225,7 +217,7 @@ export function MailRow({
           {showTo ? (
             <span className="meta-text flex min-w-0 flex-1 items-center gap-1 text-muted-foreground text-xs">
               <ArrowRight className="size-3 shrink-0" />
-              {toLink && !selecting && mail.addressKind !== "external" ? (
+              {!selecting && mail.addressKind !== "external" ? (
                 <Link
                   {...(mail.addressKind === "unclaimed"
                     ? { to: "/admin/unclaimed/$addressId", params: { addressId: String(mail.addressId) } }

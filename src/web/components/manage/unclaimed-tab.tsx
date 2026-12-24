@@ -3,6 +3,7 @@ import { Trash2, UserRoundX } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AddressText } from "@/components/address-text";
 import { CopyIcon } from "@/components/copy";
 import { IconAction } from "@/components/icon-action";
 import { SimpleMailRow } from "@/components/mail/simple-mail-row";
@@ -12,7 +13,7 @@ import { EmptyState, LoadFailed, SearchField } from "@/components/page";
 import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { ClaimDialog, DeleteUnclaimedDialog, type UnclaimedTarget } from "@/components/unclaimed-dialogs";
-import { formatListTime, splitAddress } from "@/lib/format";
+import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import { type UnclaimedGroup, useDomains, useUnclaimedList } from "@/lib/queries";
 import { settingsLink } from "@/lib/settings-tabs";
@@ -145,7 +146,6 @@ function Group({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [local, domain] = splitAddress(group.address);
   const params = { addressId: String(group.id) };
 
   return (
@@ -156,8 +156,7 @@ function Group({
           <div className="flex items-center gap-1">
             <h2 className="min-w-0 truncate">
               <Link to="/admin/unclaimed/$addressId" params={params} className={addressLinkClass}>
-                {local}
-                <span className="font-normal text-muted-foreground">{domain}</span>
+                <AddressText address={group.address} />
               </Link>
             </h2>
             <CopyIcon text={group.address} label={t("inbox.copyAddress")} />
