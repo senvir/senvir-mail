@@ -349,14 +349,14 @@ const listQuery = z.object({
       /^(?:trash|starred|archived(?::[1-9]\d{0,15})?|snoozed(?::[1-9]\d{0,15})?|category:[1-9]\d{0,15}|[1-9]\d{0,15})$/,
     )
     .default(`category:${INBOX_CATEGORY_ID}`),
-  filter: z.enum(["all", "unread", "starred"]).default("all"),
+  filter: z.enum(["all", "unread"]).default("all"),
   q: z.string().trim().max(SEARCH_TEXT_MAX).optional(),
   /** 翻页用：上一页最后一封的"时间_编号" */
   before: z.string().regex(BEFORE_CURSOR).optional(),
 });
 
 /**
- * 已归档、稍后提醒、星标这三个列表（分类页、邮箱页加了星标筛选也算）：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
+ * 已归档、稍后提醒、星标这三个列表：强制走各自的部分索引。不指定的话 SQLite 会选"按时间的总索引"，从所有邮件里一封封挑出符合的，
  * 符合的少时一次就扫全表（D1 按扫过的行数计费）。drizzle 的查询构造器写不出 INDEXED BY，
  * 所以先在子查询里按这个索引挑出前 limit 封的编号（顺序和外面一致），外面再按编号取整行。
  * 条件必须能推出索引自己的条件，否则 INDEXED BY 直接报 no query solution，不会退回全表；
@@ -415,8 +415,6 @@ export const messageRoutes = new Hono<AppEnv>()
       inbox = { inScope, mailbox };
     }
     if (filter === "unread") where.push(eq(messages.isRead, false));
-    // 星标的值写成字面量：加了星标筛选要强制走星标索引（见下面），绑定参数它认不出
-    if (filter === "starred" && scope !== "starred") where.push(sql`${messages.isStarred} = 1`);
     // shortcut: 稍后提醒页里的搜索不分段（提醒中的邮件不会多），搜索词直接放进条件；提醒攒到上万封时要改成和别的页一样分段
     if (q && snoozed) where.push(textMatch(searchNeedle(q)));
     if (before) where.push(snoozed ? afterDueCursor(before) : beforeCursor(before));
@@ -426,19 +424,15 @@ export const messageRoutes = new Hono<AppEnv>()
       const order = sql`${messages.snoozedUntil}, ${messages.id}`;
       return c.json(await listPage(db, viaIndex("messages_snoozed_idx", order, cond), true));
     }
-    // 归档页、星标页（分类页、邮箱页加了星标筛选也算）：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
-    const index = archived
-      ? "messages_archived_idx"
-      : scope === "starred" || (inbox && filter === "starred")
-        ? "messages_starred_idx"
-        : null;
+    // 归档页、星标页：符合的邮件比全部邮件少得多，强制走各自的部分索引，只读符合的那些
+    const index = archived ? "messages_archived_idx" : scope === "starred" ? "messages_starred_idx" : null;
     // 搜索：只往前查一段，没查完的交给"继续往前搜"
     const segment = q ? await getSearchSegment(db) : 0;
     const hit = q ? textMatch(searchNeedle(q)) : undefined;
     // 小分类、邮箱里很少的未读：不让数据库为了凑够一页把整张邮件表读一遍。
     // 邮箱的全部邮件走"按地址"的索引，本来就只读这个邮箱里的，不用管
     let ids: number[] | undefined;
-    if (inbox && !index && (filter === "unread" || inbox.mailbox === undefined)) {
+    if (inbox && (filter === "unread" || inbox.mailbox === undefined)) {
       const narrowed = await narrowScope(db, {
         base: and(
           inbox.mailbox === undefined ? undefined : eq(messages.addressId, inbox.mailbox),

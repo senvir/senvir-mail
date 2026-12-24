@@ -216,7 +216,6 @@ export const en: Messages = {
     filterLabel: "Filter",
     filterAll: "All",
     filterUnread: "Unread",
-    filterStarred: "Starred",
     selectMode: "Select",
     selectDone: "Done",
     selectAll: "Select all",

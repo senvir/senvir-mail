@@ -25,7 +25,7 @@ export const Route = createFileRoute("/admin/archived")({
   component: ArchivedPage,
 });
 
-/** 已归档：所有邮箱里归档的邮件；头部下拉可以只看某个邮箱，其余和分类页一样（全部 / 未读 / 星标、搜索） */
+/** 已归档：所有邮箱里归档的邮件；头部下拉可以只看某个邮箱，其余和分类页一样（全部 / 未读、搜索） */
 function ArchivedPage() {
   const { t } = useTranslation();
   const { mail, mailbox: mailboxId } = Route.useSearch();

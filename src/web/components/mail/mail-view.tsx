@@ -47,8 +47,8 @@ import {
 import { useMailPlace } from "@/lib/use-mail-place";
 import { cn } from "@/lib/utils";
 
-const FILTERS = ["all", "unread", "starred"] as const;
-const FILTER_LABEL = { all: "inbox.filterAll", unread: "inbox.filterUnread", starred: "inbox.filterStarred" } as const;
+const FILTERS = ["all", "unread"] as const;
+const FILTER_LABEL = { all: "inbox.filterAll", unread: "inbox.filterUnread" } as const;
 
 /**
  * 收件箱的主体：左边邮件列表，右边读信区。全部邮箱、单个邮箱、星标、回收站和搜索结果共用。

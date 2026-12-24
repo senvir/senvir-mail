@@ -27,7 +27,7 @@ export type MailScope =
   | { kind: "trash" }
   | { kind: "mailbox"; id: number }
   | { kind: "search"; terms: SearchTerms };
-export type MailFilter = "all" | "unread" | "starred";
+export type MailFilter = "all" | "unread";
 export type MailAction =
   | "read"
   | "unread"
