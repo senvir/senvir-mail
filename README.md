@@ -91,7 +91,7 @@ SenvirMail 是一个基于 Cloudflare Workers 的自托管域名邮箱，用于�
 
 ## 本地开发
 
-环境要求：Node.js 22 及以上、pnpm。
+环境要求：Node.js 22.19 及以上、pnpm。
 
 ```bash
 pnpm install
