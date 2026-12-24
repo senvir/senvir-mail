@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { useSyncExternalStore } from "react";
 import { initReactI18next } from "react-i18next";
 
+import { readLocal, writeLocal } from "../lib/local-storage";
 import { en } from "./en";
 import { type Messages, zh } from "./zh";
 
@@ -32,12 +33,8 @@ export function resolveLanguage(pref: LanguagePref): Language {
 }
 
 function readPref(): LanguagePref {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored === "zh" || stored === "en" || stored === "system" ? stored : "system";
-  } catch {
-    return "system";
-  }
+  const stored = readLocal(STORAGE_KEY);
+  return stored === "zh" || stored === "en" || stored === "system" ? stored : "system";
 }
 
 let pref: LanguagePref = readPref();
@@ -63,11 +60,7 @@ export function getLanguagePref(): LanguagePref {
 
 export function setLanguagePref(next: LanguagePref) {
   pref = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, next);
-  } catch {
-    // 存不进就只在这次生效，不影响使用
-  }
+  writeLocal(STORAGE_KEY, next);
   void i18n.changeLanguage(resolveLanguage(next));
   for (const listener of listeners) listener();
 }

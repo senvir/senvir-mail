@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { readLocal, writeLocal } from "@/lib/local-storage";
 import type { BlockedDetail } from "../page";
 import { useDemoText } from "../text";
 import { BootScreen } from "./boot-screen";
@@ -17,14 +18,8 @@ import { useBoot } from "./use-boot";
 /** 记在浏览器里：欢迎说明同一个浏览器只弹一次 */
 const WELCOME_KEY = "senvir-mail:demo-welcome";
 
-function welcomeSeen() {
-  try {
-    return localStorage.getItem(WELCOME_KEY) === "1";
-  } catch {
-    // 存不了就每次都弹：宁可多提醒一次，也不能让访客没看到说明
-    return false;
-  }
-}
+// 存不了就每次都弹：宁可多提醒一次，也不能让访客没看到说明
+const welcomeSeen = () => readLocal(WELCOME_KEY) === "1";
 
 /**
  * 第一次进来的欢迎说明：等后台开好机再弹，不等列表画出来；同一个浏览器只弹一次。浏览器存不了数据时，多一句说明。
@@ -40,11 +35,8 @@ function WelcomeDialog({ waiting }: { waiting: boolean }) {
   useEffect(() => {
     if (!ready || waiting || welcomeSeen()) return;
     setOpen(true);
-    try {
-      localStorage.setItem(WELCOME_KEY, "1");
-    } catch {
-      // 记不下来就下次再弹
-    }
+    // 记不下来就下次再弹
+    writeLocal(WELCOME_KEY, "1");
   }, [ready, waiting]);
   const points =
     boot.phase === "ready" && boot.storage === "memory"

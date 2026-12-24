@@ -39,6 +39,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHasNewVersion } from "@/components/update";
 import { categoryLabel, categoryUnread } from "@/lib/categories";
+import { readLocal, writeLocal } from "@/lib/local-storage";
 import {
   type Category,
   type SavedSearch,
@@ -285,20 +286,10 @@ const SAVED_OPEN_KEY = "senvir-mail:saved-searches-open";
 
 /** 「常用搜索」组展开了没有：记在这个浏览器里，没记过就是展开 */
 function useSavedGroupOpen() {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(SAVED_OPEN_KEY) !== "closed";
-    } catch {
-      return true;
-    }
-  });
+  const [open, setOpen] = useState(() => readLocal(SAVED_OPEN_KEY) !== "closed");
   const change = (next: boolean) => {
     setOpen(next);
-    try {
-      localStorage.setItem(SAVED_OPEN_KEY, next ? "open" : "closed");
-    } catch {
-      // 存不进就只在这次生效，不影响使用
-    }
+    writeLocal(SAVED_OPEN_KEY, next ? "open" : "closed");
   };
   return [open, change] as const;
 }

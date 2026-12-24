@@ -378,10 +378,6 @@ export const zh = {
     notFoundTitle: "没有这个邮箱",
     notFoundBody: "它可能已经被删除了。",
   },
-  live: {
-    label: "实时",
-    hint: "新邮件会自己出现，不用刷新",
-  },
   address: {
     switch: "切换地址",
     noMatch: "没有匹配的地址",

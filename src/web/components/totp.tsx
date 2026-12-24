@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorCode, fallbackErrorKey } from "@/lib/api";
-import { passwordErrorText } from "@/lib/errors";
+import { usePasswordFailure } from "@/lib/errors";
 import { fetchTotpSecret, useAuthState, useDisableTotp, useEnableTotp } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { TOTP_CODE } from "../../shared/rules";
@@ -204,11 +204,11 @@ function TotpForm({ on, onDone }: { on: boolean; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const pending = enable.isPending || disable.isPending;
 
+  const failPassword = usePasswordFailure(setPassword, setError);
   const fail = (cause: unknown) => {
-    if (["wrong_password", "locked"].includes(errorCode(cause))) setPassword("");
     // 别的地方已经开过了：状态刷新后这里自己会变成"已开启"
     if (errorCode(cause) === "totp_already_on") return onDone();
-    setError(passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause)));
+    failPassword(cause);
   };
 
   const submit = (event: FormEvent) => {

@@ -25,9 +25,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { type api, errorCode, fallbackErrorKey } from "@/lib/api";
+import { type api, fallbackErrorKey } from "@/lib/api";
 import { pickDomain } from "@/lib/domains";
-import { passwordErrorText } from "@/lib/errors";
+import { usePasswordFailure } from "@/lib/errors";
 import { formatListTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import {
@@ -302,15 +302,6 @@ function RadioList<T extends string>({
       ))}
     </fieldset>
   );
-}
-
-/** 密码出错时的说法，和两步验证那里一样；密码错了、被锁了就把密码框清空 */
-function usePasswordFailure(setPassword: (value: string) => void, setError: (value: string) => void) {
-  const { t } = useTranslation();
-  return (cause: unknown) => {
-    if (["wrong_password", "locked"].includes(errorCode(cause))) setPassword("");
-    setError(passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause)));
-  };
 }
 
 function PasswordField({ value, onChange }: { value: string; onChange: (value: string) => void }) {

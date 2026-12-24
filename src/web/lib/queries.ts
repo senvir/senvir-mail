@@ -152,7 +152,6 @@ const fetchExternalTotals = async () =>
 const fetchExternalReceiving = () => call(api.external.receiving.$get());
 
 export type AuthState = Awaited<ReturnType<typeof fetchAuth>>;
-export type CfKeyState = Awaited<ReturnType<typeof fetchCfKey>>;
 export type CfZone = Awaited<ReturnType<typeof fetchCfZones>>[number];
 export type ForwardTarget = Awaited<ReturnType<typeof fetchForwardTargets>>[number];
 export type Domain = Awaited<ReturnType<typeof fetchDomains>>[number];
@@ -169,7 +168,6 @@ export type MailDetail = Awaited<ReturnType<typeof fetchDetail>>;
 export type UnclaimedGroup = Awaited<ReturnType<typeof fetchUnclaimed>>["groups"][number];
 export type UpdateInfo = Awaited<ReturnType<typeof fetchUpdate>>;
 export type ApiKey = Awaited<ReturnType<typeof fetchApiKeys>>[number];
-export type ApiKeyAddressOption = Awaited<ReturnType<typeof fetchApiKeyOptions>>[number];
 export type ExternalAccount = Awaited<ReturnType<typeof fetchExternalAccounts>>[number];
 export type ExternalReceiving = Awaited<ReturnType<typeof fetchExternalReceiving>>;
 
@@ -766,13 +764,11 @@ export const startExternalDevice = () => call(api.external.device.$post());
 export const pollExternalDevice = (sessionId: string, categoryId: number) =>
   call(api.external.device[":id"].poll.$post({ param: { id: sessionId }, json: { categoryId } }));
 
-const checkExternalAccount = (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } }));
-
 /** 立即检查一个号；查完新信可能已经收进来了，邮件列表和各处未读都重拉 */
 export function useCheckExternalAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => checkExternalAccount(id),
+    mutationFn: (id: number) => call(api.external[":id"].check.$post({ param: { id: String(id) } })),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.externalTotals });
       return refreshMailData(qc);
@@ -849,14 +845,11 @@ export function useExternalBatch() {
 /** 批量删除前要告诉用户一共会删几封信（回收站里的也算） */
 export async function fetchExternalStatsMany(ids: number[]) {
   let messages = 0;
-  for (let i = 0; i < ids.length; i += ADDRESS_BATCH_MAX) {
-    messages += (await call(api.external.stats.$post({ json: { ids: ids.slice(i, i + ADDRESS_BATCH_MAX) } }))).messages;
-  }
+  await inBatches(ids, async (chunk) => {
+    messages += (await call(api.external.stats.$post({ json: { ids: chunk } }))).messages;
+  });
   return { messages };
 }
-
-/** 新建邮箱设置里能改的项 */
-export type NewMailboxSettingsPatch = Partial<NewMailboxSettings>;
 
 /** 改设置：只传要改的那几项，服务器返回改完后的全部设置 */
 export function useUpdateSettings() {
@@ -864,7 +857,7 @@ export function useUpdateSettings() {
   return useMutation({
     mutationFn: (patch: {
       blockRemoteImages?: boolean;
-      newMailbox?: NewMailboxSettingsPatch;
+      newMailbox?: Partial<NewMailboxSettings>;
       cleanup?: Partial<CleanupSwitches>;
       trashDays?: number;
       filesLimitGb?: number;

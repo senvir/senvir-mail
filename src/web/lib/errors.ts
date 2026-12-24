@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 
 import { ApiError, errorCode, fallbackErrorKey } from "@/lib/api";
 import { PASSWORD_MIN } from "../../shared/rules";
@@ -27,6 +28,25 @@ export function passwordErrorText(t: TFunction, cause: unknown): string | null {
     return t("auth.locked", { minutes: Math.max(1, Math.ceil((Number(cause.data.retryAfter) || 0) / 60)) });
   }
   return null;
+}
+
+/** passwordErrorText 加上兜底：认不出的错误用通用的那两句 */
+export function passwordFailureText(t: TFunction, cause: unknown): string {
+  return passwordErrorText(t, cause) ?? t(fallbackErrorKey(cause));
+}
+
+/** 密码错了或被限制了：输密码的那一格要清空 */
+export function clearsPassword(cause: unknown): boolean {
+  return ["wrong_password", "locked"].includes(errorCode(cause));
+}
+
+/** 密码出错时的处理，和登录、两步验证那里一样；密码错了、被锁了就把密码框清空，再显示报错 */
+export function usePasswordFailure(setPassword: (value: string) => void, setError: (value: string) => void) {
+  const { t } = useTranslation();
+  return (cause: unknown) => {
+    if (clearsPassword(cause)) setPassword("");
+    setError(passwordFailureText(t, cause));
+  };
 }
 
 /** 检查更新、存部署钩子、点"更新"、取消更新共用的报错说法。认不出的错误用通用的那两句 */

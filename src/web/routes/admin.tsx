@@ -63,7 +63,7 @@ function AdminLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // 后台开着就保持实时连接：来了新邮件，或者断线后重新连上，都把邮件列表和各处的数字重新拉一遍
-  useRealtime(true, {
+  useRealtime({
     onMail: () => refreshOnNewMail(queryClient),
     onExternal: () => void refreshExternalData(queryClient),
     onResume: () => void refreshMailData(queryClient),

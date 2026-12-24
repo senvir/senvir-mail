@@ -9,22 +9,21 @@ import { Loading } from "@/components/page-pending";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatSize } from "@/lib/format";
-import { type MailFiles, safeFilename, useDownload } from "@/lib/mail-files";
+import { adminFiles, safeFilename, useDownload } from "@/lib/mail-files";
 import type { MailDetail } from "@/lib/queries";
 import { RAW_VIEW_BYTES } from "../../../shared/rules";
 
 /**
- * 读信区图标排上的两个按钮："查看原始邮件"和"下载 .eml"。后台和匿名页共用。
- * 这封信没有原文时：missingHint 给了就把按钮变灰并在提示里说明原因（后台）；没给就不显示（匿名页，访客看了也做不了什么）。
+ * 读信区图标排上的两个按钮："查看原始邮件"和"下载 .eml"。
+ * 这封信没有原文时按钮变灰，missingHint 在提示里说明原因。
  */
-export function RawActions({ mail, files, missingHint }: { mail: MailDetail; files: MailFiles; missingHint?: string }) {
+export function RawActions({ mail, missingHint }: { mail: MailDetail; missingHint: string }) {
   const { t } = useTranslation();
   const [viewing, setViewing] = useState(false);
   const { busy, failed, download } = useDownload();
-  if (!mail.hasRaw && !missingHint) return null;
 
   const saveEml = () =>
-    void download("raw", () => files.raw(mail.id, false), `${safeFilename(mail.subject, "message")}.eml`);
+    void download("raw", () => adminFiles.raw(mail.id, false), `${safeFilename(mail.subject, "message")}.eml`);
 
   return (
     <>
@@ -52,7 +51,6 @@ export function RawActions({ mail, files, missingHint }: { mail: MailDetail; fil
           open={viewing}
           onOpenChange={setViewing}
           mail={mail}
-          files={files}
           onDownload={saveEml}
           downloading={busy !== null}
         />
@@ -66,21 +64,19 @@ function RawDialog({
   open,
   onOpenChange,
   mail,
-  files,
   onDownload,
   downloading,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mail: MailDetail;
-  files: MailFiles;
   onDownload: () => void;
   downloading: boolean;
 }) {
   const { t } = useTranslation();
   const raw = useQuery({
     queryKey: ["raw-view", mail.id],
-    queryFn: async () => (await files.raw(mail.id, true)).text(),
+    queryFn: async () => (await adminFiles.raw(mail.id, true)).text(),
     enabled: open,
     staleTime: Number.POSITIVE_INFINITY,
     // 关掉就不留着了：一份可能有几百 KB

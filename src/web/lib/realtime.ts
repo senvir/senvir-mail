@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
-import { type MailEvent, type RealtimeEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
+import { type RealtimeEvent, WS_PING, WS_PONG, WS_PROTOCOL } from "../../shared/realtime";
 
 /**
  * 实时推送的页面这一头：和服务器保持一条 WebSocket 连接，来新邮件时服务器推一条"某个地址来信了"。
@@ -37,7 +37,7 @@ function subscribe(listener: () => void) {
 }
 
 /** 实时连接现在通不通。通着的时候列表标题旁边亮一个绿点，列表也不用定时刷新 */
-export function useLive(): boolean {
+function useLive(): boolean {
   return useSyncExternalStore(subscribe, () => live);
 }
 
@@ -61,19 +61,15 @@ function parseEvent(data: unknown): RealtimeEvent | null {
 
 /**
  * 保持实时连接。
- * - onMail：来新邮件了。短时间来很多封时会合并，参数是这段时间里所有来信的地址。
+ * - onMail：来新邮件了。短时间来很多封时会合并成一次。
  * - onExternal：外部邮箱有号的状态变了（要重新授权了、暂停了…），重新拉红点、页签数字和外部邮箱列表。
  * - onResume：断过之后重新连上了。断着的时候可能漏了消息，这时要把列表重新拉一次。
  */
-export function useRealtime(
-  enabled: boolean,
-  handlers: { onMail: (addressIds: number[]) => void; onExternal: () => void; onResume: () => void },
-) {
+export function useRealtime(handlers: { onMail: () => void; onExternal: () => void; onResume: () => void }) {
   const latest = useRef(handlers);
   latest.current = handlers;
 
   useEffect(() => {
-    if (!enabled) return;
     let socket: WebSocket | null = null;
     let stopped = false;
     let everOpened = false;
@@ -82,21 +78,20 @@ export function useRealtime(
     let pongTimer = 0;
     let retryTimer = 0;
     let eventTimer = 0;
-    let pending = new Set<number>();
+    let pending = false;
 
     const flush = () => {
-      const ids = [...pending];
-      pending = new Set();
-      if (ids.length > 0) latest.current.onMail(ids);
+      pending = false;
+      latest.current.onMail();
     };
     /** 第一封马上通知；接下来一秒内再来的攒在一起，到点通知一次 */
-    const onEvent = (event: MailEvent) => {
-      pending.add(event.addressId);
+    const onEvent = () => {
+      pending = true;
       if (eventTimer) return;
       flush();
       eventTimer = window.setTimeout(function tick() {
         eventTimer = 0;
-        if (pending.size === 0) return;
+        if (!pending) return;
         flush();
         eventTimer = window.setTimeout(tick, EVENT_GAP_MS);
       }, EVENT_GAP_MS);
@@ -153,7 +148,7 @@ export function useRealtime(
           return;
         }
         const event = parseEvent(message.data);
-        if (event?.type === "mail") onEvent(event);
+        if (event?.type === "mail") onEvent();
         else if (event?.type === "external") latest.current.onExternal();
       };
       ws.onclose = () => drop(ws);
@@ -181,5 +176,5 @@ export function useRealtime(
       if (socket) drop(socket);
       setLive(false);
     };
-  }, [enabled]);
+  }, []);
 }

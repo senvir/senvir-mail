@@ -19,7 +19,7 @@ export interface AddressOption {
   group?: string;
 }
 
-/** 按搜索词查出能切过去的地址。长期邮箱、匿名地址、未认领各接各的列表查询，这个组件不关心数据从哪来。 */
+/** 按搜索词查出能切过去的地址。邮箱、未认领各接各的列表查询，这个组件不关心数据从哪来。 */
 export type UseAddressOptions = (q: string) => { options: AddressOption[]; more: boolean; pending: boolean };
 
 /** 面板最底下的一个入口（新建、去管理页） */

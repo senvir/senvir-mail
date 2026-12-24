@@ -16,9 +16,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { errorCode, fallbackErrorKey } from "@/lib/api";
+import { fallbackErrorKey } from "@/lib/api";
 import { CREATE_TOKEN_URL } from "@/lib/cloudflare";
-import { keyErrorText } from "@/lib/errors";
+import { clearsPassword, keyErrorText } from "@/lib/errors";
 import { formatDay } from "@/lib/format";
 import { useCfKey, useDeleteCfKey, useSubmitCfKey, useUnlockCfKey } from "@/lib/queries";
 import { CF_TOKEN } from "../../shared/rules";
@@ -105,7 +105,7 @@ export function useKeyField({
       setPassword("");
       return true;
     } catch (cause) {
-      if (["wrong_password", "locked"].includes(errorCode(cause))) setPassword("");
+      if (clearsPassword(cause)) setPassword("");
       setError(keyErrorText(t, cause));
       return false;
     }
